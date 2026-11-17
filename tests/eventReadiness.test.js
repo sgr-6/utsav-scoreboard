@@ -215,3 +215,4 @@ describe("Lakshya 2026 Event Readiness & Zero-Glitch Verification", () => {
     expect(() => sound.stopCountdownBgm(0.1)).not.toThrow();
   });
 });
+
