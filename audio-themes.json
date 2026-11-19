@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "comment": "Music-library themes. Add a theme by adding one entry here plus a folder in the audio source folder (default: ../themewise audio relative to the project). No code changes are needed. The scanner writes public/audio-manifest.json.",
+  "targetLoudnessLufs": -16,
+  "defaultThemeId": "semiclassical",
+  "eventTypeThemes": {
+    "classical-dance": "semiclassical",
+    "folk-dance": "folk"
+  },
+  "themes": [
+    {
+      "id": "semiclassical",
+      "folder": "semiclassical",
+      "name": "Semi Classical Dance",
+      "order": 1,
+      "kind": "theme",
+      "defaultTrackId": "classical_loop"
+    },
+    {
+      "id": "folk",
+      "folder": "folk",
+      "name": "Folk Dance",
+      "order": 2,
+      "kind": "theme",
+      "defaultTrackId": "folk_loop"
+    },
+    {
+      "id": "standby",
+      "folder": "standby",
+      "name": "Standby",
+      "order": 3,
+      "kind": "standby",
+      "defaultTrackId": "royal_loop"
+    }
+  ]
+}

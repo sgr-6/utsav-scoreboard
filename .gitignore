@@ -1,7 +1,14 @@
 node_modules/
 dist/
 test-*.png
+
+# Generated from the canonical ../themewise audio folder by npm run audio:scan
+public/audio/themes/
 .DS_Store
 .firebase/
 firebase-debug.log
 
+# Local show runtime: generated PINs and the live show state must never be committed
+server/.show-data.json
+server/.show-secrets.json
+server/.show-snapshots/

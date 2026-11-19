@@ -1,13 +1,18 @@
 {
-  "name": "hackathon-launch-countdown",
-  "version": "1.0.0",
+  "name": "utsav-scoreboard",
+  "version": "2.0.0",
   "private": true,
-  "description": "Hackathon Problem Statement Launch Countdown Web App",
+  "description": "BGS UTSAV 2026 - cultural event stage management and scoring system",
   "type": "module",
   "scripts": {
+    "audio:scan": "node scripts/audio-scan.mjs",
+    "predev": "npm run audio:scan",
+    "prebuild": "npm run audio:scan",
     "dev": "node ./node_modules/vite/bin/vite.js",
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
+    "server": "node server/sync-server.mjs",
+    "show": "npm run build && node server/sync-server.mjs",
     "test": "node ./node_modules/vitest/vitest.mjs run"
   },
   "devDependencies": {

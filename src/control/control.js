@@ -1,0 +1,794 @@
+/**
+ * /control — the operator panel. Drives the show, manages the running order and enters
+ * every judge's score (judges do not use the app; the operator collects them verbally).
+ */
+
+import { PHASE, ACTION, resolve } from "../show/stateMachine.js";
+import { formatScore } from "../show/scoring.js";
+import { buildStandingsHtml } from "../show/export.js";
+import { createScoreEntry } from "./scoreEntry.js";
+import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
+import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
+import { COUNTDOWN_MODES, COUNTDOWN_MODE_LABELS, AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
+import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
+import { escapeHtml } from "../util/html.js";
+
+export function createControl({ root, backend, onRequireReload }) {
+  let view = null;
+  let scoreEntry = null;
+  let networkInfo = null;
+
+  root.innerHTML = `
+    <div class="panel">
+      <div class="gate" hidden>
+        <form class="gate-card">
+          <h1 class="gate-title">Operator sign in</h1>
+          <p class="gate-hint">Enter the operator PIN printed by the show server. Works on this laptop or a phone on its hotspot — no internet needed.</p>
+          <input class="gate-input" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" />
+          <button class="btn btn-primary" type="submit">Sign in</button>
+          <div class="gate-error" hidden></div>
+        </form>
+      </div>
+
+      <div class="panel-body" hidden>
+        <header class="panel-head">
+          <div class="head-id">
+            <div class="head-fest"></div>
+            <div class="head-brand"></div>
+          </div>
+          <div class="head-state">
+            <span class="conn-dot" title="Connection"></span>
+            <span class="conn-label">connecting</span>
+            <span class="phase-badge">STANDBY</span>
+            <span class="paused-badge" hidden>Paused</span>
+          </div>
+          <div class="head-tools">
+            <select class="mode-select" aria-label="Backend mode"></select>
+            <a class="btn btn-ghost" href="#/stage" target="_blank" rel="noopener">Open stage</a>
+            <button class="btn btn-ghost" data-act="logout">Sign out</button>
+          </div>
+        </header>
+
+        <section class="offline-setup" hidden>
+          <div class="offline-setup-head">
+            <span class="offline-badge">OFFLINE LAN</span>
+            <h2 class="col-title">Phone access</h2>
+          </div>
+          <p class="offline-hint">Connect phones to this laptop's hotspot, then open a phone URL below. Sign in with the PIN from the server terminal. The app blocks external connections, so internet is not used.</p>
+          <div class="network-list"></div>
+          <p class="network-warning" hidden></p>
+        </section>
+
+        <section class="transport">
+          <button class="btn btn-primary" data-act="${ACTION.START}">Start show</button>
+          <button class="btn" data-act="${ACTION.PREVIOUS}">Previous</button>
+          <button class="btn btn-primary" data-act="${ACTION.NEXT}">Next</button>
+          <button class="btn" data-act="${ACTION.REPLAY_INTRO}">Replay intro</button>
+          <button class="btn" data-act="${ACTION.SKIP}">Skip</button>
+          <button class="btn" data-act="pause">Pause</button>
+          <button class="btn btn-accent" data-act="${ACTION.REVEAL_NOW}">Reveal now</button>
+          <button class="btn" data-act="${ACTION.REOPEN_SCORING}">Re-open scoring</button>
+          <button class="btn btn-danger btn-hold" type="button" data-hold="${ACTION.RESET_ENTRY}" title="Press and hold for 1.5 s">
+            <span class="hold-fill" aria-hidden="true"></span>
+            <span class="hold-label">Hold to reset entry</span>
+          </button>
+          <button class="btn" data-act="${ACTION.SHOW_LEADERBOARD}">Leaderboard</button>
+          <label class="force-toggle"><input type="checkbox" data-act="force" /> Force (ignore missing scores)</label>
+        </section>
+
+        <main class="panel-main">
+          <section class="col-now">
+            <h2 class="col-title">On stage now</h2>
+            <div class="now-card"></div>
+            <h2 class="col-title">Judge scores</h2>
+            <div class="scores-host"></div>
+          </section>
+
+          <section class="col-order">
+            <h2 class="col-title">Running order</h2>
+            <div class="order-list"></div>
+            <button class="btn btn-ghost add-team" data-entry="new">+ Add team</button>
+            <form class="entry-form" hidden>
+              <label>Team name <input name="teamName" /></label>
+              <label>Event <select name="eventTypeId"></select></label>
+              <label>College <input name="college" /></label>
+              <label class="span-2">Performers <input name="performers" placeholder="Names separated by commas" /></label>
+              <div class="entry-actions span-2">
+                <button class="btn btn-primary" type="submit">Save team</button>
+                <button class="btn btn-ghost" type="button" data-entry="cancel">Cancel</button>
+                <button class="btn btn-danger" type="button" data-entry="delete" hidden>Remove team</button>
+              </div>
+            </form>
+            <h2 class="col-title">Show settings</h2>
+            <form class="config-form"></form>
+            <div class="audio-controls">
+              <h3 class="col-title">Audio</h3>
+              <div class="audio-row">
+                <span class="audio-name">Music</span>
+                <input class="audio-range music-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Music volume" />
+                <label class="audio-mute"><input class="music-mute" type="checkbox" /> Mute</label>
+              </div>
+              <div class="audio-row">
+                <span class="audio-name">Bang</span>
+                <input class="audio-range bang-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Bang volume" />
+                <label class="audio-mute"><input class="bang-mute" type="checkbox" /> Mute</label>
+              </div>
+              <div class="audio-row">
+                <span class="audio-name">Applause</span>
+                <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Applause volume" />
+                <label class="audio-mute"><input class="applause-mute" type="checkbox" /> Mute</label>
+              </div>
+              <h3 class="col-title">Countdown audio</h3>
+              <div class="mode-buttons" role="group" aria-label="Countdown audio mode">
+                ${COUNTDOWN_MODES.map((mode) => `<button class="mode-btn" type="button" data-mode="${mode}">${COUNTDOWN_MODE_LABELS[mode]}</button>`).join("")}
+              </div>
+              <label class="audio-row mode-slider" data-mode-slider="video">
+                <span class="audio-name">Video sound</span>
+                <input class="audio-range countdown-video-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Countdown video sound" />
+              </label>
+              <label class="audio-row mode-slider" data-mode-slider="heartbeat">
+                <span class="audio-name">Heartbeat</span>
+                <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Heartbeat sound" />
+              </label>
+              <h3 class="col-title">Sound check</h3>
+              <div class="sound-check-row">
+                <button class="btn btn-tiny" type="button" data-soundcheck="bang">Test bang</button>
+                <button class="btn btn-tiny" type="button" data-soundcheck="applause">Test applause</button>
+                <button class="btn btn-tiny" type="button" data-soundcheck="heartbeat">Test heartbeat</button>
+              </div>
+              <p class="sound-check-hint">Enable sound once on the stage screen. Tests play there only. Music is silent during performances and score appearances; countdown mode changes apply to the next countdown.</p>
+            </div>
+            <div class="export-row">
+              <a class="btn btn-ghost" data-act="export" href="#">Export CSV</a>
+              <a class="btn btn-ghost" data-act="backup" href="#">Download backup (JSON)</a>
+              <button class="btn btn-ghost" data-act="print">Print standings (PDF)</button>
+              <button class="btn btn-danger" data-act="reset-all">Reset whole show</button>
+            </div>
+          </section>
+        </main>
+
+        ${libraryMarkup()}
+
+        <div class="toast" hidden></div>
+      </div>
+    </div>`;
+
+  const gate = root.querySelector(".gate");
+  const gateForm = root.querySelector(".gate-card");
+  const gateInput = root.querySelector(".gate-input");
+  const gateError = root.querySelector(".gate-error");
+  const body = root.querySelector(".panel-body");
+  const toast = root.querySelector(".toast");
+
+  /* ------------------------------------------------------------- sign in */
+
+  gateForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await backend.login(gateInput.value.trim());
+      gateInput.value = "";
+      showPanel();
+    } catch (err) {
+      gateError.hidden = false;
+      gateError.textContent = err.message;
+    }
+  });
+
+  function showPanel() {
+    gate.hidden = true;
+    body.hidden = false;
+    if (!scoreEntry) {
+      scoreEntry = createScoreEntry({
+        container: root.querySelector(".scores-host"),
+        backend,
+        getRole: () => backend.getRole(),
+      });
+    }
+    if (!manifest) {
+      loadManifest().then((loaded) => {
+        manifest = loaded;
+        if (!body.hidden && view) paint();
+      });
+    }
+    if (view) paint();
+    loadNetworkInfo();
+  }
+
+  function showGate() {
+    gate.hidden = false;
+    body.hidden = true;
+    setTimeout(() => gateInput.focus(), 50);
+  }
+
+  function paintNetwork() {
+    const panel = root.querySelector(".offline-setup");
+    if (!networkInfo || backend.mode !== "local") {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+
+    const list = root.querySelector(".network-list");
+    if (!networkInfo.phoneUrls.length) {
+      list.innerHTML = `<p class="offline-hint">No LAN address was detected. Connect the laptop to the hotspot network and restart the show server.</p>`;
+    } else {
+      list.innerHTML = networkInfo.phoneUrls
+        .map(
+          (phone) => `
+            <div class="network-row">
+              <span class="network-address">${escapeHtml(phone.address)}</span>
+              <a class="network-link" href="${escapeHtml(phone.operator)}" target="_blank" rel="noopener">Controller</a>
+              <a class="network-link" href="${escapeHtml(phone.judge)}" target="_blank" rel="noopener">Judge login</a>
+            </div>`
+        )
+        .join("");
+    }
+
+    const warning = root.querySelector(".network-warning");
+    warning.hidden = !networkInfo.warning;
+    warning.textContent = networkInfo.warning || "";
+  }
+
+  async function loadNetworkInfo() {
+    if (backend.mode !== "local") {
+      networkInfo = null;
+      paintNetwork();
+      return;
+    }
+    try {
+      const response = await fetch("/api/network");
+      if (!response.ok) throw new Error(`Network check failed (${response.status})`);
+      networkInfo = await response.json();
+      paintNetwork();
+    } catch {
+      networkInfo = null;
+      paintNetwork();
+    }
+  }
+
+  /* ------------------------------------------------------------ actions */
+
+  function printStandings() {
+    const html = buildStandingsHtml(view);
+    if (!html) return notify("No scores have been revealed yet.");
+
+    const win = window.open("", "_blank");
+    if (!win) return notify("Allow pop-ups for this page to print the standings.");
+    win.document.write(html);
+    win.document.close();
+    const printButton = win.document.querySelector(".print-btn");
+    if (printButton) printButton.addEventListener("click", () => win.print());
+  }
+
+  function notify(message, kind = "error") {
+    toast.hidden = false;
+    toast.textContent = message;
+    toast.className = `toast toast-${kind}`;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { toast.hidden = true; }, 4000);
+  }
+
+  async function act(action, opts = {}) {
+    try {
+      await backend.action(action, opts);
+    } catch (err) {
+      notify(err.message);
+    }
+  }
+
+  /* -------------------------------------------------------- hold to reset */
+
+  const HOLD_MS = 1500;
+  let holdTimer = null;
+  let holdButton = null;
+
+  function cancelHold() {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+    if (holdButton) holdButton.classList.remove("is-holding");
+    holdButton = null;
+  }
+
+  function startHold(button) {
+    if (holdTimer || button.disabled) return;
+    holdButton = button;
+    button.classList.add("is-holding");
+    holdTimer = setTimeout(async () => {
+      holdTimer = null;
+      holdButton = null;
+      button.classList.remove("is-holding");
+      const force = root.querySelector('[data-act="force"]').checked;
+      try {
+        await backend.action(button.dataset.hold, { force });
+        notify("Entry reset.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    }, HOLD_MS);
+  }
+
+  root.addEventListener("pointerdown", (event) => {
+    const button = event.target.closest("[data-hold]");
+    if (!button) return;
+    event.preventDefault();
+    startHold(button);
+  });
+  root.addEventListener("pointerup", (event) => {
+    if (event.target.closest("[data-hold]")) cancelHold();
+  });
+  root.addEventListener("pointercancel", cancelHold);
+  root.addEventListener("pointerleave", (event) => {
+    if (holdButton && !holdButton.contains(event.relatedTarget)) cancelHold();
+  }, true);
+  root.addEventListener("keydown", (event) => {
+    const button = event.target.closest("[data-hold]");
+    if (!button || event.repeat) return;
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    startHold(button);
+  });
+  root.addEventListener("keyup", (event) => {
+    if (!event.target.closest("[data-hold]")) return;
+    if (event.key === " " || event.key === "Enter") cancelHold();
+  });
+  root.addEventListener("focusout", (event) => {
+    if (event.target.closest("[data-hold]")) cancelHold();
+  });
+
+  root.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-act]");
+    if (!button) return;
+    const action = button.dataset.act;
+
+    if (action === "logout") {
+      await backend.logout();
+      showGate();
+      return;
+    }
+    if (action === "print") {
+      printStandings();
+      return;
+    }
+    if (action === "export") {
+      const url = backend.exportCsvUrl();
+      if (!url) return notify("CSV export needs the show server (not available in rehearsal mode).");
+      button.setAttribute("href", url);
+      return;
+    }
+    if (action === "backup") {
+      const url = backend.backupUrl();
+      if (!url) return notify("Backup download needs the show server (not available in rehearsal mode).");
+      button.setAttribute("href", url);
+      return;
+    }
+    if (action === "force" || action === "pause") return;
+    if (action === "reset-all") {
+      if (!window.confirm("Reset the whole show? All entered scores are cleared.")) return;
+      try {
+        await backend.resetShow("show", "Operator reset from /control");
+        notify("Show reset.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+      return;
+    }
+
+    const force = root.querySelector('[data-act="force"]').checked;
+    await act(action, { force });
+  });
+
+  root.querySelector('[data-act="pause"]').addEventListener("click", async () => {
+    const paused = view && view.showState.paused;
+    await act(paused ? ACTION.RESUME : ACTION.PAUSE);
+  });
+
+  root.querySelector('[data-act="force"]').addEventListener("change", () => {
+    if (view) paint();
+  });
+
+  root.querySelector(".sound-check-row").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-soundcheck]");
+    if (!button) return;
+    try {
+      const result = await backend.soundCheck(button.dataset.soundcheck);
+      if (!result || !result.stageClients) notify("No stage screen is connected to this server.");
+      else notify(`Sound check sent to the stage: ${button.dataset.soundcheck}.`, "ok");
+    } catch (err) {
+      notify(err.message);
+    }
+  });
+
+  root.querySelector(".mode-select").addEventListener("change", (event) => {
+    setBackendMode(event.target.value);
+    notify("Backend mode saved. Reload to apply.", "ok");
+    if (onRequireReload) onRequireReload();
+  });
+
+  /* -------------------------------------------------------- running order */
+
+  function paintOrder() {
+    const list = root.querySelector(".order-list");
+    const entries = view.entries || [];
+    const currentId = view.showState.entryId;
+
+    list.innerHTML = entries
+      .map((entry) => {
+        const type = (view.eventTypes || []).find((t) => t.id === entry.eventTypeId);
+        const summary = (view.entrySummaries || {})[entry.id];
+        return `
+          <div class="order-row ${entry.id === currentId ? "is-current" : ""}" data-id="${entry.id}">
+            <span class="order-num">${entry.order}</span>
+            <span class="order-main">
+              <span class="order-team">${escapeHtml(entry.teamName || "(unnamed)")}</span>
+              <span class="order-meta">${escapeHtml(type ? eventTypeDisplayName(manifest, view.config, type) : entry.eventTypeId)} · ${escapeHtml(entry.college || "")}</span>
+            </span>
+            <span class="order-score">${summary && summary.total !== null ? formatScore(summary.total) : "—"}</span>
+            <span class="order-tools">
+              <button class="btn btn-tiny" data-order="up" title="Move earlier">▲</button>
+              <button class="btn btn-tiny" data-order="down" title="Move later">▼</button>
+              <button class="btn btn-tiny" data-order="select" title="Make current">●</button>
+              <button class="btn btn-tiny" data-order="edit" title="Edit team">✎</button>
+            </span>
+          </div>`;
+      })
+      .join("");
+  }
+
+  let editingId = null;
+  const entryForm = root.querySelector(".entry-form");
+
+  function openEntryForm(entry = null) {
+    editingId = entry ? entry.id : null;
+    const typeSelect = entryForm.querySelector('[name="eventTypeId"]');
+    typeSelect.innerHTML = (view.eventTypes || [])
+      .map((type) => `<option value="${type.id}">${escapeHtml(type.icon ? `${type.icon} ${type.label}` : type.label)}</option>`)
+      .join("");
+    entryForm.querySelector('[name="teamName"]').value = entry ? entry.teamName || "" : "";
+    if (view.eventTypes && view.eventTypes.length) typeSelect.value = entry ? entry.eventTypeId : view.eventTypes[0].id;
+    entryForm.querySelector('[name="college"]').value = entry ? entry.college || "" : "";
+    entryForm.querySelector('[name="performers"]').value = entry ? (entry.performers || []).join(", ") : "";
+    entryForm.querySelector('[data-entry="delete"]').hidden = !entry;
+    entryForm.hidden = false;
+    entryForm.querySelector('[name="teamName"]').focus();
+  }
+
+  function closeEntryForm() {
+    entryForm.hidden = true;
+    editingId = null;
+  }
+
+  root.querySelector('[data-entry="new"]').addEventListener("click", () => openEntryForm());
+
+  entryForm.querySelector('[data-entry="cancel"]').addEventListener("click", closeEntryForm);
+
+  entryForm.querySelector('[data-entry="delete"]').addEventListener("click", async () => {
+    const entry = (view.entries || []).find((e) => e.id === editingId);
+    if (!entry) return closeEntryForm();
+    if (!window.confirm(`Remove ${entry.teamName}? Their scores will be deleted.`)) return;
+    try {
+      await backend.updateEntries({ op: "delete", id: entry.id });
+      closeEntryForm();
+      notify("Team removed.", "ok");
+    } catch (err) {
+      notify(err.message);
+    }
+  });
+
+  entryForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(entryForm).entries());
+    const teamName = String(data.teamName || "").trim();
+    if (!teamName) return notify("Team name is required.");
+
+    const payload = {
+      teamName,
+      eventTypeId: data.eventTypeId,
+      college: String(data.college || "").trim(),
+      performers: String(data.performers || "").split(",").map((name) => name.trim()).filter(Boolean),
+    };
+
+    try {
+      if (editingId) {
+        await backend.updateEntries({ op: "update", entry: { id: editingId, ...payload } });
+        closeEntryForm();
+        notify("Team updated.", "ok");
+      } else {
+        await backend.updateEntries({ op: "create", entry: payload });
+        closeEntryForm();
+        notify("Team added.", "ok");
+      }
+    } catch (err) {
+      notify(err.message);
+    }
+  });
+
+  root.querySelector(".order-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-order]");
+    if (!button) return;
+    const row = button.closest(".order-row");
+    const id = row.dataset.id;
+    const entries = view.entries || [];
+    if (button.dataset.order === "edit") {
+      const entry = entries.find((e) => e.id === id);
+      if (entry) openEntryForm(entry);
+      return;
+    }
+    const index = entries.findIndex((e) => e.id === id);
+
+    try {
+      if (button.dataset.order === "select") {
+        await backend.updateEntries({ op: "select", id });
+        return;
+      }
+      const swapWith = button.dataset.order === "up" ? index - 1 : index + 1;
+      if (swapWith < 0 || swapWith >= entries.length) return;
+      const ids = entries.map((e) => e.id);
+      [ids[index], ids[swapWith]] = [ids[swapWith], ids[index]];
+      await backend.updateEntries({ op: "reorder", ids });
+    } catch (err) {
+      notify(err.message);
+    }
+  });
+
+  /* ------------------------------------------------------------- config */
+
+  function paintConfig() {
+    const form = root.querySelector(".config-form");
+    if (form.dataset.built) {
+      const judgeCount = form.querySelector('[name="judgeCount"]');
+      if (judgeCount && document.activeElement !== judgeCount) judgeCount.value = view.config.judgeCount;
+      paintThemeNameFields();
+      return;
+    }
+    const c = view.config;
+    form.innerHTML = `
+      <label>Fest name <input name="festName" value="${escapeHtml(c.festName || "")}" /></label>
+      <label>Occasion <input name="occasion" value="${escapeHtml(c.occasion || "")}" /></label>
+      <label>Primary brand <input name="primaryBrand" value="${escapeHtml(c.primaryBrand || "")}" /></label>
+      <label>Judges <input name="judgeCount" type="number" min="1" max="8" value="${c.judgeCount}" /></label>
+      <div class="theme-name-fields" data-theme-name-host></div>
+      <button class="btn btn-primary" type="submit">Save settings</button>`;
+    form.dataset.built = "1";
+    paintThemeNameFields();
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.judgeCount = Number(data.judgeCount);
+      const themeNames = {};
+      for (const input of form.querySelectorAll("[data-theme-name]")) {
+        themeNames[input.dataset.themeName] = input.value.trim().slice(0, 80);
+      }
+      if (Object.keys(themeNames).length) data.themeNames = themeNames;
+      try {
+        await backend.updateConfig(data);
+        notify("Settings saved.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+  }
+
+  function paintThemeNameFields() {
+    const host = root.querySelector(".config-form [data-theme-name-host]");
+    if (!host) return;
+    const themes = manifest ? [...manifest.themes].sort((a, b) => a.order - b.order) : [];
+    const signature = JSON.stringify(themes.map((theme) => [theme.id, displayThemeName(manifest, view.config, theme.id)]));
+    if (host.dataset.signature === signature) return;
+    host.dataset.signature = signature;
+    host.innerHTML = themes.length
+      ? `<p class="config-sub">Theme display names <span class="config-hint">Shown on the stage. Folder names stay unchanged.</span></p>${themes
+          .map(
+            (theme) => `
+              <label>${escapeHtml(theme.name)}
+                <input data-theme-name="${theme.id}" value="${escapeHtml(displayThemeName(manifest, view.config, theme.id))}" maxlength="80" />
+              </label>`
+          )
+          .join("")}`
+      : `<p class="config-sub">Theme display names load with the audio manifest.</p>`;
+  }
+
+  const audioInputs = {
+    musicVolume: root.querySelector(".music-volume"),
+    musicMuted: root.querySelector(".music-mute"),
+    bangVolume: root.querySelector(".bang-volume"),
+    bangMuted: root.querySelector(".bang-mute"),
+    applauseVolume: root.querySelector(".applause-volume"),
+    applauseMuted: root.querySelector(".applause-mute"),
+    countdownVideoVolume: root.querySelector(".countdown-video-volume"),
+    heartbeatVolume: root.querySelector(".heartbeat-volume"),
+  };
+  const modeButtons = [...root.querySelectorAll(".mode-btn")];
+  let audioTimer = null;
+  let pendingAudioPatch = {};
+
+  function pushAudioConfig(patch) {
+    const merge = (base, next) => {
+      if (!base || typeof base !== "object" || Array.isArray(base)) return next;
+      const merged = { ...base };
+      for (const [key, value] of Object.entries(next || {})) {
+        merged[key] = value && typeof value === "object" && !Array.isArray(value) ? merge(base[key], value) : value;
+      }
+      return merged;
+    };
+    pendingAudioPatch = merge(pendingAudioPatch, patch);
+    clearTimeout(audioTimer);
+    audioTimer = setTimeout(() => {
+      const payload = pendingAudioPatch;
+      pendingAudioPatch = {};
+      backend.updateConfig(payload).catch((err) => notify(err.message));
+    }, 200);
+  }
+
+  for (const [key, input] of Object.entries(audioInputs)) {
+    if (!input) continue;
+    if (input.type === "checkbox") {
+      input.addEventListener("change", () => pushAudioConfig({ [key]: input.checked }));
+    } else {
+      input.addEventListener("input", () => pushAudioConfig({ [key]: Number(input.value) }));
+    }
+  }
+
+  for (const button of modeButtons) {
+    button.addEventListener("click", () => {
+      pushAudioConfig({ countdownMode: button.dataset.mode });
+      // Highlight immediately; the authoritative value arrives with the SSE view.
+      if (view && view.config) view.config.countdownMode = button.dataset.mode;
+      paintAudio();
+    });
+  }
+
+  function paintAudio() {
+    const config = (view && view.config) || {};
+    for (const [key, input] of Object.entries(audioInputs)) {
+      if (!input) continue;
+      if (input.type === "checkbox") {
+        input.checked = Boolean(config[key]);
+      } else if (document.activeElement !== input) {
+        const value = Number(config[key]);
+        input.value = Number.isFinite(value) ? value : AUDIO_VOLUME_DEFAULTS[key];
+      }
+    }
+    const mode = COUNTDOWN_MODES.includes(config.countdownMode) ? config.countdownMode : "original";
+    for (const button of modeButtons) {
+      const active = button.dataset.mode === mode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    root.querySelector('[data-mode-slider="video"]').hidden = mode !== "video";
+    root.querySelector('[data-mode-slider="heartbeat"]').hidden = mode === "original";
+  }
+
+  /* ---------------------------------------------------------- music library */
+
+  let manifest = null;
+
+  async function reloadManifest() {
+    manifest = await loadManifest({ force: true });
+    return manifest;
+  }
+
+  const libraryPanel = createMusicLibraryPanel({
+    root,
+    backend,
+    getView: () => view,
+    getManifest: () => manifest,
+    notify,
+    pushAudioConfig,
+    reloadManifest,
+    onThemeNameSaved: () => paintOrder(),
+  });
+
+  /* -------------------------------------------------------------- paint */
+
+  function paint() {
+    if (!view) return;
+    const show = view.showState;
+    const entry = (view.entries || []).find((e) => e.id === show.entryId);
+    const type = entry ? (view.eventTypes || []).find((t) => t.id === entry.eventTypeId) : null;
+    const summary = entry ? (view.entrySummaries || {})[entry.id] : null;
+
+    root.querySelector(".head-fest").textContent = view.config.festName || "";
+    root.querySelector(".head-brand").textContent = view.config.primaryBrand || "";
+    root.querySelector(".phase-badge").textContent = show.phase.replace(/_/g, " ");
+    root.querySelector(".paused-badge").hidden = !show.paused;
+    root.querySelector('[data-act="pause"]').textContent = show.paused ? "Resume" : "Pause";
+
+    const entries = view.entries || [];
+    const index = entries.findIndex((e) => e.id === show.entryId);
+    const actionContext = {
+      paused: show.paused,
+      force: root.querySelector('[data-act="force"]').checked,
+      filledCount: summary ? summary.filledCount : 0,
+      judgeCount: summary ? summary.judgeCount : (view.judges || []).length,
+      allSlotsFilled: summary ? summary.allSlotsFilled : false,
+      index,
+      hasPreviousEntry: index > 0,
+      hasNextEntry: index >= 0 && index < entries.length - 1,
+    };
+    for (const button of root.querySelectorAll(".transport [data-act]")) {
+      if (!Object.values(ACTION).includes(button.dataset.act)) continue;
+      const result = resolve(show.phase, button.dataset.act, actionContext);
+      button.disabled = !result.ok;
+      button.title = result.ok ? "" : result.reason || "";
+    }
+    const resetHold = root.querySelector("[data-hold]");
+    if (resetHold) {
+      const result = resolve(show.phase, resetHold.dataset.hold, actionContext);
+      resetHold.disabled = !result.ok;
+      resetHold.title = result.ok ? "Press and hold for 1.5 s" : result.reason || "";
+      if (resetHold.disabled) cancelHold();
+    }
+    const nextButton = root.querySelector('[data-act="NEXT"]');
+    const startButton = root.querySelector('[data-act="START"]');
+    if (show.phase === PHASE.LEADERBOARD) {
+      nextButton.textContent = actionContext.hasNextEntry ? "Next team" : "Close leaderboard";
+      startButton.textContent = "Start show";
+    } else if (show.phase === PHASE.SCORE_REVEAL || show.phase === PHASE.RESULT_HOLD) {
+      nextButton.textContent = actionContext.hasNextEntry ? "Next team" : "Final standby";
+      startButton.textContent = "Start show";
+    } else if (show.phase === PHASE.STANDBY) {
+      const label = show.standbyMode === "final"
+        ? "View standings"
+        : actionContext.hasNextEntry ? "Start next team" : "Start show";
+      nextButton.textContent = label;
+      startButton.textContent = label;
+    } else {
+      nextButton.textContent = "Next";
+      startButton.textContent = "Start show";
+    }
+
+    root.querySelector(".now-card").innerHTML = entry
+      ? `
+        <div class="now-event">${escapeHtml(type ? `${type.icon || ""} ${eventTypeDisplayName(manifest, view.config, type)}` : entry.eventTypeId)}</div>
+        <div class="now-team">${escapeHtml(entry.teamName || "")}</div>
+        <div class="now-meta">${escapeHtml(entry.college || "")}</div>
+        <div class="now-slots">${
+          summary
+            ? summary.slots.map((s) => `<span class="slot ${s.status}">${escapeHtml(s.label)}: ${s.status === "submitted" ? formatScore(s.value) : "—"}</span>`).join("")
+            : ""
+        }</div>`
+      : `<div class="now-meta">No entry selected.</div>`;
+
+    paintOrder();
+    paintConfig();
+    paintAudio();
+    libraryPanel.paint();
+
+    if (scoreEntry) scoreEntry.update(view);
+  }
+
+  /* ------------------------------------------------------------- public */
+
+  const modeSelect = root.querySelector(".mode-select");
+  modeSelect.innerHTML = BACKEND_MODES.map((m) => `<option value="${m.id}" ${m.id === backend.mode ? "selected" : ""}>${m.label}</option>`).join("");
+  if (isLanAccess()) {
+    modeSelect.hidden = true;
+    modeSelect.title = "Phones on the show network always use the live show server.";
+  }
+
+  backend.onStatus((status) => {
+    const dot = root.querySelector(".conn-dot");
+    const label = root.querySelector(".conn-label");
+    if (!dot) return;
+    dot.dataset.status = status;
+    label.textContent = status;
+  });
+
+  if (backend.isAuthenticated() && backend.getRole() === "operator") showPanel();
+  else showGate();
+
+  return {
+    render(nextView) {
+      view = nextView;
+      if (!body.hidden) paint();
+    },
+    destroy() {
+      cancelHold();
+      clearTimeout(audioTimer);
+      libraryPanel.destroy();
+      if (scoreEntry) scoreEntry.destroy();
+      root.innerHTML = "";
+    },
+  };
+}

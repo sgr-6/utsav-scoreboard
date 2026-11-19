@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-19T15:58:59.098Z",
+  "source": "themewise audio",
+  "targetLoudnessLufs": -16,
+  "defaultThemeId": "semiclassical",
+  "eventTypeThemes": {
+    "classical-dance": "semiclassical",
+    "folk-dance": "folk"
+  },
+  "tools": {
+    "ffprobe": false,
+    "ffmpeg": false
+  },
+  "themes": [
+    {
+      "id": "semiclassical",
+      "folder": "semiclassical",
+      "name": "Semi Classical Dance",
+      "order": 1,
+      "kind": "theme",
+      "defaultTrackId": "classical_loop",
+      "tracks": [
+        {
+          "id": "classical-loop",
+          "theme": "semiclassical",
+          "fileName": "classical_loop.ogg",
+          "path": "/audio/themes/semiclassical/classical_loop.ogg",
+          "trackNo": 1,
+          "format": "ogg",
+          "durationSec": 58.182,
+          "loudnessLufs": null,
+          "name": "Classical Loop"
+        }
+      ]
+    },
+    {
+      "id": "folk",
+      "folder": "folk",
+      "name": "Folk Dance",
+      "order": 2,
+      "kind": "theme",
+      "defaultTrackId": "folk_loop",
+      "tracks": [
+        {
+          "id": "folk-loop",
+          "theme": "folk",
+          "fileName": "folk_loop.ogg",
+          "path": "/audio/themes/folk/folk_loop.ogg",
+          "trackNo": 1,
+          "format": "ogg",
+          "durationSec": 60,
+          "loudnessLufs": null,
+          "name": "Folk Loop"
+        }
+      ]
+    },
+    {
+      "id": "standby",
+      "folder": "standby",
+      "name": "Standby",
+      "order": 3,
+      "kind": "standby",
+      "defaultTrackId": "royal_loop",
+      "tracks": [
+        {
+          "id": "royal-loop",
+          "theme": "standby",
+          "fileName": "royal_loop.ogg",
+          "path": "/audio/themes/standby/royal_loop.ogg",
+          "trackNo": 1,
+          "format": "ogg",
+          "durationSec": 40,
+          "loudnessLufs": null,
+          "name": "Royal Loop"
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again."
+  ]
+}

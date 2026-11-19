@@ -1,0 +1,721 @@
+# Utsav Scoreboard — BGS UTSAV 2026 Project Context and Maintenance Handoff
+
+Last verified: **19 November 2026**. This document describes the current working tree, not just the last Git commit. It is intended for OpenCode or another developer/assistant continuing this project.
+
+## 1. Read this first
+
+The project is **Utsav Scoreboard** (folder `utsav-scoreboard`): a **local/LAN cultural-event stage management and scoring system** for **BGS UTSAV 2026 / Founders Day**, branded **BGS Group of Institutions**. It replaced an unrelated launch-countdown application in the same repository.
+
+The most important constraints are:
+
+1. **Run locally only. Do not host or deploy without fresh, explicit approval for that deployment.** The user said: “for now just run locally ill ask u later to host it” and “no deploy for now ask mee everytime ur gonna deploy”.
+2. **Do not commit or push unless explicitly requested.** Do not change Git configuration or bypass hooks.
+3. **Preserve the existing running order, team IDs, scores, published results, phase, and PIN files.** Never reset the real show or replace its state with demo data to test a change.
+4. **Judges do not have to use the application.** The operator collects their scores verbally and enters them. The alternate scorer route is optional, not a judge-device requirement.
+5. **Add the three judge scores; never average them.** Each score is an integer from 0 to 100. For example, `80 + 90 + 100 = 270`; three judges can total 300. Older memories or specifications about averages are superseded.
+6. **Never display a performance timer.** An entry's stored `durationSec` is not permission to add one.
+7. Keep the current cultural-event styling. From the supplied PPTX, only the **Swamiji portrait** and **`|| JAI SRI GURUDEV ||`** were approved. On 18 November 2026 the user separately approved two supplied artworks and asked to replace the earlier drawn frame: the **golden floral frame** from `golden borders/abstract-golden-floral-frame-border-dark-blue-banner-design` (now the only stage border, transparent fill so each theme shows through) and the **circular medallion ring** from `imgs/swamiji round logo.png` (revolving slowly clockwise around the upright portrait). The same day the user asked for the heavy vintage slab lettering in `imgs/font.png` throughout and for a SCORE_REVEAL badge in the style of `imgs/score bg (1).jpg`; both are now implemented (local Bevan font, circular gold ribbon badge). Do not recreate the PPTX invitation background, ribbon, or its other rings/corners.
+8. Preserve the portrait's full head/crown. A previously cropped head was corrected.
+9. Implement only the requested change. This handoff does not authorize unrelated redesign, dependency upgrades, new infrastructure, paid generation, or unfinished-feature implementation.
+10. For the offline phone workflow, keep every browser asset and API request same-origin. Do not reintroduce Google Fonts, CDNs, analytics, or any external network call.
+
+Current source and the user's latest instruction take precedence over this dated document. Verify relevant source before changing it.
+
+## 2. Completion status and immediate runtime state
+
+### Implemented and verified
+
+- Hash-routed stage, operator, and optional scorer surfaces.
+- Server-authoritative local/LAN synchronization using REST and Server-Sent Events (SSE).
+- Persistent show state, separate operator/scorer PINs, and operator-only show control.
+- Show phases, running-order editing, score entry, confirmations, reopening, locking, and score publication.
+- Summed totals throughout shared scoring, both backends, stage display, operator/scorer views, leaderboards, CSV, and printable standings.
+- Existing saved average-based reveals are recalculated from their original judge scores on server startup without discarding the show.
+- Removed judge slots are excluded from raw scores, summaries, published totals, and rankings.
+- Larger, higher-contrast stage typography, including long-name wrapping; standings show six places at a time, auto-cycle to the next group every 9 seconds, and scale a page down slightly when long names make its rows taller.
+- Corrected Swamiji portrait and approved Gurudev text on standby, now reused between teams with a `Next up` line and a final-standby handoff.
+- The countdown screen no longer renders an extra `Reveal in` caption; its compact team nameplate moves slowly to a right-side rail to avoid text baked into the video.
+- The countdown clock now pauses and resumes without losing elapsed time, seeks on reload from the backend timestamp, retries video playback after an audio-gesture click, and pauses/resumes fallback timers and audio together.
+- Score reveal plays a supplied riser, then shows each judge's score at full total size in the middle of the badge so the hall can read it, holds it about 0.95 s, and flies it into that judge's card on the right before the next judge; the settled total then lands with glitter and confetti. Applause starts 650 ms after the total and plays the supplied 9.8-second recording at native 1× speed without truncating its tail. One **Next** press after the reveal returns to the Swamiji standby (next team, or final standings after the last entry); there is no separate result-hold screen. Leaderboard rows hit on scaled booms for the first page only; later pages cross-fade in silently every 9 s. Performers are no longer shown on the stage nameplate.
+- 2026-11-18 evening batch: every stage phase gets the approved gold floral SVG frame (vine and heart-leaf corners, centre crest, side ornaments, twinkling glints, gradient dots, chrome spark and sheen; dimmed during PERFORMANCE and SCORE_COUNTDOWN). The standby screen renders the deco purple smoke with a **grand** denser-scrollwork variant plus a top-center crest and a gold medallion ring around the Swamiji portrait (per the approved deco reference), and the "Stage ready" caption was removed. Three theme packs (`folk`, `semiclassical`, `classical`) carry palette/backdrop/motion/particles/typography/audio/border and are referenced by event types; event-type packs resolve one hop to a theme ref. Music only crossfades between scenes (never overlapping sources). The legacy countdown film now plays at 1.5× so the countdown phase lasts about 10.3 s end to end.
+- 2026-11-18 late: the drawn SVG frame is removed from every phase and replaced by the supplied golden floral artwork, pre-rendered as a transparent 3840×2160 `public/assets/bgs/stage/golden-floral-frame.png` (the dark blue fill is keyed out so each theme's backdrop shows through; it still dims under PERFORMANCE and SCORE_COUNTDOWN). The standby medallion is now the supplied ornate ring, cropped to transparent `public/assets/bgs/swamijis/medallion-ring.png`, revolving clockwise once every 60 s with a GPU transform while the approved upright portrait and `|| JAI SRI GURUDEV ||` stay still and uncropped. The external source folders (`golden borders/`, `imgs/`) are read-only and are never read at runtime.
+- 2026-11-18 late (font + score reveal): the display/digital/cert/title faces are now the local Bevan vintage slab (the face closest to the supplied `imgs/font.png` headline), bundled same-origin from `public/assets/fonts/bevan.ttf` (SIL OFL 1.1, licence alongside) with no runtime Google Fonts/CDN request; the four theme packs reference it too. SCORE_REVEAL is rebuilt with breathing room: Swamiji medallion (same revolving ring) on the left, a 600×600 circular gold-ribbon score badge in the middle (event label on the top arc, "FINAL SCORE" on the inner arc, "BGS UTSAV 2026" on the lower gold band, maroon rings/stars on a diamond-pattern rim) with the summed total overlaid, and the judge rows stacked on the right, all vertically centred on the badge. The badge's slam/riser/glitter/applause choreography is unchanged. Top HUD text on PERFORMANCE/JUDGING and the leaderboard header were moved below the frame crest, and the PERFORMANCE/JUDGING nameplate was lifted above the bottom crest, because those crests paint over the scene.
+- 2026-11-18 final polish: the badge's curved text is optically aligned (event label on a 204 px top arc at 27–36 px, "BGS UTSAV 2026" on a 228 px lower arc at 23 px, total at 55%); judge scores reveal one at a time at 148 px and fly into the right-hand stack; INTRO no longer shows "Performance x of y"; PERFORMANCE no longer shows an "in progress" hint; the college logo/wordmark is removed from every stage nameplate; and the occasion reads "18th Founder's Day" (seed, page title, standby, leaderboard). A saved legacy RESULT_HOLD phase is mapped to the SCORE_REVEAL actions, so old live data still advances with one press.
+- Operator audio panel now controls music, bang, and applause volume/mute plus three countdown modes (`original` = ducked theme loop with countdown video sound, `heartbeat` = heartbeat ramp with muted video, `video` = full video sound plus heartbeat). Mode changes apply to the next countdown; the heartbeat slider is shared by the two heartbeat modes. Config, normalization, defaults, and the strict whitelist are shared by both backends (`src/show/audioConfig.js`).
+- Footer is hidden app-wide (operator toggle retained in config only). The operator audit-log panel was removed, and reopening a score no longer requires or records a reason; all writes still require an authenticated operator.
+- CSV exports neutralize spreadsheet formula prefixes in text cells.
+- Operator safety additions: reset-entry now requires a 1.5 s press-and-hold (keyboard hold supported); the panel can download a full JSON show backup; the server writes a timestamped snapshot on startup and every 5 minutes to `server/.show-snapshots/` (newest 72 kept, ignored by Git); sound-check buttons send a test bang, applause, or heartbeat to connected stage screens without changing show state.
+- The browser is fully same-origin/offline: external font links are removed, a strict Content Security Policy blocks external requests, and printable standings use a delegated click handler instead of inline script.
+- Phone controller and judge login work over the laptop hotspot LAN. `/api/network` returns phone-ready URLs, the operator panel shows them, LAN-hostname devices are forced to the live backend, and both operator/scorer logins were verified through a non-loopback LAN address.
+- Real-device diagnosis found and fixed the final blocker: Fedora `firewalld` puts NetworkManager hotspots in `nm-shared`, which rejected port 8787 until explicitly opened. A laptop Wi-Fi AP with phones joined over Wi-Fi only was verified; the user confirmed the phones reached the site.
+- Latest audio-control repair (19 November 2026): 98 tests across 7 files and an isolated production build passed. Standby volume/mute updates keep the same loop source instead of restarting it and use the short control fade. Countdown music mute now reaches the video/fallback audio without muting heartbeat or reveal cues. Heartbeat seeking includes load/resume delay and retries after audio unlock even when muted video already plays; its sound-check stop timer starts only after playback. SSE subscriptions report their current surface separately from authentication so sound checks reach operator-authenticated stage tabs without reaching controller tabs. Isolated browser checks verified live slider/mute values, a nonzero heartbeat signal, sound-check cleanup, both heartbeat countdown modes, pause/resume seeking and captured-mode behavior. Physical speaker loudness remains unverified. The existing live server/build were not restarted or replaced during these tests. After the user explicitly approved "Restart now", fresh private state/PIN backups were taken, the confirmed port-8787 Node process was stopped during STANDBY, the repaired build was generated into `dist/`, and the local server restarted. Public config/event types/entries/judges/show state/reveals/leaderboard matched the pre-restart view, both runtime files remained byte-identical, the saved operator PIN authenticated, and HTTP served `index-j1DBI5G9.js`. Devices must refresh, reauthenticate and enable stage audio again.
+- Earlier music pass: 91 automated tests and a production build passed. Isolated Chrome confirmed INTRO-only folk playback (including replay), royal music in JUDGING/countdown/applause/standby, and performance/reveal fades to silence. Prior checks confirmed zero music gain throughout score appearances, a 1.5 s fade-in only at actual applause startup, selected-volume restoration, default standby music before and after classical events, and theme motion safeguards (section 13).
+- Folk theme audio: folk-dance and its drama stub use the supplied `folk_loop.mp3` only in INTRO. All their other phases select the default royal loop, retaining PERFORMANCE silence and score-reveal silence until applause. Classical scene music is unchanged.
+- 2026-11-19 JUDGING centre: the "Judges are scoring" screen now shows `|| JAI SRI GURUDEV ||` above the same Swamiji portrait inside the revolving medallion ring (`medallion("judging-guru")`, 360 px design-scale, 60 s clockwise turn), centred between the top banner and the bottom nameplate with a gentle fade-up entrance. It pauses with operator pause/hidden tab and stays still under reduced motion. Verified in an isolated browser run across folk, semiclassical and classical themes; the user guide was not regenerated for this visual-only change.
+- Portable DOCX and PDF operator guides in `docs/` were regenerated on 19 November 2026 as Version 2.8 with an INTRO-only folk loop plus silent score reveals, applause-triggered music fade-in, default standby music, complete scores on impact, native-speed full-length applause, single-press standby and operator controls (8 pages).
+- 2026-11-19 repository cleanup and modular pass: the project is now **Utsav Scoreboard** (`utsav-scoreboard`, version 2.0.0 in `package.json` and `package-lock.json`) in `G:\Projects\sagar\v2\problem stmts\utsav-scoreboard`. Old launch-countdown artifacts were removed (root `test-*.png` screenshots, unused root `countdown.mp4` duplicate, Firebase hosting files and local artifacts, duplicate `public/audio.mp3`/`.mpeg`, empty docs lock folder). App-owned sources (`themewise audio/`, `bg music/`, `bgs_utsav_audio/`, `golden borders/`, `imgs/`, `temp1/`, `vibe_videos/`) were preserved. The operator module was split: shared escaping in `src/util/html.js`, the music-library panel in `src/control/musicLibraryPanel.js`, leaving `control.js` as the panel shell. `docs/ARCHITECTURE.md` and `docs/FUTURE_TODO.md` were added.
+- 2026-11-19 music-library playback (Phase 3): stage music now resolves the active track from the manifest and operator config instead of hard-coded theme URLs. `src/fx/music.js` applies loudness/trim gain, seamless looping with loop points or scheduled crossfade loops, an LRU decoded-buffer cache, and the standby theme for STANDBY/LEADERBOARD. The phase choreography is unchanged: team theme for INTRO/JUDGING, silence in PERFORMANCE and score appearances, 25% duck for `original` countdown, applause-triggered restore, 1.5 s transitions without overlapping sources. Stage preview cues from `/control` play through a separate looping source and resume the show track on stop. 110 tests and an isolated production build passed; an isolated server/browser run verified STANDBY → INTRO → PERFORMANCE → JUDGING, the preview cue reaching only the stage, and zero console errors. Live state and PINs were not touched.
+- 2026-11-19 music-library persistence (Phase 4): theme display names and per-track settings (active track, trim, loop mode, overlap, loop start/end) are merged per theme and per track in `PATCH /api/config`, persisted into `server/.show-data.json`, and broadcast to every surface, so two control devices cannot erase each other's edits and the settings survive a restart. Display names flow through `displayThemeName`/`eventTypeDisplayName` on the stage, control order, judge header and settings form. Offline fallbacks: a missing manifest or ffmpeg leaves the stage on the legacy royal loop with a control warning; a removed active track falls back to the theme default; a failed decode tries the mp3 sibling; a lost SSE connection keeps the decoded loop playing until reconnect. A stage preview cue re-fetches the manifest once so a rescan performed after an offline start is picked up. `tests/server.test.js` now proves restart persistence and SSE sync; `tests/musicLibrary.test.js` covers the manifest-less fallbacks. 112 tests across 8 files passed; live state and PINs were not touched.
+- 2026-11-19 music-library testing and how-to (Phase 5): edge cases are covered by tests — a 0.5 s track falls back to a seamless loop with no crossfade timer, a two-hour track keeps loop points inside the buffer and schedules its crossfade at the loop end, a missing track or preview file fades out and recovers without exceptions, two operator sessions editing different themes merge without loss, and SSE errors step through reconnecting → offline while keeping the last view and recover on the next state frame (`failures` now resets on open/state). The operator how-to is `docs/MUSIC_LIBRARY.md` (folders, scanning, active track, trim, loop settings, names, preview, phase rules, failures). 119 tests across 8 files passed; live state and PINs were not touched. Live PA/projector and a real phone disconnect/reconnect remain rehearsal items.
+
+### Not finished
+
+- The generated **10-second countdown video is not integrated**. The legacy 15-second film is played at 1.5× so the countdown lasts about 10.3 seconds; the purpose-built 10-second asset remains unused.
+- The supplied royal loop is integrated on /stage with Web Audio looping, default-only standby/standings playback, restart-at-zero after performance/track changes, and phase-driven fades (silent during PERFORMANCE and score reveals until applause starts; 25% during SCORE_COUNTDOWN only in `original` mode). Volume/mute and three countdown modes are server-backed. The music library now drives all of this from `themewise audio/` with active-track selection, per-track trim, loop points and crossfade/seamless modes. ffmpeg is not installed on the current machine, so manifest `loudnessLufs` values are `null` and gains stay at 1.00× until `npm run audio:scan` can measure them. Track licensing, loudness balance against live performance sound, and venue sound validation remain.
+- The generated 10-second countdown video is still unused; the legacy film plays at 1.5×. Countdown asset readiness and physical audio behavior (heartbeat audibility, video volume, new booms/applause through the venue PA) still need venue validation; see section 12.
+- Some event themes are placeholders. Final event roster, additional approved portraits, and physical venue/multi-device rehearsal remain outstanding. Fonts no longer require internet.
+- Public hosting and any cloud/Firestore backend are deferred and unimplemented.
+
+**Do not describe the whole application as fully event-ready merely because tests pass.** Scoring/readability work is complete; audiovisual and venue-readiness work remains.
+
+Listener state changes during maintenance; check `http://localhost:8787/api/health` and `/api/network` before assuming a server/network state. During the prior Windows audiovisual/theme pass, the live show server on 8787 and Vite development server on 5173 returned HTTP 200. Flow checks used a synthetic isolated server on 8791, not the live API. During the later music pass, the live server again returned HTTP 200 and served the rebuilt HTML/JS/CSS byte-for-byte from `dist/`; those checks also used isolated state only. The earlier Linux `Hotspot-1`/`10.42.0.1` and firewall configuration is historical machine-specific evidence, not a claim about the current Windows network. A current built `dist/` exists. After the latest INTRO-only folk change, ports 8787 and 5173 were confirmed stopped as requested, and the temporary verification server was stopped. No remote deployment or new Git commit was made.
+
+## 3. Environment and commands
+
+Current workspace: `G:\Projects\sagar\v2\problem stmts\utsav-scoreboard` on Windows, with Git Bash. The parent path contains spaces: quote it in shell commands.
+
+Verified environment:
+
+- Node.js `v24.22.1`.
+- Package identity: `utsav-scoreboard`, version `2.0.0`, ES modules.
+- Installed Vite `6.4.5` and Vitest `3.2.7` at verification time.
+- Declared development dependency ranges: Vite `^6.2.0`, Vitest `^3.0.5`.
+- No runtime server dependencies: the backend uses Node built-ins.
+
+### Node/npm on Windows
+
+Run commands from the project root. If Git Bash cannot find Node/npm, the verified installation is accessible with:
+
+```bash
+export PATH="/c/Users/Sagar/AppData/Local/Programs/nodejs:$PATH"
+node --version
+npm --version
+```
+
+In PowerShell, use `npm.cmd` if execution policy blocks `npm.ps1`; do not change execution policy merely to run npm.
+
+Existing dependencies are already installed in this workspace. On a new machine, install dependencies after inspecting the supplied package files. Do not reinstall or upgrade them merely to edit documentation.
+
+### Complete local show: one server, built frontend
+
+```bash
+npm run show
+```
+
+This builds `dist/`, then runs the Node server. Default access addresses, derived from the server's startup output:
+
+- Operator: `http://localhost:8787/#/control`
+- Projector: `http://localhost:8787/#/stage`
+- Optional scorer: `http://localhost:8787/#/judge`
+- Health: `http://localhost:8787/api/health`
+
+The terminal prints the actual operator/scorer PINs and detected LAN addresses. Treat that output as private. **Real PINs and tokens are intentionally not copied into this document.**
+
+Default server settings are `PORT=8787` and `HOST=0.0.0.0`. The latter permits LAN access, subject to the network and firewall. Internet access is not required for local server synchronization; working LAN connectivity is required for separate devices. All browser assets are local and same-origin.
+
+### Phone controller and judges over hotspot (offline)
+
+The intended hardware set is one laptop plus phones, with no router and no internet connection. The laptop hosts a Wi-Fi AP; every phone joins that AP. Phone hotspot, mobile data, and any internet connection are not part of the show path.
+
+1. Start the show with `npm run show`; the server binds to `0.0.0.0` by default.
+2. Enable the laptop's Wi-Fi/hotspot and keep the application server running. Wi-Fi must remain ON in hotspot/AP mode; turning Wi-Fi fully off removes the phone path. The desktop UI may briefly show Wi-Fi disconnected while switching from client to AP mode; verify with `nmcli device status`.
+3. Connect every phone to the laptop AP. On the verified machine: profile `Hotspot-1`, SSID `BGS-SHOW-2026`, password `bgs2026show`, AP address `10.42.0.1/24`. These are local test credentials, not production secrets.
+4. Open the phone-specific `Controller` or `Judge login` URL from the operator panel's **Phone access** section, server terminal, or `/api/network`.
+5. Enter the operator or scorer PIN printed in the server terminal.
+
+The only intended phone URL is the Wi-Fi hotspot address:
+
+| Path | Laptop address | Example judge URL |
+| --- | --- | --- |
+| Laptop Wi-Fi hotspot | `10.42.0.1` | `http://10.42.0.1:8787/#/judge` |
+
+Operator URL: `http://10.42.0.1:8787/#/control`. Re-check `/api/network` if the AP was recreated. The older phone-hotspot network `10.153.x` is not the intended path and must not be used while the laptop is the AP.
+
+`lanAddresses()` deliberately filters to Wi‑Fi interface names (`wlp*`, `wlan*`, `Wi‑Fi`, `wireless`), so unrelated Ethernet/tether addresses are no longer printed at startup or returned by `/api/network`. `SHOW_LAN_INTERFACE=<name>` can override the filter if a future hotspot uses a different interface name. If no Wi‑Fi address exists, the endpoint returns a warning rather than listing unrelated interfaces.
+
+The frontend has no external font/CDN/analytics URLs and its CSP uses `connect-src 'self'` plus `script-src 'self'`, so browser requests cannot leave the show server. LAN-hostname devices are forced to the live show-server backend, even if that browser previously stored rehearsal mode. The app cannot control OS-level background traffic; it guarantees the application itself needs no internet.
+
+The laptop has one Wi-Fi radio. When it hosts the AP, it cannot remain connected to a phone's Wi-Fi hotspot; that is normal. Do not manually click the saved `Nothing phone (4a)` profile during the show. On the verified machine it was set to `connection.autoconnect no`, while `Hotspot-1` was set to `connection.autoconnect yes` with priority `100`. To restore the AP:
+
+```bash
+nmcli connection modify 'Nothing phone (4a)' connection.autoconnect no
+nmcli connection modify Hotspot-1 connection.autoconnect yes connection.autoconnect-priority 100
+nmcli connection up Hotspot-1 ifname wlp0s20f3
+```
+
+On Fedora/Linux with `firewalld`, NetworkManager puts a hotspot in the `nm-shared` zone. That zone allowed DHCP/DNS/SSH but rejected app traffic even while the Node server listened on `0.0.0.0:8787`. This was the actual root cause of “site can't be reached” during the 18 November 2026 diagnostic. Port `8787/tcp` was opened live and permanently; a temporary `8788/tcp` diagnostic port was removed after success:
+
+```bash
+sudo firewall-cmd --permanent --zone=nm-shared --add-port=8787/tcp
+sudo firewall-cmd --reload
+```
+
+If `iw dev <wifi-device> info` shows `type managed`, the laptop is still a Wi-Fi client, not an AP. If it shows `type AP` and `nm-shared` has `8787/tcp`, but a phone still fails, check phone-side VPN/Private DNS and confirm the phone IP is `10.42.0.x`.
+
+### Development with hot reload
+
+Use two terminals, both in the project root:
+
+```bash
+# Terminal 1
+npm run server
+```
+
+```bash
+# Terminal 2
+npm run dev
+```
+
+Vite normally runs on port 5173, serves the frontend, and proxies `/api` to `http://localhost:8787`. Use the actual address Vite prints; a port conflict may change its listening port. If the backend port changes, its proxy must also be deliberately updated.
+
+Do not launch a second real show backend just to test a feature. Changing `PORT` or `HOST` does **not** isolate its state files.
+
+### Other supported commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run all Vitest tests, including isolated HTTP server tests. |
+| `npm run build` | Build the frontend to `dist/`; this does not start a server or deploy. |
+| `npm run server` | Start the Node backend and serve an existing build. |
+| `npm run show` | Build, then start the complete local show server. |
+| `npm run dev` | Vite frontend/HMR; local mode still needs the Node backend. |
+| `npm run preview` | Static Vite build preview, not a complete backend-backed show environment. |
+
+There is no `npm start` script and no current browser-E2E npm script. The old hackathon verification scripts have been removed.
+
+### Portable user documentation
+
+A nontechnical operator manual is available in `docs/BGS_UTSAV_2026_User_Guide.docx` (editable Word format) and `docs/BGS_UTSAV_2026_User_Guide.pdf` (printable/viewable format, 8 pages by `pdfinfo`). The DOCX is the editable master; the PDF is exported from it with LibreOffice headless. Both were refreshed for the department removal and again for the standby grand border, Stage-ready removal, and the 1.5× (~10-second) countdown on 18 November 2026. They cover startup, the three browser screens, phone controller/judge access over a laptop hotspot without internet, the full phase workflow, score entry, stage music, standby behavior, countdown timing and the right-rail layout, running order, exports, rehearsal mode, data safety, troubleshooting, and limitations. When changing operator-visible behavior, update this handoff and regenerate the user guide.
+
+## 4. Architecture and source map
+
+Stack: vanilla JavaScript ES modules, HTML/CSS, Vite, Node HTTP server, Vitest, Web Audio, HTML video/audio, and canvas/CSS effects. There is no React application, database, service worker, IndexedDB store, persistent offline write queue, Firebase scoring adapter, or Cloud Functions backend.
+
+```text
+operator/scorer UI -> backend adapter -> REST writes -> Node authoritative state
+                                                      |
+                                                      +-> SSE role-shaped views
+                                                      +-> debounced JSON persistence
+                                                      +-> published reveal/leaderboard
+
+stage UI <- backend adapter <- SSE views
+
+rehearsal UI <-> per-adapter in-memory state using shared scoring/state machine
+```
+
+### Entry points and backend
+
+| File | Responsibility |
+| --- | --- |
+| [index.html](index.html) | HTML shell, app/canvas/audio-gate mounting elements, local-only assets, and strict CSP. |
+| [src/main.js](src/main.js) | Initializes shared backend, effects/audio, routes, surfaces, view/status listeners. |
+| [src/router.js](src/router.js) | Hash routes `/stage`, `/control`, `/judge`; unknown paths fall back to stage. |
+| [src/backend/client.js](src/backend/client.js) | Backend-mode persistence, LAN hostname force-to-local behavior, and local/rehearsal adapter factory. |
+| [src/backend/localAdapter.js](src/backend/localAdapter.js) | REST client, EventSource, cached last view, authentication storage, connection status. |
+| [src/backend/memoryAdapter.js](src/backend/memoryAdapter.js) | Fresh in-memory seed per adapter, rehearsal auth, actions/scoring, local timer. |
+| [server/sync-server.mjs](server/sync-server.mjs) | HTTP/SSE, `/api/network`, sessions, authoritative state, mutations, persistence, CSV, countdown scheduling, static/media serving. |
+| [server/seed.json](server/seed.json) | Initial configuration, demo entries, judges, event types, empty show state. |
+
+### Domain logic and surfaces
+
+| File | Responsibility |
+| --- | --- |
+| [src/show/stateMachine.js](src/show/stateMachine.js) | `PHASE`, `ACTION`, `resolve()`, transition guards and effects. |
+| [src/show/scoring.js](src/show/scoring.js) | Scale validation, `parseScore()`, `computeTotal()`, `formatScore()`, slot summaries, published leaderboard. |
+| [src/show/countdown.js](src/show/countdown.js) | `mountCountdown()`: video, digit/audio fallback, completion/cleanup/pause methods. |
+| [src/show/export.js](src/show/export.js) | `buildStandingsHtml()`: escaped, printable published results with CSP-safe delegated print handler. |
+| [src/control/control.js](src/control/control.js) | Operator gate, transport, running order, settings, exports, audit/toasts, backend-mode selector, phone-access panel. |
+| [src/control/scoreEntry.js](src/control/scoreEntry.js) | Shared score grid, two-click confirmation, submission/reopen handling. |
+| [src/judge/judge.js](src/judge/judge.js) | Optional larger scorer form, active-entry display, phone/offline gate copy. |
+| [src/stage/stage.js](src/stage/stage.js) | Phase rendering, branding/nameplates, totals, leaderboard, effects, local visual override. |
+| [src/stage/backdrops.js](src/stage/backdrops.js) | Procedural cultural backdrop SVGs. |
+| [src/theme/eventTypeRegistry.js](src/theme/eventTypeRegistry.js) | Theme defaults, pack merging, references, CSS-variable application. |
+| [src/style.css](src/style.css) | Shared UI styles and independently scaled projector typography/layout. |
+
+Effects: [src/fx/audio.js](src/fx/audio.js), [src/fx/music.js](src/fx/music.js), [src/fx/particles.js](src/fx/particles.js), [src/fx/glitter.js](src/fx/glitter.js), [src/fx/confetti.js](src/fx/confetti.js).
+
+Tests: [tests/show.test.js](tests/show.test.js), [tests/rehearsal.test.js](tests/rehearsal.test.js), [tests/export.test.js](tests/export.test.js), [tests/server.test.js](tests/server.test.js), [tests/offline.test.js](tests/offline.test.js).
+
+User documentation: `docs/BGS_UTSAV_2026_User_Guide.docx` and `docs/BGS_UTSAV_2026_User_Guide.pdf`.
+
+Build/configuration: [package.json](package.json), [package-lock.json](package-lock.json), [vite.config.js](vite.config.js), [.gitignore](.gitignore).
+
+### Render and effect lifecycle
+
+`src/main.js` maintains one backend while replacing route surfaces. It forwards views to the mounted surface, updates the document title, starts particles on stage, and stops particles on control/scorer routes. An audio gate/first pointer gesture initializes the sound engine because browsers restrict autoplay.
+
+Stage rendering uses phase, entry ID, `replayToken`, and `revealToken` to recognize structural changes. Ordinary SSE updates must not replay an intro, countdown, or celebration. Team/branding/judge changes refresh content without replaying phase effects; countdown is deliberately not remounted for text edits. Phase transitions and destruction clean up the countdown. Preserve this separation when editing.
+
+## 5. Backend modes, authentication, and reconnection
+
+### Local/server mode
+
+Default mode. All clients connected to one Node server share its authoritative show. Writes use JSON REST requests; SSE sends updated views. The current server serves the built frontend as well as `/api`.
+
+Authentication:
+
+- Unauthenticated users are stage viewers.
+- Operator PIN grants show control, configuration/running-order mutations, score entry/reopening, reset, and CSV export.
+- Scorer PIN permits score entry for the active entry while judging, but not show control.
+- There are no individual judge accounts or per-judge login/device assignments.
+- Tokens are random server-memory sessions. **Server restart invalidates sessions**, even when persisted PINs remain unchanged. Reauthenticate after a restart; stale client tokens are not proof of a valid server session.
+- PIN source: both `SHOW_OPERATOR_PIN` and `SHOW_SCORER_PIN` environment variables if provided, otherwise saved runtime secrets, otherwise newly generated six-digit PINs. Do not rotate/override them as an incidental maintenance step.
+
+Browser storage keys:
+
+```text
+bgputsav.backend
+bgputsav.token
+bgputsav.role
+```
+
+Storage is origin-wide. Tabs on the same browser origin can share role/token storage, while `localhost`, a LAN address, and different ports are different origins. SSE and CSV URLs use a token query parameter; other requests support a Bearer header. Do not share token-bearing URLs or log their contents publicly.
+
+The local adapter keeps its last view during disconnects and reports connecting/connected/reconnecting/offline states. EventSource reconnects, but there is **no durable offline cache and no queued/retried score writes**. A failed submission must not be assumed successful. Restore connectivity, inspect current slot state, then decide whether to resubmit.
+
+### Rehearsal mode
+
+A fresh seed is cloned into each memory adapter. It is **not persisted or synchronized across tabs/devices**. Switching a route in one tab shares that tab's adapter; opening a second stage tab creates a separate show. Reloading discards rehearsal progress.
+
+Public demo codes only:
+
+- Operator: `0000`
+- Scorer: `1111`
+
+These are not the live server PINs. The operator backend-mode selector stores the selected mode and reloads the app. Always verify the mode before an actual show.
+
+Both adapters expose `connect`, `disconnect`, `login`, `logout`, `action`, `submitScore`, `reopenScore`, `updateEntries`, `updateConfig`, `resetShow`, `exportCsvUrl`, `backupUrl`, `soundCheck`, `onView`, `onSoundCheck`, `onStatus`, `getStatus`, `getLastView`, `getRole`, and `isAuthenticated`.
+
+Shared interface does not imply identical implementation: rehearsal has simpler score history/validation, no CSV export or backup download (`exportCsvUrl`/`backupUrl` return null), no persistence, and an empty `disconnect()` implementation. Its `soundCheck()` resolves `{ ok: true, stageClients: 0 }` because a rehearsal tab has no separate stage screen, and `onSoundCheck()` never fires. Its scorer payload also differs from the server's. For scoring/phase changes, verify both backends rather than assuming rehearsal proves server correctness.
+
+## 6. Persistent state and scoring contracts
+
+### Files that must not be lost or published
+
+- `server/.show-data.json`: actual show configuration, entries, scores, reveals, audit, and phase.
+- `server/.show-secrets.json`: actual PINs.
+- `server/.show-snapshots/`: automatic local restore points (`show-<ISO>.json`, newest 72 kept). Wallet-style convenience only; not off-machine backups.
+
+All are ignored by Git. Their absence on another machine causes fresh initialization; a repository clone is **not** a backup of the live show. Never include their contents in documentation, patches, screenshots, public logs, or commits.
+
+The server loads seed defaults and overlays saved state. Saved entries/configuration/event types therefore take precedence. **Editing the seed does not automatically update an existing persisted show.** There is no implemented event-type/theme CRUD API; coordinate any real state/theme migration and back it up before changes.
+
+Writes are debounced approximately 150 ms using `fs.writeFile`, not atomic/journaled database transactions. A crash or forced stop can lose recent writes or damage state. A parse failure falls back to seed with a warning; treat unexpected demo state as a recovery incident, not permission to continue scoring over it.
+
+### State shape
+
+```text
+state = {
+  config, eventTypes, entries, judges,
+  showState, scores, revealedScores, auditLog
+}
+
+showState = {
+  phase, entryId, index, paused,
+  standbyMode, replayToken, revealToken, countdownStartedAt, countdownPausedAt,
+  updatedAt, updatedBy
+}
+
+standbyMode is optional: absent/null means opening standby,
+"between" pre-selects the next entry, and "final" opens standings.
+countdownPausedAt is null except while a countdown is paused; resuming shifts
+countdownStartedAt forward by the paused duration so remaining time is preserved.
+
+scores[entryId][judgeId] = {
+  value, status, submittedAt, submittedBy, locked, revisions,
+  ...reopen metadata when applicable
+}
+
+revealedScores[entryId] = {
+  entryId,
+  scores: [{ judgeId, label, value }],
+  total, totalLabel, judgeCount,
+  revealedAt, revealedBy, revealToken
+}
+```
+
+`entryId` and `judgeId` are stable identity keys. Running order is based on numeric `order`, not the physical order of the persisted array. When checking preservation against an API view, sort stored entries by `order` first.
+
+### Score math and publication
+
+- Default scale: `{ min: 0, max: 100, decimals: 0 }`.
+- `parseScore()` rejects blank, nonnumeric/nonfinite, out-of-range, and invalid-precision values.
+- `computeTotal([80, 90, 100])` returns `{ count: 3, total: 270 }`.
+- Submitted zeros count: `[0, 0, 0]` yields total `0`, not absent results.
+- No finite scores yields `total: null`, not zero.
+- `summarizeEntry()` returns `slots`, `filledCount`, configured `judgeCount`, `allSlotsFilled`, `total`, `totalLabel`, and normalized `range`.
+- Published reveals use `total`/`totalLabel`, not `average`/`averageLabel`.
+- A reveal's `judgeCount` means the number of **submitted scores included**, important for a forced partial reveal; it is not necessarily the configured slot count.
+- `formatScore()` trims a trailing `.0` and formats at most one decimal. Current default integer sums display as integers.
+- Leaderboards include **published reveals only**, descending by total, with alphabetical team-name ordering for equal totals. Displayed ranks are sequential row positions, not shared competition ranks. The stage pages the list six at a time, but ranks remain global across pages.
+
+Entering countdown locks submitted scores. Reopening scoring retracts the published result and unlocks records. Reopening an individual slot requires an operator; its status becomes pending until resubmitted.
+
+Removing a judge prunes that judge's raw records and published score list, recalculates totals/counts, and removes an empty reveal. Increasing/reducing judges is supported by implementation, but the approved show default remains three; do not change it unasked.
+
+### Saved average-to-total migration
+
+At server startup, each saved reveal's original score values are added, `total` and `totalLabel` are set, `judgeCount` is recalculated, and obsolete average fields are deleted. Existing team/score/reveal metadata and current phase are preserved. The migration is reflected in runtime immediately and persisted on a subsequent normal write, not by an immediate startup write.
+
+Do not replace original judge values with the total, divide totals by three, or manufacture missing values. Keep frontend, server, memory adapter, exports, and tests on the same contract.
+
+## 7. State machine and operator workflow
+
+Normal path:
+
+```text
+STANDBY -> INTRO -> PERFORMANCE -> JUDGING -> SCORE_COUNTDOWN
+        -> SCORE_REVEAL -> STANDBY -> next INTRO / LEADERBOARD
+```
+
+`resolve(phase, action, context)` is shared by UI availability checks and backends. It returns success/phase/effects or a rejection reason. Preserve its guards rather than adding client-only shortcuts.
+
+| Phase/action | Result |
+| --- | --- |
+| STANDBY + START/NEXT | INTRO for the selected entry, or LEADERBOARD from final standby. |
+| INTRO + NEXT | PERFORMANCE. |
+| PERFORMANCE + NEXT | JUDGING. |
+| JUDGING + NEXT or REVEAL_NOW | SCORE_COUNTDOWN; validate submissions and lock scores. |
+| SCORE_COUNTDOWN + NEXT or REVEAL_NOW | SCORE_REVEAL; publish the result. |
+| SCORE_REVEAL + NEXT | STANDBY with the next entry pre-selected, or final STANDBY at the end. One press, no intervening result screen. |
+| RESULT_HOLD (legacy saved phase) | Resolved with the SCORE_REVEAL table: NEXT goes to STANDBY, PREVIOUS to SCORE_COUNTDOWN. The stage still renders it, but no workflow produces it. |
+| LEADERBOARD + NEXT | Next INTRO if available, otherwise final STANDBY. START is not valid here. |
+| SHOW_LEADERBOARD | Allowed according to the shared phase table; displays published standings. |
+| LEADERBOARD + HIDE_LEADERBOARD | STANDBY, retaining opening or final standby mode. |
+| REOPEN_SCORING from countdown/reveal | JUDGING, retract reveal and unlock scores. |
+| RESET_ENTRY | Return to INTRO and clear current-entry scores; retract reveal where required. |
+| SKIP | Move directly to next INTRO, or leaderboard at the end, bypassing standby. |
+| REPLAY_INTRO | Same entry's INTRO, increment replay token. |
+| PREVIOUS | Step through prior phases; from INTRO select previous entry or STANDBY. |
+| PAUSE/RESUME | Toggle overlay flag without changing phase; not a universal freeze of all actions/effects. |
+
+Both backends persist `standbyMode` from the shared transition result and include it in the action context. The stage keeps the approved opening standby visual; between teams it adds `NEXT UP / EVENT · TEAM` from the pre-selected entry, and final standby shows `FINAL STANDINGS`. The same Swamiji portrait and Gurudev text remain. `SKIP` intentionally bypasses standby.
+
+Normal reveal requires every configured judge slot. Force permits partial reveal but **never** reveal with no submitted score. The operator must initiate countdown; the backend then automatically publishes after its countdown timer. The stage browser's video completion callback does not publish or mutate server state.
+
+### Show-day operator sequence
+
+1. Verify local/server mode, correct server, network, running order, branding, judge count, and PIN source. Do not reset a show that already has results.
+2. Open the stage route on the projector display and control route on the operator display/device. Avoid projecting the control panel.
+3. Allow audio with a gesture on the stage browser. Confirm laptop/output levels physically; laptop speakers were the initially requested output, not a validated final venue sound system. Use **Audio → Sound check** to test bang, applause, or heartbeat on the stage without changing the show.
+4. From STANDBY, START introduces the selected team. NEXT begins performance. **No performance clock is shown.**
+5. NEXT enters JUDGING. Collect each judge's score and enter it in the corresponding slot.
+6. Each submission uses **Enter**, then **Confirm N?**. Verify the submitted value/status; typing alone is not submission.
+7. Correct an entered score by reopening its slot while judging. If already in countdown/reveal/hold, first use REOPEN_SCORING, understanding that the public result is retracted. **Hold to reset entry** clears the current entry's scores/reveal after a 1.5 s press; confirm the right team is on stage first.
+8. When all slots are submitted, NEXT starts countdown. Use Force only intentionally for a partial result, or REVEAL_NOW during countdown to publish immediately.
+9. Check the individual values and their **sum**. NEXT holds the result; NEXT again returns to the Swamiji standby screen. From there START/NEXT introduces the pre-selected next team; after the last team it opens the final leaderboard (six places per page, auto-cycling every 9 s).
+10. Export CSV/printable standings when appropriate. CSV/PDF are reports, not full state backups: use **Download backup (JSON)** or copy `server/.show-snapshots/` to another device. The server snapshots on startup and every 5 minutes.
+
+Countdown pause/resume now preserves remaining time in both backends. Verify physical media/audio behavior during venue rehearsal; prefer a planned stop between phases for critical transitions.
+
+## 8. HTTP API and role-shaped views
+
+All routes below are on the Node server. Bodies are JSON. Authentication is checked by the backend, not merely hidden UI buttons.
+
+| Method/path | Body or response purpose | Access |
+| --- | --- | --- |
+| GET `/api/health` | `{ ok, phase, clients }` snapshot. | Public |
+| GET `/api/network` | `{ port, bindHost, internetRequired, lanReachable, addresses, urls, phoneUrls, warning }`; no PINs. Drives phone-access UI. | Public |
+| POST `/api/login` | `{ pin }` -> `{ token, role, view }`. | Valid PIN |
+| POST `/api/logout` | End the session. | Current session |
+| GET `/api/bootstrap` | Current role-shaped view. | Public/authenticated |
+| GET `/api/stream` | SSE `event: state` with JSON view; heartbeat about every 25 seconds. Stage clients also receive `event: soundcheck` with `{ cue }`. | Public/authenticated |
+| POST `/api/action` | `{ action, force? }`. Unknown action: 400; illegal transition: 409. | Operator |
+| POST `/api/score` | `{ entryId, judgeId, value }`. Only active entry during JUDGING; validate scale/lock. | Operator/scorer |
+| POST `/api/unlock` | `{ entryId, judgeId }`. Current entry/JUDGING; no reason required and no reason or `score.reopened` audit entry is recorded. | Operator |
+| POST `/api/entries` | Create/update/delete/select/reorder payloads below. | Operator |
+| POST `/api/config` | `{ config: { ...allowedFields } }`. | Operator |
+| POST `/api/reset` | `{ scope: "show" or "all", reason }`. Destructive; do not test on live show. | Operator |
+| POST `/api/soundcheck` | `{ cue: "bang"|"applause"|"heartbeat" }`. Sends a transient SSE cue to stage clients only; returns `{ ok, stageClients }`; does not change state. | Operator |
+| GET `/api/export.csv` | Operator CSV download; token query supported. | Operator |
+| GET `/api/backup.json` | Full show JSON download (`bgs-utsav-backup-<ISO>.json`); token query supported; no PINs. | Operator |
+
+Entry operations:
+
+```text
+{ op: "create", entry: { ... } }
+{ op: "update", entry: { id, ... } }
+{ op: "delete", id }
+{ op: "select", id }
+{ op: "reorder", ids: [ ... ] }
+```
+
+Entry fields include `eventTypeId`, `teamName`, `college`, `logoUrl`, `performers` array, numeric `order`, `durationSec`, and `status`. Selecting an entry enters INTRO and updates replay/pause/countdown state. Deleting a team also deletes its scores and reveal; deleting the active entry selects a remaining entry. Reordering updates the active index. The operator form still accepts performers for data compatibility, but the stage nameplate no longer displays them. Per the 2026-11-18 change request, `department` is hide-only: legacy values may remain in `seed.json`/`.show-data.json` but the server strips `department` from every role view (stage, scorer, operator), the leaderboard rows, the operator entry form/payload, and the CSV export; the update whitelist no longer accepts it, so nothing new is written.
+
+Config whitelist: `festName`, `occasion`, `appTitle`, `primaryBrand`, `footerBrand`, `judgeCount`, `scoreScale`, `revealMode`, `autoAdvance`, `musicVolume`, `musicMuted`, `countdownMode`, `countdownVideoVolume`, `heartbeatVolume`, `bangVolume`, `bangMuted`, `applauseVolume`, `applauseMuted`. Volumes are clamped 0–1; `countdownMode` is one of `original`/`heartbeat`/`video` and falls back to `original`; mute flags are booleans. `src/show/audioConfig.js` is the single normalization used by the server and the rehearsal adapter. Nested `footer` and `eventTypes` are not in that API whitelist. UI settings expose a smaller branding/judge/audio subset. Judge count is bounded 1–8 in current implementation, not a changed user requirement.
+
+Reset semantics:
+
+- `scope: "show"` (the UI's whole-show reset): replace show state from seed and clear scores/reveals, retaining existing entries/configuration.
+- `scope: "all"`: replace all state with seed.
+
+Neither operation is a safe restart or testing technique.
+
+View contracts:
+
+- Stage: config, event types, ordered entries, judge descriptors, show state, **published** reveals, derived leaderboard, server time. No unrevealed raw-score buckets or audit log.
+- Operator: adds raw scores, entry summaries, and recent reversed audit records (last 100 in the view).
+- Scorer: active entry, score summary, judges/config/event types/show state and published results; not the full running order/raw score buckets.
+
+The server shapes views by authentication role, **not hash route**. A stage tab carrying an operator token can receive the larger operator payload. For strict separation, use an unauthenticated projector browser/profile/origin, while the stage renderer must still use only published reveals.
+
+## 9. Branding, event themes, and stage readability
+
+Seed branding:
+
+- Fest: BGS UTSAV 2026.
+- Occasion: 18th Founder's Day (with the apostrophe, in the seed, page title, standby and leaderboard).
+- Primary brand: BGS Group of Institutions.
+- Footer data still exists (`footerBrand`, `footer.showOn: "LEADERBOARD"`, department/SJBIT logos) but the footer is **hidden on every render path**, per the approved change. Do not re-enable it as part of unrelated work.
+- Three judges, 0–100 integer scale, `revealMode: "operator"`, `autoAdvance: false`.
+- Audio defaults: `musicVolume: 1` (maximum; the supplied track already peaks at −0.4 dBFS), `musicMuted: false`, `countdownMode: "original"`, `countdownVideoVolume: 1`, `heartbeatVolume: 0.8`, `bangVolume: 0.8`, `bangMuted: false`, `applauseVolume: 0.8`, `applauseMuted: false`. All are operator-controlled through `/api/config` and broadcast in every role-shaped view.
+
+Those config fields do not cancel the hard-coded countdown auto-publication described above. Do not interpret them as proof of complete automatic-flow configuration support.
+
+Theme packs have nested palette, backdrop, motion, particles, typography, `audio: { track }`, `glitter` intensity, and `border: { metal: { light, mid, dark }, chrome, motif, intensity, speed }` groups. `resolvePack()` merges defaults and accepts a `theme` ref (`folk`, `semiclassical`, `classical` in `THEME_PACKS`); a missing track falls back to `/assets/audio/royal_loop.ogg`, and `mergeAudioTrackDefaults()` fills only absent tracks from seed on startup without touching saved choices. `applyPackVars()` sets `--pk-*`, title/subtitle font variables, and `--pk-border-*` variables. Supported backdrop kinds: marigold, temple, rangoli, deco, spotlight, classical. Folk uses saffron/coral/pink with animated folk dancers, marigold swags, pennants, dhol and rosettes; semiclassical uses peacock teal/copper with temple arches, swaying brass bells, flickering diyas, lotuses and flowing dancers; classical uses garnet/plum/antique gold with filled female dance shadows, articulated mudras, pleated fan skirts, ghungroo clusters and palm fronds. Native inline SVG art is mounted inside `.bd`, behind phase content, with kind-prefixed IDs and no external assets. The three intro entrances use distinct ascent, elevation and panoramic reveal animations via `layers.dataset.backdrop`. Art recedes during PERFORMANCE/JUDGING, freezes under pause/hidden-tab/reduced-motion, and is excluded from standby/countdown. `stageBorder()` and `borderSvg()` emit only the single shared approved floral-gold frame image (`/assets/bgs/stage/golden-floral-frame.png`, transparent 4K render; dimmed during PERFORMANCE/JUDGING and hidden during SCORE_COUNTDOWN). The theme `border` fields remain in the packs but no longer drive the frame. The standby medallion is `/assets/bgs/swamijis/medallion-ring.png` rotating clockwise every 60 s around the static portrait.
+
+Seed event types:
+
+| ID | Current pack/status |
+| --- | --- |
+| `folk-dance` | `folk`: saffron/coral/pink, folk dancers, marigolds, pennants, dhol; `/assets/audio/folk_loop.mp3` only in INTRO, default royal loop in other phases when music is allowed. |
+| `traditional-dance` | `semiclassical`: peacock teal/copper, temple bells, diyas, lotuses, flowing dancers; `/assets/audio/royal_loop.ogg`. |
+| `classical-dance` | Displayed as **SEMI CLASSICAL DANCE** (label renamed 2026-11-19 in seed and saved show data; ID unchanged). `classical`: garnet/plum/antique gold, female shadow dancers, mudras, ghungroo; `/assets/audio/classical_loop.ogg`. |
+| `singing` | Stub referring to traditional-dance, so it inherits the semiclassical look. |
+| `fashion-show` | Stub referring to classical-dance for the look but overrides the track to `/assets/audio/royal_loop.ogg`. |
+| `drama` | Stub referring to folk-dance, so it inherits the folk look. |
+
+Pack references are resolved one hop, not recursively with cycle handling. Do not introduce nested reference chains without deliberate support/tests.
+
+Seed contains six demo teams: Nritya Sanje, Samskruti, Kalavrinda, Rangamitra, Natya Dhruva, Veena Vadani. They are placeholders, **not a confirmed final roster**. The real persisted roster/order may differ; never overwrite it with this list.
+
+### Approved portrait and assets
+
+- [public/assets/bgs/swamijis/nirmalanandanatha.png](public/assets/bgs/swamijis/nirmalanandanatha.png): corrected 500×500 transparent circular portrait with full head/crown, currently on standby inside the revolving medallion.
+- [public/assets/bgs/swamijis/medallion-ring.png](public/assets/bgs/swamijis/medallion-ring.png): 416×416 transparent ornate ring cropped from the supplied `imgs/swamiji round logo.png`; measured inner opening radius 138 px (66.3%); rotates clockwise every 60 s. The 2025 title, smoke and backdrop from that image are not used.
+- [public/assets/bgs/stage/golden-floral-frame.png](public/assets/bgs/stage/golden-floral-frame.png): 3840×2160 transparent 9-slice render of the supplied golden floral reference; the only stage frame. Derived source folders are read-only and never read at runtime.
+- [public/assets/fonts/bevan.ttf](public/assets/fonts/bevan.ttf) and [public/assets/fonts/OFL.txt](public/assets/fonts/OFL.txt): local Bevan display face (SIL OFL 1.1) matching the supplied `imgs/font.png` headline; loaded via `@font-face` from the app's own origin and used for display, digital, certificate and title tokens. The score-reveal ribbon badge is drawn in SVG in `src/stage/stage.js` (`scoreBadge()`), not a bitmap.
+- [public/assets/ise-dept-logo-clean.png](public/assets/ise-dept-logo-clean.png) and [public/assets/sjbit-logo-clean.png](public/assets/sjbit-logo-clean.png): footer logos, still present in config/assets but not rendered because the footer is hidden.
+- The supplied source presentation was `BGS UTSAV-2025 Semi classical Ad.pptx` from the user's Downloads. Its 2025 title is not the current event year.
+- More portraits throughout the show were discussed, but only one portrait is currently implemented. Do not invent or generate identity images as a substitute for supplied approved assets.
+
+### Typography/layout
+
+Stage dimensions use a 1920×1080 design space and:
+
+```text
+--stage-scale = min(viewportWidth / 1920, viewportHeight / 1080)
+```
+
+Recent work increased **stage-specific font sizes**, weight and contrast, not global geometry or operator/scorer fonts. Representative design-scale values: main team 116 px, fest 94 px, event label 50 px, college 36 px, judge values 62 px (reveal cards), total 148 px inside the badge, leaderboard team 36 px and score 56 px. Compact phase nameplates use smaller dedicated values. Display text (`--font-display`, `--font-digital`, `--font-cert`, `--font-title`, and the theme-pack title/subtitle) uses the bundled Bevan face; body/operator UI stays on Inter. Bevan has very short descenders and no bold weight file, so browsers synthesise the 700–900 weights.
+
+Do not increase the global scale merely to enlarge text; it also changes spacing, logos, and geometry. Preserve wrapping/min-width behavior for long names. Standings render six places per page and auto-cycle every 9 s with a `Places x–y of N` counter; the current page scales down (transform only) when wrapped names make its rows taller, so rows never collide with the counter. Pages are visual only: ranks continue across pages, and booms play on the first page only. A 12-team synthetic roster was verified at 1920×1080; still confirm rear-seat readability with the final roster.
+
+## 10. Exports
+
+CSV is generated by the server for operators. Columns: Event, Order, Team, College, each configured judge, Total score, Revealed (the Department column was removed hide-only; stored values are untouched). All cells are quoted, embedded quotes doubled, and rows use CRLF. Text cells beginning with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with a single quote to reduce spreadsheet-formula injection. Raw submitted judge values may appear before public reveal because the export is operator-only; total/timestamp are populated from published reveals.
+
+Printable standings are generated client-side by `buildStandingsHtml()` from the shared published leaderboard. It returns no document until at least one result is revealed, excludes unrevealed teams, and escapes branding/team metadata. The user prints or selects Save as PDF through the browser. This is not a server PDF generator or a PDF-library integration. Pop-up permission may be needed.
+
+The operator panel also downloads a full JSON backup (`GET /api/backup.json`, operator-only, token query supported): `{ app, exportedAt, state }` with entries, scores, reveals, config, and audit — never PINs. The server writes the same payload to `server/.show-snapshots/show-<ISO>.json` at startup and every 5 minutes while it runs, pruning to the newest 72 files. These are local restore points, not off-machine backups; copy the JSON download or the snapshot folder to another device after the show.
+
+CSV and standings are result reports, not full persistence/PIN backups. Preserve HTML escaping, formula neutralization, and score publication rules in future changes.
+
+## 11. Current audiovisual assets and behavior
+
+Active media:
+
+- [public/assets/audio/royal_loop.ogg](public/assets/audio/royal_loop.ogg) and [public/assets/audio/royal_loop.mp3](public/assets/audio/royal_loop.mp3): supplied 40-second seamless royal loop; OGG is decoded first, MP3 is the fallback.
+- [public/assets/audio/classical_loop.ogg](public/assets/audio/classical_loop.ogg) and [public/assets/audio/classical_loop.mp3](public/assets/audio/classical_loop.mp3): the user-supplied classical instrumental (`temp1/classical audio.mpeg`) converted offline with ffmpeg to a 15.94 s loop. A 1 s tail-to-head crossfade (`acrossfade`) makes the loop point seamless. Used as the `audio.track` of the classical-dance pack.
+- [public/assets/audio/folk_loop.mp3](public/assets/audio/folk_loop.mp3): the user-supplied folk track (`temp1/folk theme/folk audio.mpeg`, MPEG-1 Layer III at 48 kHz) copied byte-for-byte under a `.mp3` extension because the browser decodes it directly; decoded duration is approximately 7.61 s. No offline re-encode or crossfade was applied, so it loops exactly as supplied. Used as the `audio.track` of the folk-dance pack (and its drama stub) only in INTRO; `StageMusic.setScene()` selects the default royal loop in every other phase when given this track. Existing performance/countdown/reveal silence rules still apply. Other packs keep their existing tracks.
+- Cue assets copied from the user-supplied ceremony audio folder into [public/assets/audio](public/assets/audio) as both `.ogg` and `.mp3`: `reveal_bang`, `reveal_bang_boom_only`, `reveal_bang_final`, `applause`, `heartbeat_countdown_ramp`. The source folder stays read-only and is never referenced at runtime; nothing from it is staged or committed.
+- [public/assets/countdown.mp4](public/assets/countdown.mp4): current legacy countdown, approximately 15.1 seconds according to its existing implementation.
+- [public/assets/countdown.wav](public/assets/countdown.wav): separate fallback countdown sound.
+- [public/assets/audio.mpeg](public/assets/audio.mpeg) and [public/assets/audio.mp3](public/assets/audio.mp3): existing background/fallback assets. Their presence does not prove ceremony playback is integrated or usage rights are established.
+- [vibe_videos/bgs-utsav-countdown-10s_1794921393.mp4](vibe_videos/bgs-utsav-countdown-10s_1794921393.mp4): generated 10-second, 1920×1080 cinematic countdown background, reported by the generation tool. **Not copied into the active public path or referenced by stage code.**
+
+The root `countdown.mp4` is a historical duplicate; the active URL is `/assets/countdown.mp4` from the public asset folder. Vite copies public assets into the build.
+
+Current behavior:
+
+- Stage music uses `AudioContext` + cached `AudioBufferSourceNode` with `loop = true` and its own gain bus, started from the stage gate/first gesture (also on the Swamiji STANDBY screen). Every STANDBY and LEADERBOARD uses the original default royal loop regardless of the selected team's theme; the folk track is INTRO-only and its other phases select royal music when allowed, while other themed tracks retain their event-scene behavior. STANDBY and PERFORMANCE fade the current source out over 1.5 s; after a performance or track change the next source starts at offset 0 and fades in over 1.5 s. SCORE_REVEAL fades music completely out over 1.5 s and keeps the current loop inaudible until applause actually starts, then fades it back to the operator-selected level over 1.5 s. Muted/cancelled applause, stale callbacks, and volume/unmute changes before applause cannot resume it. A new reveal resets this handoff; same-phase content updates preserve it. SCORE_COUNTDOWN keeps the loop only in `original` mode (ducked, see below); `heartbeat` and `video` modes fade it to silence. Decoding rejects stale theme loads after a track switch, and the MP3 fallback caches under the requested track identity. Music is cached in memory, so a dropped connection does not stop it.
+- `/control` volume/mute writes `musicVolume`/`musicMuted` through `/api/config`; SSE carries them to every stage browser.
+- INTRO plays a brief synthesized transition sound.
+- Countdown mounts the legacy video at the backend `countdownStartedAt` offset, so a stage reload seeks into the running countdown instead of restarting at zero. The extra `Reveal in` caption is gone; the compact team nameplate starts bottom-center and moves over 2.2 s to a right-side rail, vertically centered, to avoid text baked into the video.
+- Three countdown modes are chosen in `/control` and captured when the countdown mounts, so a change applies to the next countdown rather than mutating a live one:
+  - `original`: theme loop ducks to 25% under the countdown; the video plays its own audio at `countdownVideoVolume` unless music is muted.
+  - `heartbeat`: the `heartbeat_countdown_ramp` buffer plays at `heartbeatVolume` with no theme loop; the video is muted. The heartbeat buffer starts at the elapsed countdown offset, restarts re-seeked after RESUME, and stops on PAUSE/complete/destroy. A synthesized 62→96 BPM heartbeat is the fallback when the buffer cannot load.
+  - `video`: full countdown video audio at `countdownVideoVolume` plus the heartbeat at `heartbeatVolume`; the theme loop is silent. The heartbeat slider is shared by this mode and `heartbeat`.
+- If `video.play()` rejects, five fallback digits run at one-second intervals with WAV countdown music (only in `original` mode; the two heartbeat modes do not add BGM), or synthesized fallback if audio playback fails. Clicking the stage audio gate retries video playback. The sound engine targets `.countdown-video`, and `applyVideoVolume()` re-checks the current mode/mute whenever config changes.
+- Pause and resume pause the video, safety timeout, fallback digit timer, fallback audio, and heartbeat together. Both backends preserve remaining countdown time by shifting `countdownStartedAt` forward by the paused duration.
+- SCORE_REVEAL starts `reveal_bang` immediately, then waits 1.85 s from actual audio startup for its measured first boom; each judge's full score appears on that impact, holds 950 ms, and flies into its card over 620 ms. Later judges use immediate `reveal_bang_boom_only` impacts. The total appears complete on `reveal_bang_final` seeked to 2.45 s (no extra riser or count-up delay), with glitter and confetti. Cue promises resolve only after audio loading/startup so decoding cannot delay a bang behind its number; a reveal-generation predicate prevents both loaded and synthesized late bangs after skip/destroy/content replacement, and stale visual callbacks are ignored. If the first riser file fails, the first score explicitly requests a bare/synthesized impact after the fallback riser. The score equation beneath the badge is removed. Applause starts 650 ms after the total at explicit playbackRate 1 and detune 0, plays the original 9.8 s recording including its supplied tail, and fades out early only when leaving the screen. Runtime OGG/MP3 cues are byte-identical to supplied files; 44.1 kHz decoding preserves duration, not tempo conversion. Leaderboard rows play booms at gain 1.15/0.95/0.8.
+- Bang, applause, and heartbeat each have their own gain bus into a shared compressor/limiter so a boom plus applause cannot clip. Operator volume/mute changes ramp the live buses over 0.12 s; muted buses produce no sources. If a cue buffer cannot load, the code falls back to the old synthesized riser/hit/applause/heartbeat.
+- Countdown cleanup clears timers/listeners, pauses video, stops the heartbeat, and fades fallback music.
+
+The user's preferred direction is **grand royal Indian orchestral instrumental music**, smooth transitions except for the distinct countdown, appropriate for a large formal event. The supplied cues are accepted as licensed for classical use. Licensing/approval for additional tracks, physical loudness balance against performance audio, and venue sound validation remain outstanding.
+
+## 12. Known limitations and prioritized next work
+
+The following audiovisual findings were verified from source; they are not claims of exhaustive physical-device testing.
+
+### Priority 1: Finish countdown consistently
+
+Relevant files: `src/show/stateMachine.js`, `src/show/countdown.js`, `src/stage/stage.js`, `src/main.js`, `server/sync-server.mjs`, `src/backend/memoryAdapter.js`, `src/fx/audio.js`, and countdown tests.
+
+- Backend auto-reveal, backend pause/resume math, client safety timeout, and reload seeking now share `COUNTDOWN_DURATION_MS = 10333` from the state machine; the legacy video plays at 1.5× so its ~15.1 s length lands at ~10.1 s.
+- Stage `onComplete` deliberately does not advance the show. Keep publication backend-authoritative; do not let an unauthenticated projector publish scores.
+- Pause/resume no longer resets the backend clock; both backends shift `countdownStartedAt` by the paused duration and store `countdownPausedAt`.
+- Client pause now pauses the video, safety timeout, fallback digit timer, and fallback audio together; resume restores the remaining time.
+- Stage reload seeks to the backend `countdownStartedAt` offset. An already-paused countdown is mounted and then immediately paused through the same controller path.
+- Clicking the stage audio gate retries a video whose playback was previously rejected. Mute toggles target `.countdown-video`, and the countdown audio error fallback checks the configured WAV source.
+- `preload="auto"` is still not a readiness barrier. The video is mounted at countdown entry, not guaranteed decoded/ready beforehand.
+- Fallback digits are approximate to the remaining time and do not recreate exact video frames. Add a deterministic HTML/CSS numeric overlay if a future background requires it.
+- Replacing the legacy video with the generated 10-second asset still requires changing the shared duration, fallback timing, and visual design together. Do not assume generated visual text is exact or that the asset's audio meets the event requirement. No new generation is authorized by this handoff.
+
+### Priority 2: Ceremony audio lifecycle
+
+The royal/folk/classical loops now coexist with supplied cues through separate bang/applause/heartbeat buses and a shared limiter. Mode 1 keeps a ducked loop under the countdown; modes 2 and 3 run the heartbeat ramp instead. Remaining work needs approved additional tracks (if wanted), venue-level listening checks for the new booms/applause/heartbeat, and verification of no duplicate loops, lingering timers, volume jumps, or overlap across replay, skip, pause, reconnect, route changes, and reload. Physical loudness balance remains unverified.
+
+### Priority 3: Final content and venue readiness
+
+- Confirm the final event types/teams/running order; implement distinct packs for placeholder events if requested.
+- Add additional supplied approved portraits only with clear placement requirements.
+- Fonts are local-only now; no external font packaging work remains. Verify the intended fallback font appearance on the actual presenter laptop.
+- Validate actual rear-seat readability, fullscreen/projector configuration, physical audio output, and performance-source coexistence with the final roster (paging is tested with synthetic 12-team data).
+- Test real stage/controller/judge phones on the venue laptop hotspot with interruptions, server restart, rejected writes, reconnect, and authentication recovery. The isolated LAN-IP checks are not a complete physical hotspot rehearsal.
+- Reduced-motion/performance behavior is not fully established. Ambient stage particles now respect `prefers-reduced-motion`, but reveal glitter/confetti still deliberately ignore it for the projector experience.
+- Agree on a durable backup strategy. The server now writes local 5-minute snapshots and the operator can download JSON, but both live on the show laptop; copy at least one backup to another device before and after the event.
+
+### Security/hosting boundary
+
+The server is intended for a trusted local/LAN environment, not hardened public internet hosting. There is no implemented TLS, login rate limiting, or session expiry. Token-bearing SSE/export URLs and operator/scorer browser storage need a deliberate security review before public exposure. Do not expose the server through public tunnels or deploy it on the assumption that a PIN alone is sufficient.
+
+Historical Firebase configuration serves static files; it does not provide the current Node API. A static-only deployment would break local-mode scoring/synchronization. Hosting architecture and approval must be resolved separately; Firestore was discussed as a possible future option, not implemented.
+
+### Emergency visual override
+
+On stage, **Ctrl+Shift+O** opens a last-resort local phase-display override. Its buttons change that screen's in-memory view only, not the backend show state. It does not submit scores, publish results, or provide authorization. The next server view can supersede the override. Treat it as a visual fallback, not offline synchronized show control; it cannot invent missing published scores.
+
+## 13. Tests and actual verification scope
+
+Latest automated verification: **8 files, 119 tests passed** on 19 November 2026 after the music-library Phases 4–5. Its production build was verified without replacing the live `dist/`. Earlier music-only build hashes and live HTTP comparisons are historical; the audio-control repair was subsequently rebuilt into `dist/` and applied locally after explicit restart approval, with saved state and PIN preservation verified. Browser flow writes use only synthetic state on isolated ports; the live server process and its saved state are untouched. The show server serves `dist/` directly, so a rebuilt frontend needs no backend restart. Re-run against future changes rather than treating this count as permanent.
+
+| Test file | Count at handoff | Coverage |
+| --- | --- | --- |
+| `tests/show.test.js` | 44 | Phase path/actions/guards/effects, single-press reveal-to-standby handoff (plus the legacy RESULT_HOLD alias), between/final standby handoff, leaderboard handoff, empty and partial forced reveal, locking/reopen/reset/skip/pause/previous, invalid actions, score scale, totals/zero/absence, summaries, published ranking, theme-audio defaults/seed merge, distinct SVG art/entrances, local ID references, frame separation and motion safeguards. |
+| `tests/rehearsal.test.js` | 10 | Demo login, full flow and timed reveal, countdown pause/resume clock preservation, validation/reopen without reason, current-phase/current-entry restrictions, operator role, removed-judge cleanup, audio-config normalization/whitelist and role guard, stage payload privacy, sound-check/backup rehearsal behavior. |
+| `tests/export.test.js` | 3 | No results before publication, descending totals/exclusion of unrevealed teams, HTML escaping. |
+| `tests/server.test.js` | 15 | Real HTTP saved-average migration/preservation/CSV with formula neutralization, new total/publication/privacy/removed-judge behavior, clamped music config broadcast, audio-config normalization/mode fallback/scorer rejection, PIN-free `/api/network` phone URLs, countdown pause/resume clock preservation, operator-only backup JSON without PINs, seed event-type preservation with merged theme names/library across devices, simultaneous two-device edits, restart persistence plus SSE broadcast of library settings, and cue validation/sound-check/preview authorization. |
+| `tests/musicLibrary.test.js` | 8 | Theme-name/track-settings normalization and clamping, merge semantics for two-device patches, display-name overrides and event-label fallbacks, active-track/track-settings resolution with defaults, manifest-less offline fallbacks, and loudness gain with trim. |
+| `tests/localAdapter.test.js` | 2 | Surface-aware SSE subscriptions preserve authentication and reconnect on route changes; connection loss keeps the last view, reports reconnecting/offline, and recovers on the next state frame. |
+| `tests/offline.test.js` | 2 | No external `http(s)` references or inline event handlers in the app shell, and presence of strict same-origin CSP directives. |
+| `tests/audio.test.js` | 35 | Standby controls without source restart, countdown video mute separation, load-delay heartbeat seeking/cancellation and unlock retry;  Cue bus levels/mutes, native-speed full-length applause and phase-exit fade, deferred riser startup, immediate/final impact offsets, stale bang cancellation, failed-riser handoff, heartbeat seek/stop, actual/cancelled/muted/fallback applause callbacks, score-music silence and selected-level restoration, default standby/standings track, INTRO-only folk selection across all phases and replay, stale folk/other theme decode rejection, unchanged classical judging, MP3 fallback caching, library gain with loop points, crossfade source scheduling, looping stage preview with show-track restore, short-track seamless fallback, long-track loop clamping and crossfade timing, missing track/preview recovery, and preserved performance/countdown rules against a fake `AudioContext`. |
+
+The HTTP tests create their **own temporary seed and state directory**, rewrite the server imports/root in a temporary copy, bind to an ephemeral localhost port, and use test-only PIN environment values. They stop only their own child process and delete only their own temporary folder. This avoids the live runtime files. If refactoring the server's literal imports/root/listen setup, adjust this fixture deliberately; its source transformation is coupled to those lines.
+
+Do not reproduce those tests by running the normal server on another port: it would still use the real `server/.show-data.json`.
+
+### Browser verification already performed
+
+An isolated Chrome exercise tested actual operator UI:
+
+- START -> INTRO -> PERFORMANCE -> JUDGING.
+- Rejection of out-of-range `101`.
+- Two-click entry of `80`, `90`, `100`.
+- No public total before reveal.
+- Countdown -> immediate reveal -> result hold, showing total **270** on stage and in running order.
+
+Layout checks covered 18 phase/viewport combinations: STANDBY, INTRO, PERFORMANCE, JUDGING, RESULT_HOLD, LEADERBOARD at 1920×1080, 1366×768, and 1280×800. Six demo standings rows fit. Long team/college text was checked (department is hidden app-wide since 2026-11-18). Screenshots were visually reviewed for the standby portrait, performance, result, leaderboard, and long intro. No browser exceptions or in-app console errors/warnings were observed in that exercise.
+
+An isolated Chrome check with temporary seed/state verified stage music: after the gate gesture, STANDBY and INTRO played one looping 40-second `AudioBufferSourceNode` at gain 1, PERFORMANCE faded to 0, JUDGING started a second source at offset 0, and RESULT_HOLD -> STANDBY started a third source at offset 0 after the 1.5 s fade out/in. Earlier checks covered 0.25 gain during SCORE_REVEAL, 0.33/0 from config changes, working /control slider and mute writes, and no console errors. The countdown keeps the loop only in `original` mode, ducked to 25%; `heartbeat`/`video` modes silence it. These stage-music observations predate the later rule that score reveals are fully silent until applause begins; see the 2026-11-18 score/applause music paragraph below.
+
+An isolated port-8799 copy then verified the standby handoff: RESULT_HOLD + NEXT produced `STANDBY` / `standbyMode: "between"` with entry `e2`, and the stage DOM showed `NEXT UP / FOLK DANCE · Samskruti` with the Swamiji image and Gurudev text. A final-entry copy produced `standbyMode: "final"` and `FINAL STANDINGS`; START then moved to LEADERBOARD. Live state was not changed for these checks. Another isolated 1920×1080 check measured the countdown nameplate moving from roughly `(1160, 604)` to `(1524, 431)` over the 2.2 s rail animation, with no `.countdown-caption` in the DOM.
+
+The offline/LAN pass was verified with `npm test` (5 files, 42 tests), `npm run build` (live `dist/` at that time, assets `index-C9Xlvh09.css` and `index-DSBkI9BZ.js`), and a grep of `dist/index.html` that found only the CSP plus local hashed assets. An isolated temporary server bound to `0.0.0.0` on an ephemeral port reported `lanReachable: true`, served the app on a detected non-loopback LAN address with CSP present, and returned HTTP 200 with roles `operator` and `scorer` for test PIN logins from that LAN address. No live state was changed. That stage-behavior build (sequential score reveal, totalSlam fix, deco backdrop, classical audio) passed the 5-file/43-test suite and produced `dist/assets/index-CR4u_wKB.css` and `dist/assets/index-CVNUqoX0.js`.
+
+A later hotspot diagnostic found the laptop was connected to a phone hotspot (`Nothing phone (4a)`, `10.153.27.100`) rather than hosting one. The saved profile's autoconnect was temporarily disabled, a real AP profile (`BGS-SHOW-2026`) was activated on `wlp0s20f3`, and the laptop obtained `10.42.0.1/24`. The live server was listening on `0.0.0.0:8787`; `/#/judge` and `/api/network` returned HTTP 200 on `http://10.42.0.1:8787`, and `/api/network` exposed the correct `10.42.0.1` phone URLs. A phone later associated as `10.42.0.33`, but the page was still unreachable because `firewalld` had `wlp0s20f3` in `nm-shared` with only DHCP/DNS/SSH allowed and a reject rule. Port `8787/tcp` was opened live and permanently in `nm-shared`; port `8788/tcp` was used only for a temporary diagnostic and removed after the phone connection succeeded. The app address passed local HTTP checks, and the user confirmed the phones reached the site over Wi‑Fi. The temporary diagnostic server and its port were removed. After the user reported that startup still printed an unrelated Ethernet/tether address, `lanAddresses()` was changed to Wi‑Fi-only filtering; a private state/secrets backup was taken, the server was restarted, and both startup output and `/api/network` then listed only `10.42.0.1`. The show server was later restarted for the stage-behavior build and is currently listening on `0.0.0.0:8787`; the diagnostic server is on `8788`. `Hotspot-1` remains active with `BGS-SHOW-2026` on 2.4 GHz channel 6, WPA2, and AP isolation off. `nm-shared` now retains `8787/tcp 8788/tcp`, forwarding, and masquerading. The Nothing 4a still needs a final browser retest after the latest hotspot/firewall fix.
+
+The 2026-11-18 evening batch (theme packs, ornamental borders, reveal bang, department hide-only, standby grand border, no Stage ready caption, countdown 1.5×) passed `npm test` (5 files, 57 tests) and `npm run build`, producing `dist/assets/index-VaQZJ0t8.css` and `dist/assets/index-Dbnw6dnx.js`. An isolated Chrome CDP run (fresh profile, temporary server on port 8899 with synthetic state, real build served) then exercised the stage headlessly with zero console errors/warnings and zero exceptions across 22 checks: leaderboard stagger lands all six rows with the guard set and no department text; reload settles instantly; standby shows the deco smoke, the grand border with crest, gold border vars, and no "Stage ready" text; folk/semiclassical/classical intros resolve marigold/temple/deco with garland/arch/filigree corners and the expected primary colors (that run predates the shared floral frame; all phases now use the floral gold frame); the three stubs inherit the mapped themes; the border dims to ~0.47 during PERFORMANCE; the countdown video reports playbackRate 1.5 and the server auto-advances to the reveal at ~10.36 s without a manual NEXT; the reveal guard sets with cards still hidden, all three cards land after the riser, the total shows 259 for judge values 80/86/93, and a reload settles to SCORE_REVEAL with three cards and no replay; a long team name stays inside the frame; volume/mute config round-trips. The pre-audio-gesture screen is dimmed by the existing gate overlay, so brightness was additionally confirmed post-gesture with bright standby and intro screenshots matching the approved deco reference (purple smoke, dense gold filigree corners, top crest, gold medallion portrait ring). Headless verification cannot judge audio loudness/crossfade audibility or the video's visual pacing; those still need venue rehearsal.
+
+The audio-panel/countdown-mode batch passed `npm test` (6 files, 65 tests) and `npm run build` (`dist/assets/index-DmknmUh4.css`, `dist/assets/index-DC0Lltia.js`). An isolated in-app browser check then served that build from three temporary servers (8899 control/JUDGING, 8900 heartbeat countdown, 8901 video countdown) with synthetic seed/state and test-only PINs; the live `server/.show-data.json` was never read or written. Results: operator login showed the new Audio rows and three mode buttons; Original highlighted by default with both mode sliders hidden, Heartbeat showed only the heartbeat slider, Video showed both, and each click persisted `countdownMode` on the server. The footer and audit panel were absent. On stage, JUDGING accepted 80/90/100, the video-mode countdown mounted `.countdown-video` with `data-audio-mode="video"`, unmuted audio at volume 1 (0.8 in the dedicated video-mode state), playbackRate 1.5 and playing; the backend auto-revealed and an instrumented `AudioBufferSourceNode` captured the cue sequence: an 8.25 s source at sequence start, two 6.4 s boom-only sources about 0.7 s apart, the 8.85 s final source seeked to 2.45 s, and a 9.8 s applause source hard-stopped 6.05 s after it started. The stage settled on cards 80/90/100 with total 270; reload reinstated 270 with the reveal guard set and no replay. The only console error was the intentional 409 from a late `REVEAL_NOW` probe. In the heartbeat state the paused countdown showed `data-audio-mode="heartbeat"`, muted video, volume 0; the video-mode state showed unmuted video at 0.8. Heartbeat audio itself was not confirmed by ear: the synthetic buffers were still decoding on resume, so the synth fallback path likely ran, and the shortened test clock then auto-revealed; seek/pause/stop behavior is covered by `tests/audio.test.js`. No console exceptions occurred in those two pages. Audible loudness, PA/speaker balance, video pacing, projector performance, real autoplay policy on the venue laptop, and multi-device sync remain unverified.
+
+The floral-frame/medallion batch passed `npm test` (6 files, 67 tests) and `npm run build` (`dist/assets/index-BGmzbIyy.css`, `dist/assets/index-CSRf6Fau.js`). An isolated copy of the server + built app on port 8791 (temporary directory, test-only PINs, synthetic seed) was used; the live `.show-data.json` was neither read nor written. The stage served exactly one `.stage-frame-art` image (the 4K transparent frame) on STANDBY, INTRO (folk) and PERFORMANCE, with the old SVG frame gone; the frame dimmed to its performance opacity. The medallion measured 6°/s clockwise from `matrix` values sampled 3 s apart (60 s per revolution, `guruRevolve`), the portrait transform stayed a static `translate(-50%, -50%)`, and its width measured 66% of the ring box (the ring's measured inner opening is 66.3%) so the full head/crown sits inside the rotating frame. Badge markers and the JAI text were unchanged. No console errors or exceptions. Frame geometry was additionally inspected at 4K in crop form (bottom crest crisp). Smoothness on the venue projector, perceived motion at viewing distance, and 4K upscaling of the 416 px ring remain unverified in the hall.
+
+The Bevan-font/score-reveal batch passed `npm test` (6 files, 67 tests) and `npm run build` (final `dist/assets/index-RA_XwDWJ.css`, `dist/assets/index-Cxs-BXSY.js`; intermediate hashes during the fixes are not current). The same isolated port-8791 copy was used with synthetic seed and test-only PINs; live state was untouched. `document.fonts.check('16px Bevan')` returned true, the only font-face loaded `/assets/fonts/bevan.ttf` same-origin, and the stage had no external requests. SCORE_REVEAL at a 966×586 CSS viewport showed the medallion, circular badge (271.7 px) and judge stack with their centres matched (cards 350.9 vs badge 351.0), total 263 from 88+91+84 and 257 from 86+93+78 earlier, the bottom arc moved onto the gold band so "BGS UTSAV 2026" no longer crosses the cream border, and the sum note at 28 px. Walking STANDBY → INTRO → PERFORMANCE → JUDGING → LEADERBOARD showed Bevan on every stage label with no overflow (`scrollWidth`/`scrollHeight` equal to the viewport). The frame crest overlapped the top HUD and the bottom nameplate because the crest paints above the scene, so `.perf-hint`/`.judging-banner` moved to a 112 px design-scale top, the PERFORMANCE/JUDGING nameplate to a 118 px bottom, and the leaderboard to a 104 px top padding; all three then cleared the ornament. The reveal ring still reported `guruRevolve 60s` and a changing rotation matrix, and the browser console had no messages. Readability at projector distance, the long-label arc fit for every possible event name, and venue perf remain unverified.
+
+
+The standings-paging/operator-safety batch passed `npm test` (6 files, 68 tests) and `npm run build` (`dist/assets/index-DeZelbPm.css`, `dist/assets/index-Bv914Esg.js`). An isolated CDP run at 1920×1080 with a temporary server on port 8925 and synthetic 12-team state verified: page 1 showed ranks 1–6 with `Places 1–6 of 12`, one leader highlight, no list/phase overflow, and the last row at y=920 of 1080; page 2 showed ranks 7–12 with `Places 7–12 of 12`, the note at y=943, no overlap, and an automatic `--lb-fit` of 0.927 for the long wrapped names; pages advanced every 9.0 s and looped continuously (transition log at 10.3, 19.3, 28.3, 37.3 s). The operator panel then rejected a 320 ms press (score 88 and JUDGING unchanged), cleared the entry after a 1,750 ms hold (INTRO, score gone, "Entry reset." toast), confirmed the sound check reached the stage (`AudioBufferSourceNode.start` count 0→1 and "Sound check sent to the stage: bang." toast), and downloaded a 200 OK backup containing 12 entries, 12 reveals, and no PINs. The isolated server also wrote valid startup snapshots to its temporary `.show-snapshots/`. Console exceptions: none. The live `server/.show-data.json` was untouched.
+
+The reveal/polish batch passed `npm test` (6 files, 68 tests) and `npm run build` (`dist/assets/index-Pc8QjAlx.css`, `dist/assets/index-GhMQQHIz.js`). The same isolated port-8791 copy (temporary directory, synthetic seed, test-only PINs) was used; live state was untouched. Badge geometry: event label on a 204 px arc at 27–36 px, "BGS UTSAV 2026" on a 228 px arc at 23 px, total at 55% height, so no glyph crosses the cream ring or gold band. In the 966×586 viewport run, the big judge value appeared at 148 px around `(488, 350)`, held, and flew to the first card at about `(799, 335)`; the sequence then repeated for the remaining judges and landed total 270. From SCORE_REVEAL, one **Next** press went to `STANDBY` / `standbyMode: "between"` (final standby after the last entry) and the control button read "Next team" / "Final standby". STANDBY, INTRO, final standby and the leaderboard all rendered "18th Founder's Day" with the apostrophe; INTRO had no "Performance x of y", PERFORMANCE had no in-progress hint, and no stage nameplate contained a college name or logo. The isolated leaderboard showed ranks 1–6 with totals 270/255/255/255/255/240. No console exceptions occurred. Projector-distance legibility and the fly-to-card timing on the venue laptop remain unverified.
+
+The generated portable guide was updated to Version 2.4 for the reveal/polish batch, then Version 2.5 for complete scores on impact, removal of the score equation, and the full original-speed 9.8-second applause. It was re-exported to PDF through Word in read-only mode; both files remain 8 A4 pages. The flow diagram no longer lists RESULT_HOLD, section 3.6 is now "SCORE_REVEAL" and describes each score appearing large and flying into its card with a single Next press back to standby, section 3.2 no longer claims college text on the intro, the Next row of the operator reference states that one press after the reveal returns to standby, and the title reads "18th Founder's Day". The DOCX was re-read block by block after saving, and `pdftotext` confirmed the new title, version and reveal instructions with no remaining RESULT_HOLD text. Page layout was not rasterized again. The v2.3 PDF was backed up outside the repository before the export, and the earlier v2.2 backup is also retained.
+
+The countdown-clock fixes were verified with deterministic tests: the rehearsal backend kept the phase in countdown through a 10-second pause and revealed only after the remaining active time elapsed; the HTTP test confirmed `countdownStartedAt` was preserved during PAUSE and shifted forward on RESUME. The HTTP export test also confirmed a `=SUM(...)` team name is written as a quoted literal cell. Final consistency checks found no stale test-count or countdown-limitation claims, `git diff --check` was clean, and the live `/api/health` endpoint responded OK without a rebuild/restart. These changes were not re-exercised in a physical browser during this pass.
+
+The 2026-11-18 lively-theme/audio pass used only a synthetic port-8791 server and test PINs. Native audio provenance checks confirmed the runtime OGG/MP3 files are byte-identical to supplied assets: applause is 9.8 s at 44.1 kHz, the first bang attack is 1.85 s into its file, the bare boom is immediate, and the final attack is 2.45 s in. An initial in-app run measured complete judge/total appearances within 1–5 ms of their cue attacks; the final headless run measured approximately 22/2/3/9 ms for judges 1/2/3 and total (render-frame scheduling), applause at rate 1/detune 0 for 9.799 s, total 270 and cards 80/90/100, with no equation caption. Reload settled all three cards/270 without replay, and one Next returned to deco standby with the next team. Visual inspection covered all three INTRO and PERFORMANCE themes at 1920×1080 plus classical INTRO at 1366×768 and 1280×800, with distinct colours and recognizable perimeter art, readable centres, no overflow and one shared frame. The final run also verified JUDGING/reveal, pause and simulated hidden-tab freezing, zero running artwork animations under reduced motion, hidden art/frame during countdown, and zero runtime exceptions or external requests. Failed-load/stale bang paths are additionally covered by audio mocks; physical venue acoustics and projector performance remain unverified. Guide Version 2.5 was saved, re-read and exported to an 8-page PDF; PDF text confirms the updated reveal and applause instructions, but page layout was not raster-reviewed again.
+
+The 2026-11-18 score/applause music pass used a fresh headless Chrome profile and synthetic state on port 8791. Classical-team standby played the 40 s royal loop at gain 1; INTRO switched to classical, PERFORMANCE faded to zero, JUDGING resumed classical, and Original countdown retained its 0.25 level. At SCORE_REVEAL the music ramped to zero over 1.5 s: 222 samples during complete judge-score appearances had gain exactly 0. Applause began at gain 0, rate 1/detune 0 and played for 9.8 s; only its actual startup triggered the 1.5 s music fade-in to the selected 0.35 volume. Cards 80/90/100 summed to 270. One Next returned to royal-loop standby at 0.35 even with another classical team selected. There were no runtime exceptions or external requests. Deferred/muted/cancelled applause and stale theme decoding are covered by mocks. Guide Version 2.6 was saved and re-read, and its 8-page PDF text confirms the new audio rules; visual pagination and venue acoustics were not checked. The previous v2.5 PDF is backed up outside the repository.
+
+The initial 2026-11-19 folk-theme pass (before the subsequent INTRO-only change) copied the supplied `temp1/folk theme/folk audio.mpeg` byte-for-byte to `public/assets/audio/folk_loop.mp3` (MPEG-1 Layer III, 48 kHz, 153,644 bytes) without re-encoding. An isolated port-8791 server with synthetic e1 folk standby served it as `audio/mpeg` with bytes identical to the build. Headless Chrome confirmed: standby played the 40 s royal loop even with a folk team next; INTRO and JUDGING each started the folk loop at gain 1, rate 1, detune 0 and a decoded duration of 7.609 s; PERFORMANCE ramped music to 0 and stopped the folk source. There were no runtime exceptions or external requests. The source folder remained read-only. The new track loops exactly as supplied, with no crossfade.
+
+The subsequent 2026-11-19 INTRO-only folk pass used synthetic seed/state and test-only PINs on an ephemeral loopback server (port 58438), serving the production build. Headless Chrome verified royal standby, the 7.609 s folk loop at native 1× only in INTRO, stopped music during PERFORMANCE, royal JUDGING, Replay intro returning to folk then royal JUDGING again, royal Original countdown at 25%, reveal fade to silence and royal music restoration after actual applause, total 270 from 80/90/100, and royal standby after Next. There were no runtime exceptions, console errors, or external requests. Late folk decoding and unchanged classical JUDGING are covered by unit tests. Guide Version 2.8 was saved, re-read and exported to an 8-page PDF; extracted PDF text confirms the INTRO-only rule and default royal music afterward. The first Word automation attempt stalled without modifying the old PDF; its own process was stopped and a fresh read-only export with prompts disabled succeeded. The v2.7 PDF was backed up outside the repository. Visual pagination and venue acoustics remain unverified.
+
+Temporary verification scripts/build/screenshots use isolated `.qa-tmp`/`.qa-shots` folders during the latest pass and are removed afterward; older checks used `/tmp/opencode`. These are not part of the app. There is **no durable current browser E2E harness**. Root `test-*.png` screenshots from the old application were removed during the 2026-11-19 cleanup. Countdown/audio/network edge cases and physical venue conditions were not comprehensively tested by that layout exercise.
+
+For UI changes, use the application in a browser before declaring success; unit tests and type/build checks do not establish feature correctness. Use isolated state for flows that write scores or change phases. Never exercise destructive test paths against the actual show.
+
+## 14. Safe maintenance and restart checklist
+
+### Before edits
+
+1. Read this handoff and inspect relevant current source and `git status`. Identify existing staged/unstaged/untracked work; do not overwrite or discard it.
+2. Confirm whether a real show server is active and whether the operator is using it. Do not kill all Node processes or rely only on a port guess.
+3. Establish the requested scope. Do not silently implement the backlog while fixing a smaller issue.
+4. For state/schema/server changes, obtain a safe maintenance window and make a fresh private backup of both runtime files to a durable, restricted location outside Git. Existing temporary snapshots are not sufficient.
+
+### Implement and verify
+
+1. Keep summed scoring/publication/identity contracts intact. Share domain logic rather than duplicating math in a view.
+2. Update both backends when their common behavior changes. Preserve role checks, system-boundary validation, escaping and cleanup.
+3. Run `npm test` and `npm run build` as appropriate. Confirm HTTP tests remain isolated from live files.
+4. Test changed UI in a browser with isolated state, including the golden path and relevant edge cases. Explain any verification that cannot be performed.
+5. Compare entry IDs/orders, judge values, phase/tokens and publication metadata before/after a migration. Do not include private records in transferable reports.
+
+### Apply locally when explicitly needed
+
+1. Verify the exact existing process/command before stopping it, and stop only the intended server after backup and a safe window. Avoid forced termination near the persistence debounce.
+2. Build frontend/backend-compatible code together. Do not serve a new total-schema frontend against an obsolete backend, or rebuild a live show's assets mid-performance without coordination.
+3. Start with `npm run show`, or `npm run server` if the correct build is already prepared. Starting without runtime files creates seed state/new secrets; check for this before accepting it as the real show.
+4. Inspect health/bootstrap privately, ensure preserved state, and reauthenticate because server-memory sessions were lost.
+5. Refresh the projector in a controlled phase; if it reloads during countdown, verify the seeked position before continuing.
+6. Verify backend mode, correct origin/server, stage-only projection, score privacy, and result totals. Report local success without claiming deployment.
+
+Never use resets, deleting state files, `git reset --hard`, `git clean`, restoring the repository to old HEAD, or broad process killing as a troubleshooting shortcut. Diagnose first. A user explicitly requesting a reset or rollback needs its separate scope and backup, not an inference from “fix the app”.
+
+## 15. Repository history, transfer, and legacy traps
+
+At verification, the active branch was `main`; `hackathon-archive` also existed. The most recent commit was `1ddd65d` (`test: archive in-progress event readiness checks before cultural refactor`). The **current BGS conversion is largely uncommitted**, with many modified/deleted files, staged effect-file moves, and untracked backend/control/stage/domain/test folders and assets.
+
+Consequences:
+
+- A clean clone of the last commit does **not** reproduce this working application.
+- Another assistant must work with the current supplied directory/working tree, not restore HEAD or the archive as a baseline.
+- Do not interpret existing deletions/renames as mistakes to undo; they include the intentional removal of the old launch-countdown application.
+- Stage only explicit reviewed files if the user later requests a commit. Generated `vibe_videos/` is untracked and not ignored at handoff; avoid accidental broad staging or uploading private/large files.
+- For transfer to another application on the same machine, open this existing project root and read this document first. For transfer to another machine, securely transfer the complete required current working-tree source/assets and separately arrange live state/secrets if continuity is intended. Git and dependencies alone do not preserve the show.
+
+Legacy traps:
+
+- Historical comments and screenshots from the old application were purged in the 2026-11-19 cleanup; remaining references to “problem release”, 24-hour timers, sponsors, or old source paths are only in Git history, not current requirements.
+- Package metadata is now `utsav-scoreboard` version `2.0.0` in both `package.json` and `package-lock.json`; dependency constraints were not regenerated.
+- Firebase hosting files (`.firebaserc`, `firebase.json`), local Firebase artifacts, duplicate media, old root screenshots and the unused `countdown.mp4` duplicate were removed in the 2026-11-19 cleanup. The app is served only by the local Node show server; nothing in the tree authorizes deployment.
+- `.gitignore` excludes `node_modules/`, `dist/`, generated `public/audio/themes/`, runtime data/secrets/snapshots, and Firebase local artifacts. Ignored runtime files still require private backup.
+- No `AGENTS.md` was introduced by this handoff. If an assistant does not auto-read this filename, explicitly instruct it to read `PROJECT_CONTEXT.md` before changes.
+
+## 16. OpenCode starting prompt
+
+Copy this into OpenCode after opening the current project directory:
+
+> Read PROJECT_CONTEXT.md, README.md, and the portable guide in docs/ when an operator-facing reference is useful, then inspect the current working tree and the source relevant to my request before editing. This is Utsav Scoreboard, the BGS UTSAV 2026 local/LAN stage and operator scoring application. Preserve all existing uncommitted work, live show state, team/judge IDs, scores and PIN files. Keep three 0–100 integer scores added, not averaged; judges do not need to use the app; never add a performance timer or recreate the supplied PPTX background. Keep all browser assets/APIs same-origin so phones can use the laptop hotspot offline. Do not deploy, commit, push, reset the show, rotate credentials, or make unrelated changes without explicit approval. Use isolated state for tests, verify UI changes in a browser, and report outstanding countdown/audio/venue limitations honestly. Implement only the specific change I request next.
+
+This document provides verified context and safeguards, not a guarantee against mistakes. Keep it current when an approved change alters commands, architecture, data contracts, behavior, or remaining work.

@@ -1,0 +1,407 @@
+/**
+ * Rehearsal adapter: the whole show in one browser tab, no server and no network.
+ *
+ * Same surface as the local adapter, and it applies the same pure rules
+ * (src/show/stateMachine.js, src/show/scoring.js) so a dry run behaves like the real
+ * thing. PINs are rehearsal codes, not credentials — nothing here leaves the device.
+ */
+
+import seed from "../../server/seed.json";
+import { resolve, PHASE, ACTION, COUNTDOWN_DURATION_MS } from "../show/stateMachine.js";
+import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
+import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
+import { normalizeAudioConfigPatch } from "../show/audioConfig.js";
+import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
+
+const REHEARSAL_PINS = { operator: "0000", scorer: "1111" };
+
+const CONFIG_KEYS = new Set([
+  "festName", "occasion", "appTitle", "primaryBrand", "footerBrand", "judgeCount",
+  "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
+  "countdownMode", "countdownVideoVolume", "heartbeatVolume",
+  "bangVolume", "bangMuted", "applauseVolume", "applauseMuted",
+]);
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+function seedState() {
+  const fresh = clone(seed);
+  fresh.config = {
+    ...fresh.config,
+    themeNames: normalizeThemeNames(fresh.config.themeNames),
+    musicLibrary: normalizeMusicLibrary(fresh.config.musicLibrary),
+  };
+  return { ...fresh, eventTypes: resolvePackRefs(fresh.eventTypes) };
+}
+
+export function createMemoryAdapter() {
+  let state = seedState();
+  let role = "stage";
+  let status = "online";
+  let lastView = null;
+
+  const viewHandlers = new Set();
+  const statusHandlers = new Set();
+
+  const orderedEntries = () => [...state.entries].sort((a, b) => a.order - b.order);
+  const activeEntry = () => state.entries.find((e) => e.id === state.showState.entryId) || null;
+
+  /** Department data stays stored but is never read, shown, or exported. */
+  const publicEntry = (entry) => {
+    const { department, ...rest } = entry;
+    return rest;
+  };
+
+  function stageView() {
+    return {
+      role: "stage",
+      config: state.config,
+      eventTypes: state.eventTypes,
+      entries: orderedEntries().map(publicEntry),
+      judges: state.judges.map((j) => ({ id: j.id, slot: j.slot, label: j.label })),
+      showState: state.showState,
+      revealedScores: state.revealedScores,
+      leaderboard: buildLeaderboard(state.revealedScores, state.entries, state.eventTypes),
+      serverTime: Date.now(),
+    };
+  }
+
+  function viewFor(wanted) {
+    if (wanted === "operator") {
+      return {
+        ...stageView(),
+        role: "operator",
+        scores: state.scores,
+        auditLog: state.auditLog.slice(-100).reverse(),
+        entrySummaries: Object.fromEntries(
+          state.entries.map((entry) => [
+            entry.id,
+            summarizeEntry({ judges: state.judges, scores: state.scores[entry.id] || {}, scale: state.config.scoreScale }),
+          ])
+        ),
+      };
+    }
+    if (wanted === "scorer") {
+      const entry = activeEntry();
+      return {
+        role: "scorer",
+        config: state.config,
+        eventTypes: state.eventTypes,
+        judges: state.judges.map((j) => ({ id: j.id, slot: j.slot, label: j.label })),
+        showState: state.showState,
+        activeEntry: entry ? publicEntry(entry) : null,
+        summary: entry
+          ? summarizeEntry({ judges: state.judges, scores: state.scores[entry.id] || {}, scale: state.config.scoreScale })
+          : null,
+        serverTime: Date.now(),
+      };
+    }
+    return stageView();
+  }
+
+  function broadcast() {
+    state.showState.updatedAt = new Date().toISOString();
+    lastView = null;
+    // Defer so callers see the same async shape as the networked adapter.
+    setTimeout(() => {
+      const view = viewFor(role);
+      lastView = view;
+      for (const handler of viewHandlers) handler(view);
+    }, 0);
+  }
+
+  function audit(actor, action, target, reason = "") {
+    state.auditLog.push({ id: `${Date.now()}-${state.auditLog.length}`, ts: new Date().toISOString(), actor, action, target, reason });
+  }
+
+  function context() {
+    const entries = orderedEntries();
+    const entry = activeEntry();
+    const index = entries.findIndex((e) => e.id === (entry ? entry.id : state.showState.entryId));
+    const summary = summarizeEntry({
+      judges: state.judges,
+      scores: state.scores[state.showState.entryId] || {},
+      scale: state.config.scoreScale,
+    });
+    return {
+      phase: state.showState.phase,
+      paused: state.showState.paused,
+      standbyMode: state.showState.standbyMode,
+      filledCount: summary.filledCount,
+      judgeCount: summary.judgeCount,
+      allSlotsFilled: summary.allSlotsFilled,
+      hasPreviousEntry: index > 0,
+      hasNextEntry: index >= 0 && index < entries.length - 1,
+      index,
+      entries,
+    };
+  }
+
+  function applyEffects(effects, entryId) {
+    for (const effect of effects) {
+      if (effect === "clearScores") delete state.scores[entryId];
+      if (effect === "lockScores") Object.values(state.scores[entryId] || {}).forEach((r) => { r.locked = true; });
+      if (effect === "unlockScores") Object.values(state.scores[entryId] || {}).forEach((r) => { r.locked = false; });
+      if (effect === "retractReveal") delete state.revealedScores[entryId];
+      if (effect === "publishReveal") {
+        const summary = summarizeEntry({ judges: state.judges, scores: state.scores[entryId] || {}, scale: state.config.scoreScale });
+        if (summary.total === null) continue;
+        state.showState.revealToken = (state.showState.revealToken || 0) + 1;
+        state.revealedScores[entryId] = {
+          entryId,
+          scores: summary.slots.filter((s) => s.status === "submitted").map((s) => ({ judgeId: s.judgeId, label: s.label, value: s.value })),
+          total: summary.total,
+          totalLabel: summary.totalLabel,
+          judgeCount: summary.filledCount,
+          revealedAt: new Date().toISOString(),
+          revealedBy: "Rehearsal",
+          revealToken: state.showState.revealToken,
+        };
+      }
+    }
+  }
+
+  const fail = (message) => Promise.reject(new Error(message));
+
+  let autoTimer = null;
+  function scheduleAuto(delayMs = COUNTDOWN_DURATION_MS) {
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => {
+      if (state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
+      if (state.showState.paused) {
+        scheduleAuto(2000);
+        return;
+      }
+      const result = resolve(PHASE.SCORE_COUNTDOWN, ACTION.NEXT, context());
+      if (!result.ok) return;
+      applyEffects(result.effects || [], state.showState.entryId);
+      state.showState.phase = result.phase;
+      state.showState.countdownStartedAt = null;
+      state.showState.countdownPausedAt = null;
+      broadcast();
+    }, delayMs);
+  }
+
+  return {
+    mode: "rehearsal",
+
+    connect() {
+      broadcast();
+    },
+    disconnect() {},
+
+    async login(pin) {
+      const found = Object.entries(REHEARSAL_PINS).find(([, value]) => value === String(pin).trim());
+      if (!found) throw new Error("Rehearsal codes: operator 0000, scorer 1111.");
+      role = found[0];
+      audit(role, "auth.login", role);
+      broadcast();
+      return { role, view: viewFor(role) };
+    },
+
+    async logout() {
+      role = "stage";
+      broadcast();
+    },
+
+    action(name, opts = {}) {
+      if (!Object.values(ACTION).includes(name)) return fail(`Unknown action "${name}".`);
+      if (role !== "operator") return fail("Rehearsal mode: sign in with the operator code to drive the show.");
+
+      const ctx = context();
+      const result = resolve(ctx.phase, name, { ...ctx, force: Boolean(opts.force) });
+      if (!result.ok) return fail(result.reason);
+
+      applyEffects(result.effects || [], state.showState.entryId);
+      state.showState.phase = result.phase;
+      if (result.standbyMode !== undefined) state.showState.standbyMode = result.standbyMode;
+      if (result.paused !== undefined) state.showState.paused = result.paused;
+      if (result.replay) state.showState.replayToken = (state.showState.replayToken || 0) + 1;
+      if (result.entryDelta) {
+        const nextIndex = Math.min(Math.max(ctx.index + result.entryDelta, 0), ctx.entries.length - 1);
+        if (ctx.entries[nextIndex]) {
+          state.showState.index = nextIndex;
+          state.showState.entryId = ctx.entries[nextIndex].id;
+        }
+      }
+      if (result.phase === PHASE.SCORE_COUNTDOWN) {
+        if (ctx.phase !== PHASE.SCORE_COUNTDOWN) {
+          state.showState.countdownStartedAt = Date.now();
+          state.showState.countdownPausedAt = null;
+        } else if (state.showState.paused && !ctx.paused && state.showState.countdownStartedAt) {
+          state.showState.countdownPausedAt = Date.now();
+        } else if (!state.showState.paused && ctx.paused && state.showState.countdownPausedAt) {
+          state.showState.countdownStartedAt += Date.now() - state.showState.countdownPausedAt;
+          state.showState.countdownPausedAt = null;
+        }
+      } else {
+        state.showState.countdownStartedAt = null;
+        state.showState.countdownPausedAt = null;
+      }
+
+      if (result.phase === PHASE.SCORE_COUNTDOWN && !state.showState.paused) {
+        const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
+        scheduleAuto(Math.max(0, COUNTDOWN_DURATION_MS - (Date.now() - startedAt)));
+      } else {
+        clearTimeout(autoTimer);
+      }
+      audit("Rehearsal", `show.${name.toLowerCase()}`, state.showState.entryId);
+      broadcast();
+      return Promise.resolve({ ok: true, showState: state.showState });
+    },
+
+    submitScore({ entryId, judgeId, value }) {
+      if (role === "stage") return fail("Sign in to enter scores.");
+      const entry = state.entries.find((e) => e.id === entryId);
+      if (!entry) return fail("Unknown entry.");
+      if (!state.judges.some((j) => j.id === judgeId)) return fail("Unknown judge slot.");
+      if (state.showState.phase !== PHASE.JUDGING) return fail("Scores can only be entered while the entry is in judging.");
+      if (entryId !== state.showState.entryId) return fail("Only the entry currently on stage can be scored.");
+
+      const parsed = parseScore(value, state.config.scoreScale);
+      if (!parsed.ok) return fail(parsed.reason);
+
+      const bucket = (state.scores[entryId] ||= {});
+      if (bucket[judgeId] && bucket[judgeId].locked) return fail("Score is locked after reveal. Re-open scoring to change it.");
+
+      bucket[judgeId] = { value: parsed.value, status: "submitted", submittedAt: new Date().toISOString(), submittedBy: "Rehearsal", locked: false };
+      audit("Rehearsal", "score.submitted", `${entryId}/${judgeId}`);
+      broadcast();
+      return Promise.resolve({ ok: true });
+    },
+
+    reopenScore({ entryId, judgeId }) {
+      if (role !== "operator") return fail("Operator only.");
+      if (state.showState.phase !== PHASE.JUDGING) return fail("Scores can only be re-opened while the entry is in judging.");
+      if (entryId !== state.showState.entryId) return fail("Only the current entry's scores can be re-opened.");
+      const record = (state.scores[entryId] || {})[judgeId];
+      if (!record) return fail("No such score.");
+      record.locked = false;
+      record.status = "pending";
+      broadcast();
+      return Promise.resolve({ ok: true });
+    },
+
+    updateEntries(payload) {
+      if (role !== "operator") return fail("Operator only.");
+      if (payload.op === "reorder") {
+        payload.ids.forEach((id, i) => {
+          const entry = state.entries.find((e) => e.id === id);
+          if (entry) entry.order = i + 1;
+        });
+      } else if (payload.op === "update") {
+        const entry = state.entries.find((e) => e.id === payload.entry.id);
+        if (entry) {
+          const { department, ...patch } = payload.entry;
+          Object.assign(entry, patch);
+        }
+      } else if (payload.op === "create") {
+        state.entries.push({
+          id: `e${Date.now().toString(36)}`,
+          order: orderedEntries().length + 1,
+          eventTypeId: payload.entry.eventTypeId || state.eventTypes[0].id,
+          teamName: "", college: "", logoUrl: null, performers: [], durationSec: null, status: "pending",
+          ...payload.entry,
+        });
+      } else if (payload.op === "select") {
+        const entry = state.entries.find((e) => e.id === payload.id);
+        if (entry) {
+          const entries = orderedEntries();
+          state.showState.entryId = entry.id;
+          state.showState.index = entries.findIndex((e) => e.id === entry.id);
+          state.showState.phase = PHASE.INTRO;
+          state.showState.replayToken = (state.showState.replayToken || 0) + 1;
+          state.showState.paused = false;
+        }
+      } else if (payload.op === "delete") {
+        state.entries = state.entries.filter((e) => e.id !== payload.id);
+        delete state.scores[payload.id];
+        delete state.revealedScores[payload.id];
+      }
+      audit("Rehearsal", `entries.${payload.op}`, payload.id || "running-order");
+      broadcast();
+      return Promise.resolve({ ok: true });
+    },
+
+    updateConfig(patch) {
+      if (role !== "operator") return fail("Operator only.");
+      const next = {};
+      for (const [key, value] of Object.entries(patch || {})) {
+        if (CONFIG_KEYS.has(key)) next[key] = value;
+      }
+      Object.assign(state.config, next);
+      if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(state.config.themeNames, patch.themeNames);
+      if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(state.config.musicLibrary, patch.musicLibrary);
+      normalizeAudioConfigPatch(state.config, next);
+      if (Number.isFinite(Number(patch.judgeCount))) {
+        const wanted = Math.min(Math.max(Number(patch.judgeCount), 1), 8);
+        state.config.judgeCount = wanted;
+        state.judges = Array.from({ length: wanted }, (_, i) => ({ id: `j${i + 1}`, slot: i + 1, label: `Judge ${i + 1}`, active: true }));
+        const keep = new Set(state.judges.map((j) => j.id));
+        for (const bucket of Object.values(state.scores)) {
+          for (const judgeId of Object.keys(bucket)) {
+            if (!keep.has(judgeId)) delete bucket[judgeId];
+          }
+        }
+        for (const [entryId, reveal] of Object.entries(state.revealedScores)) {
+          const kept = reveal.scores.filter((s) => keep.has(s.judgeId));
+          if (kept.length === reveal.scores.length) continue;
+          if (!kept.length) {
+            delete state.revealedScores[entryId];
+            continue;
+          }
+          const total = kept.reduce((sum, s) => sum + s.value, 0);
+          reveal.scores = kept;
+          reveal.judgeCount = kept.length;
+          reveal.total = total;
+          reveal.totalLabel = formatScore(total);
+        }
+      }
+      audit("Rehearsal", "config.updated", "config");
+      broadcast();
+      return Promise.resolve({ ok: true });
+    },
+
+    resetShow(scope) {
+      if (role !== "operator") return fail("Operator only.");
+      if (scope === "all") state = seedState();
+      else {
+        state.showState = clone(seed).showState;
+        state.scores = {};
+        state.revealedScores = {};
+      }
+      broadcast();
+      return Promise.resolve({ ok: true });
+    },
+
+    exportCsvUrl: () => null,
+    backupUrl: () => null,
+    soundCheck: (cue) => {
+      if (!["bang", "applause", "heartbeat"].includes(cue)) return fail(`Unknown sound check cue "${cue}".`);
+      if (role !== "operator") return fail("Operator only.");
+      return Promise.resolve({ ok: true, stageClients: 0 });
+    },
+    preview: () => {
+      if (role !== "operator") return fail("Operator only.");
+      return Promise.resolve({ ok: true, stageClients: 0 });
+    },
+    onSoundCheck: () => () => {},
+    onPreview: () => () => {},
+
+    onView(handler) {
+      viewHandlers.add(handler);
+      if (lastView) handler(lastView);
+      return () => viewHandlers.delete(handler);
+    },
+    onStatus(handler) {
+      statusHandlers.add(handler);
+      handler(status);
+      return () => statusHandlers.delete(handler);
+    },
+
+    getStatus: () => status,
+    getLastView: () => lastView,
+    getRole: () => role,
+    isAuthenticated: () => role !== "stage",
+  };
+}

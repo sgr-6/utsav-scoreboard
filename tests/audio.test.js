@@ -1,0 +1,642 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sound } from "../src/fx/audio.js";
+import { music } from "../src/fx/music.js";
+import { mountCountdown } from "../src/show/countdown.js";
+
+class FakeParam {
+  constructor(value = 0) { this.value = value; this.events = []; }
+  setValueAtTime(value, at) { this.value = value; this.events.push(["set", value, at]); return this; }
+  linearRampToValueAtTime(value, at) { this.value = value; this.events.push(["ramp", value, at]); return this; }
+  exponentialRampToValueAtTime(value) { this.value = value; return this; }
+  cancelScheduledValues() { return this; }
+}
+
+class FakeNode {
+  connect() { return this; }
+  disconnect() {}
+}
+
+class FakeGain extends FakeNode {
+  constructor() { super(); this.gain = new FakeParam(1); }
+}
+
+class FakeCompressor extends FakeNode {
+  constructor() {
+    super();
+    this.threshold = new FakeParam();
+    this.knee = new FakeParam();
+    this.ratio = new FakeParam();
+    this.attack = new FakeParam();
+    this.release = new FakeParam();
+  }
+}
+
+class FakeBuffer {
+  constructor(duration = 10) { this.duration = duration; }
+}
+
+class FakeSource extends FakeNode {
+  constructor() {
+    super();
+    this.buffer = null;
+    this.playbackRate = new FakeParam(1);
+    this.detune = new FakeParam(0);
+    this.onended = null;
+    this.started = null;
+    this.stopped = null;
+  }
+  start(...args) { this.started = args; }
+  stop(...args) { this.stopped = args; if (this.onended) this.onended(); }
+}
+
+class FakeAudioContext {
+  constructor() {
+    this.state = "running";
+    this.sampleRate = 44100;
+    this.currentTime = 0;
+    this.destination = new FakeNode();
+    this.sources = [];
+  }
+  createGain() { return new FakeGain(); }
+  createDynamicsCompressor() { return new FakeCompressor(); }
+  createBufferSource() {
+    const source = new FakeSource();
+    this.sources.push(source);
+    return source;
+  }
+  decodeAudioData() { return Promise.resolve(new FakeBuffer(10)); }
+  resume() {}
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("ceremony audio cues", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })));
+    sound.ctx = new FakeAudioContext();
+    sound.muted = false;
+    sound.cueBuffers.clear();
+    sound.cueLoading.clear();
+    sound.cueLimiter = null;
+    sound.bangBus = null;
+    sound.applauseBus = null;
+    sound.heartbeatBus = null;
+    sound.activeApplause = null;
+    sound.applauseToken = 0;
+    sound.heartbeatSource = null;
+    sound.heartbeatGain = null;
+    sound.heartbeatToken = 0;
+    sound.heartbeatTimer = null;
+    sound.bangVolume = 0.8;
+    sound.bangMuted = false;
+    sound.applauseVolume = 0.8;
+    sound.applauseMuted = false;
+    sound.heartbeatVolume = 0.8;
+    sound.countdownVideoVolume = 1;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("plays one bang and the entire applause cue at the source speed", async () => {
+    sound.playBang("judge");
+    sound.playApplause();
+    await flush();
+
+    expect(sound.ctx.sources).toHaveLength(2);
+    const bang = sound.ctx.sources[0];
+    const applause = sound.ctx.sources[1];
+    expect(bang.started).toHaveLength(2);
+    expect(applause.started).toEqual([0]);
+    expect(applause.playbackRate.value).toBe(1);
+    expect(applause.detune.value).toBe(0);
+    expect(applause.stopped).toBeNull();
+    expect(sound.activeApplause.source).toBe(applause);
+  });
+
+  it("skips the final file's riser so the total boom lands on the number", async () => {
+    sound.playBang("total");
+    await flush();
+
+    expect(sound.ctx.sources).toHaveLength(1);
+    expect(sound.ctx.sources[0].started[0]).toBe(0);
+    expect(sound.ctx.sources[0].started[1]).toBeCloseTo(2.45, 2);
+  });
+
+  it("starts the full first riser before resolving the visual cue", async () => {
+    let decode;
+    sound.ctx.decodeAudioData = () => new Promise((resolve) => { decode = resolve; });
+    let ready = false;
+    const started = sound.playBang("start").then(() => { ready = true; });
+    await flush();
+    expect(ready).toBe(false);
+    expect(sound.ctx.sources).toHaveLength(0);
+    decode(new FakeBuffer(8.25));
+    await started;
+    expect(ready).toBe(true);
+    expect(sound.ctx.sources[0].started).toEqual([0, 0]);
+    expect(sound.ctx.sources[0].playbackRate.value).toBe(1);
+    expect(sound.ctx.sources[0].detune.value).toBe(0);
+  });
+
+  it("starts later judge impacts without a riser and preserves their speed", async () => {
+    await sound.playBang("judge");
+    expect(sound.ctx.sources[0].started).toEqual([0, 0]);
+    expect(sound.ctx.sources[0].playbackRate.value).toBe(1);
+    expect(sound.ctx.sources[0].detune.value).toBe(0);
+  });
+
+  it("does not play loaded or fallback bangs after a reveal becomes stale", async () => {
+    const riser = vi.spyOn(sound, "playRevealRiser").mockImplementation(() => {});
+    const hit = vi.spyOn(sound, "playRevealHit").mockImplementation(() => {});
+    for (const kind of ["start", "judge", "total"]) {
+      for (const buffer of [new FakeBuffer(10), null]) {
+        let complete;
+        let current = true;
+        const load = vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+        const cue = sound.playBang(kind, { isCurrent: () => current });
+        current = false;
+        complete(buffer);
+        await cue;
+        expect(sound.ctx.sources).toHaveLength(0);
+        expect(riser).not.toHaveBeenCalled();
+        expect(hit).not.toHaveBeenCalled();
+        load.mockRestore();
+      }
+    }
+  });
+
+  it("requests a first-score impact when the supplied riser fails to load", async () => {
+    vi.spyOn(sound, "loadCue").mockResolvedValue(null);
+    const riser = vi.spyOn(sound, "playRevealRiser").mockImplementation(() => {});
+    const hit = vi.spyOn(sound, "playRevealHit").mockImplementation(() => {});
+    expect(await sound.playBang("start")).toBe(true);
+    expect(riser).toHaveBeenCalledWith(1.85);
+    expect(hit).not.toHaveBeenCalled();
+    await sound.playBang("judge");
+    expect(hit).toHaveBeenCalledWith(1);
+  });
+
+  it("can fade out the original applause when leaving the score screen", async () => {
+    sound.playApplause();
+    await flush();
+    const source = sound.activeApplause.source;
+    sound.ctx.currentTime = 2;
+    sound.stopApplause(0.3);
+    expect(source.stopped[0]).toBeCloseTo(2.35, 2);
+    expect(sound.activeApplause).toBeNull();
+  });
+
+  it("notifies music only after the applause source actually starts", async () => {
+    let complete;
+    vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    const onStarted = vi.fn(() => expect(sound.activeApplause.source.started).toEqual([0]));
+    sound.playApplause({ onStarted });
+    expect(onStarted).not.toHaveBeenCalled();
+    complete(new FakeBuffer(9.8));
+    await flush();
+    expect(onStarted).toHaveBeenCalledOnce();
+  });
+
+  it("does not resume music for cancelled or muted applause", async () => {
+    for (const cancel of [() => sound.stopApplause(), () => { sound.applauseMuted = true; }]) {
+      let complete;
+      sound.applauseMuted = false;
+      vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+      const onStarted = vi.fn();
+      sound.playApplause({ onStarted });
+      cancel();
+      complete(new FakeBuffer(9.8));
+      await flush();
+      expect(onStarted).not.toHaveBeenCalled();
+      expect(sound.ctx.sources).toHaveLength(0);
+    }
+  });
+
+  it("notifies music when fallback applause begins", async () => {
+    vi.spyOn(sound, "loadCue").mockResolvedValue(null);
+    const fallback = vi.spyOn(sound, "playSynthApplause").mockImplementation(() => {});
+    const onStarted = vi.fn();
+    sound.playApplause({ onStarted });
+    await flush();
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(onStarted).toHaveBeenCalledOnce();
+  });
+
+  it("stays silent when bang or applause is muted", async () => {
+    sound.bangMuted = true;
+    sound.applauseMuted = true;
+    sound.playBang("judge");
+    sound.playApplause();
+    await flush();
+
+    expect(sound.ctx.sources).toHaveLength(0);
+  });
+
+  it("clamps cue settings and applies them to a live bus", async () => {
+    sound.playBang("judge");
+    await flush();
+
+    sound.setAudioConfig({
+      bangVolume: 2,
+      bangMuted: true,
+      applauseVolume: -1,
+      heartbeatVolume: "loud",
+      countdownVideoVolume: 0.4,
+    });
+
+    expect(sound.bangVolume).toBe(1);
+    expect(sound.applauseVolume).toBe(0);
+    expect(sound.heartbeatVolume).toBe(0.8);
+    expect(sound.countdownVideoVolume).toBe(0.4);
+    expect(sound.bangBus.gain.value).toBe(0);
+  });
+
+  it("includes loading time when seeking the heartbeat", async () => {
+    let complete;
+    vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const started = sound.startCountdownHeartbeat({ elapsedSec: 2.5 });
+    clock.mockReturnValue(1500);
+    complete(new FakeBuffer(10));
+    await started;
+    await flush();
+    expect(sound.ctx.sources[0].started[1]).toBeCloseTo(3, 2);
+  });
+
+  it("does not start a late heartbeat after it has been stopped", async () => {
+    let complete;
+    vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    const started = sound.startCountdownHeartbeat();
+    sound.stopCountdownHeartbeat();
+    complete(new FakeBuffer(10));
+    await started;
+    await flush();
+    expect(sound.ctx.sources).toHaveLength(0);
+  });
+
+  it("keeps heartbeat and reveal buses separate from countdown music mute", () => {
+    const video = { dataset: { audioMode: "video" }, muted: false, volume: 1 };
+    vi.stubGlobal("document", { querySelectorAll: () => [video] });
+    sound.ensureCueBuses();
+    sound.setAudioConfig({ musicMuted: true, countdownVideoVolume: 0.4 });
+    expect(video.muted).toBe(true);
+    expect(video.volume).toBe(0);
+    expect(sound.heartbeatBus.gain.value).toBe(0.8);
+    expect(sound.bangBus.gain.value).toBe(0.8);
+    sound.setAudioConfig({ musicMuted: false });
+    expect(video.muted).toBe(false);
+    expect(video.volume).toBe(0.4);
+  });
+
+  it("seeks the heartbeat to the countdown clock and stops it cleanly", async () => {
+    sound.startCountdownHeartbeat({ elapsedSec: 2.5 });
+    await flush();
+
+    expect(sound.ctx.sources).toHaveLength(1);
+    const heartbeat = sound.ctx.sources[0];
+    expect(heartbeat.started[1]).toBeCloseTo(2.5, 2);
+
+    sound.stopCountdownHeartbeat(0.15);
+    expect(heartbeat.stopped).not.toBeNull();
+  });
+});
+
+describe("countdown audio unlock", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("retries a blocked heartbeat even when muted video already plays", () => {
+    sound.heartbeatSource = null;
+    sound.heartbeatSynthActive = false;
+    const heartbeat = vi.spyOn(sound, "startCountdownHeartbeat").mockResolvedValue(false);
+    vi.spyOn(sound, "stopCountdownHeartbeat").mockImplementation(() => {});
+    vi.spyOn(sound, "stopCountdownBgm").mockImplementation(() => {});
+    const video = {
+      dataset: {}, duration: 15, currentTime: 0,
+      play: vi.fn(() => Promise.resolve()), pause: vi.fn(),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    };
+    const container = { innerHTML: "", querySelector: (selector) => selector === ".countdown-video" ? video : null };
+    const countdown = mountCountdown(container, { mode: "heartbeat" });
+    try {
+      expect(heartbeat).toHaveBeenCalledOnce();
+      countdown.retryPlayback();
+      expect(heartbeat).toHaveBeenCalledTimes(2);
+      countdown.setPaused(true);
+      countdown.retryPlayback();
+      expect(heartbeat).toHaveBeenCalledTimes(2);
+    } finally {
+      countdown.destroy();
+    }
+  });
+});
+
+describe("stage music choreography", () => {
+  const royal = "/assets/audio/royal_loop.ogg";
+  const classical = "/assets/audio/classical_loop.ogg";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })));
+    sound.ctx = new FakeAudioContext();
+    Object.assign(music, {
+      gain: null, trackGainNode: null, source: null, sourceNode: null, extraSources: new Set(),
+      buffer: new FakeBuffer(40), bufferUrl: royal, cache: new Map(),
+      track: royal, settings: null, loopKey: "", trackGainValue: 1,
+      phase: null, volume: 1, muted: false, ducked: false,
+      silent: false, applauseStarted: false, countdownMode: "original",
+      unlocked: true, loading: null, starting: null, restartTimer: null, loopTimer: null,
+      previewing: false, previewSource: null, previewNode: null,
+    });
+  });
+
+  afterEach(() => {
+    music.dispose();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("fades to silence for score reveals and returns only when applause starts", async () => {
+    music.setScene("JUDGING", royal);
+    await music.play();
+    music.setScene("SCORE_REVEAL", royal, { newReveal: true });
+    expect(music.targetLevel()).toBe(0);
+    expect(music.gain.gain.events.at(-1)).toEqual(["ramp", 0, 1.5]);
+    music.resumeForApplause();
+    expect(music.targetLevel()).toBe(1);
+    expect(music.gain.gain.events.at(-1)).toEqual(["ramp", 1, 1.5]);
+    music.setScene("SCORE_REVEAL", royal);
+    expect(music.targetLevel()).toBe(1);
+    music.setScene("SCORE_REVEAL", royal, { newReveal: true });
+    expect(music.targetLevel()).toBe(0);
+  });
+
+  it("keeps volume and mute changes silent until applause and honors their levels", async () => {
+    music.setScene("SCORE_REVEAL", royal);
+    await music.play();
+    music.setVolume(0.35);
+    music.setMuted(true);
+    music.setMuted(false);
+    expect(music.targetLevel()).toBe(0);
+    music.setMuted(true);
+    music.resumeForApplause();
+    expect(music.targetLevel()).toBe(0);
+    music.setMuted(false);
+    expect(music.targetLevel()).toBe(0.35);
+  });
+
+  it("changes standby volume and mute without restarting or overlapping loops", async () => {
+    music.setScene("STANDBY", classical);
+    await music.play();
+    const source = music.source;
+    music.setVolume(0.35);
+    music.setScene("STANDBY", classical);
+    expect(music.source).toBe(source);
+    expect(music.restartTimer).toBeNull();
+    expect(music.targetLevel()).toBe(0.35);
+    music.setMuted(true);
+    music.setScene("STANDBY", classical);
+    expect(music.source).toBe(source);
+    expect(music.targetLevel()).toBe(0);
+    expect(music.gain.gain.events.at(-1)).toEqual(["ramp", 0, 0.15]);
+    music.setMuted(false);
+    music.setScene("STANDBY", classical);
+    expect(music.source).toBe(source);
+    expect(music.targetLevel()).toBe(0.35);
+    expect(sound.ctx.sources).toHaveLength(1);
+  });
+
+  it("fades classical music out and uses only the default track on every standby", async () => {
+    music.setScene("INTRO", classical);
+    await music.play();
+    expect(music.track).toBe(classical);
+    const themed = music.source;
+    music.setScene("STANDBY", classical);
+    expect(music.track).toBe(royal);
+    expect(themed.stopped[0]).toBeCloseTo(1.55);
+    await vi.advanceTimersByTimeAsync(1600);
+    await music.play();
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.source).not.toBe(themed);
+    expect(fetch).toHaveBeenCalledWith(royal, { cache: "force-cache" });
+    music.setScene("LEADERBOARD", classical);
+    expect(music.track).toBe(royal);
+  });
+
+  it("uses the folk loop only for INTRO and the default elsewhere", async () => {
+    const folk = "/assets/audio/folk_loop.mp3";
+    music.setScene("INTRO", folk);
+    await music.play();
+    expect(music.track).toBe(folk);
+    expect(music.source.playbackRate.value).toBe(1);
+    const intro = music.source;
+    music.setScene("PERFORMANCE", folk);
+    expect(music.track).toBe(royal);
+    expect(music.targetLevel()).toBe(0);
+    expect(intro.stopped[0]).toBeCloseTo(1.55);
+    music.setScene("JUDGING", folk);
+    await music.play();
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.targetLevel()).toBe(1);
+    for (const phase of ["SCORE_COUNTDOWN", "SCORE_REVEAL", "RESULT_HOLD", "STANDBY", "LEADERBOARD"]) {
+      music.setScene(phase, folk);
+      expect(music.track).toBe(royal);
+    }
+    music.setScene("SCORE_REVEAL", folk);
+    expect(music.targetLevel()).toBe(0);
+    music.resumeForApplause();
+    expect(music.targetLevel()).toBe(1);
+    expect(music.track).toBe(royal);
+    music.setScene("INTRO", folk);
+    await vi.advanceTimersByTimeAsync(1600);
+    await music.play();
+    expect(music.bufferUrl).toBe(folk);
+    music.setScene("JUDGING", folk);
+    expect(music.track).toBe(royal);
+    await vi.advanceTimersByTimeAsync(1600);
+    await music.play();
+    expect(music.bufferUrl).toBe(royal);
+    music.setScene("JUDGING", classical);
+    expect(music.track).toBe(classical);
+  });
+
+  it("discards a late folk decode after leaving INTRO", async () => {
+    const folk = "/assets/audio/folk_loop.mp3";
+    const oldBuffer = new FakeBuffer(7.61);
+    const defaultBuffer = new FakeBuffer(40);
+    let complete;
+    let decodes = 0;
+    sound.ctx.decodeAudioData = () => ++decodes === 1
+      ? new Promise((resolve) => { complete = resolve; })
+      : Promise.resolve(defaultBuffer);
+    music.setScene("INTRO", folk);
+    await Promise.resolve();
+    await Promise.resolve();
+    music.setScene("JUDGING", folk);
+    complete(oldBuffer);
+    await music.play();
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.source.buffer).toBe(defaultBuffer);
+    expect(sound.ctx.sources.every((source) => source.buffer !== oldBuffer)).toBe(true);
+  });
+
+  it("discards a late theme decode when the screen has switched to standby", async () => {
+    const oldBuffer = new FakeBuffer(30);
+    const defaultBuffer = new FakeBuffer(40);
+    let complete;
+    let decodes = 0;
+    sound.ctx.decodeAudioData = () => ++decodes === 1
+      ? new Promise((resolve) => { complete = resolve; })
+      : Promise.resolve(defaultBuffer);
+    music.setScene("INTRO", classical);
+    await Promise.resolve();
+    await Promise.resolve();
+    music.setScene("STANDBY", classical);
+    complete(oldBuffer);
+    await music.play();
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.source.buffer).toBe(defaultBuffer);
+    expect(sound.ctx.sources.every((source) => source.buffer !== oldBuffer)).toBe(true);
+  });
+
+  it("caches the default track even when its MP3 fallback is used", async () => {
+    music.buffer = null;
+    music.bufferUrl = null;
+    fetch.mockImplementation(async (url) => ({ ok: url.endsWith(".mp3"), arrayBuffer: async () => new ArrayBuffer(8) }));
+    expect(await music.prepare()).toBe(true);
+    expect(await music.prepare()).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(music.bufferUrl).toBe(royal);
+  });
+
+  it("preserves the existing performance and countdown music rules", async () => {
+    music.setScene("PERFORMANCE", royal);
+    await music.play();
+    expect(music.targetLevel()).toBe(0);
+    music.setScene("SCORE_COUNTDOWN", royal);
+    expect(music.targetLevel()).toBe(0.25);
+    music.setScene("JUDGING", royal);
+    music.setCountdownMode("heartbeat");
+    music.setScene("SCORE_COUNTDOWN", royal);
+    expect(music.targetLevel()).toBe(0);
+  });
+
+  it("ignores an applause handoff after leaving the score screen", async () => {
+    music.setScene("PERFORMANCE", royal);
+    await music.play();
+    music.resumeForApplause();
+    expect(music.targetLevel()).toBe(0);
+    expect(music.applauseStarted).toBe(false);
+  });
+
+  it("applies the library loudness gain and seamless loop points", async () => {
+    const track = "/audio/themes/folk/folk_loop.ogg";
+    music.setScene("INTRO", track, {
+      gain: 0.5,
+      settings: { name: "Folk", trimDb: 0, loopMode: "seamless", crossfadeSec: 3, loopStartSec: 2, loopEndSec: 8 },
+    });
+    await music.play();
+    expect(music.track).toBe(track);
+    expect(music.trackGainNode.gain.value).toBe(0.5);
+    expect(music.source.loop).toBe(true);
+    expect(music.source.loopStart).toBe(2);
+    expect(music.source.loopEnd).toBe(8);
+  });
+
+  it("schedules an overlapping source for crossfade loops", async () => {
+    const track = "/audio/themes/semiclassical/classical_loop.ogg";
+    music.setScene("JUDGING", track, {
+      settings: { name: "Classical", trimDb: 0, loopMode: "crossfade", crossfadeSec: 2, loopStartSec: 2, loopEndSec: 12 },
+    });
+    await music.play();
+    expect(sound.ctx.sources).toHaveLength(1);
+    expect(music.source.loop).toBeFalsy();
+
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(sound.ctx.sources).toHaveLength(2);
+    expect(sound.ctx.sources[1].started).toEqual([0, 2]);
+  });
+
+  it("loops a stage preview and restores the show track afterwards", async () => {
+    music.setScene("STANDBY", "/audio/themes/standby/royal_loop.ogg", {
+      settings: { name: "Royal", trimDb: 0, loopMode: "seamless", crossfadeSec: 3, loopStartSec: 0, loopEndSec: null },
+    });
+    await music.play();
+    const showSource = music.source;
+
+    expect(await music.previewStart("/audio/themes/folk/folk_loop.ogg", { gain: 0.7 })).toBe(true);
+    expect(music.previewing).toBe(true);
+    expect(music.previewSource.loop).toBe(true);
+    expect(music.previewNode.gain.value).toBeCloseTo(0.7);
+    expect(showSource.stopped).not.toBeNull();
+
+    music.previewStop();
+    expect(music.previewing).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(music.source).toBeTruthy();
+  });
+
+  it("loops a very short track without scheduling a crossfade", async () => {
+    sound.ctx.decodeAudioData = () => Promise.resolve(new FakeBuffer(0.5));
+    music.setScene("INTRO", "/audio/themes/folk/tiny.ogg", {
+      settings: { name: "Tiny", loopMode: "crossfade", crossfadeSec: 3, loopStartSec: 0, loopEndSec: null },
+    });
+    await music.play();
+    expect(music.buffer.duration).toBe(0.5);
+    expect(music.source.loop).toBe(true);
+    expect(music.source.loopEnd).toBeUndefined();
+    expect(music.loopTimer).toBeNull();
+  });
+
+  it("keeps a very long track's loop points inside the buffer", async () => {
+    sound.ctx.decodeAudioData = () => Promise.resolve(new FakeBuffer(7200));
+    music.setScene("INTRO", "/audio/themes/folk/long.ogg", {
+      settings: { name: "Long", loopMode: "seamless", crossfadeSec: 3, loopStartSec: 60, loopEndSec: 99999 },
+    });
+    await music.play();
+    expect(music.source.loop).toBe(true);
+    expect(music.source.loopStart).toBe(60);
+    expect(music.source.loopEnd).toBeUndefined();
+  });
+
+  it("schedules the crossfade of a long track at its loop end", async () => {
+    sound.ctx.decodeAudioData = () => Promise.resolve(new FakeBuffer(3600));
+    music.setScene("INTRO", "/audio/themes/folk/long-crossfade.ogg", {
+      settings: { name: "Long", loopMode: "crossfade", crossfadeSec: 4, loopStartSec: 0, loopEndSec: null },
+    });
+    await music.play();
+    expect(sound.ctx.sources).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3596000);
+    expect(sound.ctx.sources).toHaveLength(2);
+    expect(sound.ctx.sources[1].started).toEqual([0, 0]);
+  });
+
+  it("stops safely when the selected track file is missing", async () => {
+    music.setScene("STANDBY", royal, {
+      settings: { name: "Royal", loopMode: "seamless", crossfadeSec: 3, loopStartSec: 0, loopEndSec: null },
+    });
+    await music.play();
+    fetch.mockImplementation(async () => ({ ok: false }));
+    music.setScene("INTRO", "/audio/themes/folk/missing.ogg", { settings: { loopMode: "seamless" } });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(music.source).toBeNull();
+    expect(music.bufferUrl).toBeNull();
+  });
+
+  it("restores the show track when a preview file is missing", async () => {
+    music.setScene("STANDBY", royal, {
+      settings: { name: "Royal", loopMode: "seamless", crossfadeSec: 3, loopStartSec: 0, loopEndSec: null },
+    });
+    await music.play();
+    fetch.mockImplementation(async () => ({ ok: false }));
+    expect(await music.previewStart("/audio/themes/folk/missing.ogg", { gain: 1 })).toBe(false);
+    expect(music.previewing).toBe(false);
+    expect(music.previewSource).toBeNull();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(music.source).toBeTruthy();
+  });
+});

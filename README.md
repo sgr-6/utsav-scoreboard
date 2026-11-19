@@ -1,97 +1,117 @@
-# Lakshya 2026 — 24-Hour Hackathon Launch Countdown
+# Utsav Scoreboard — BGS UTSAV 2026 Stage Management and Scoring
 
-An attractive, stage-ready single-page web app for the grand ceremonial launch of **Lakshya 2026** (24-Hour National Level Hackathon) on **5th & 6th November 2026**, hosted by the **Department of Information Science and Engineering**, **SJB Institute of Technology, Bengaluru**.
+**Utsav Scoreboard** is a local/LAN cultural-event application for **BGS UTSAV 2026 / 18th Founder's Day**, branded **BGS Group of Institutions**. Built with vanilla JavaScript, Vite, and a Node HTTP/SSE show server.
 
----
+**Start with [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)** for the complete architecture, operating guide, data contracts, safeguards, verification scope, and remaining work. Another assistant, including OpenCode, should read it before editing. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the modules and data flow; [docs/MUSIC_LIBRARY.md](docs/MUSIC_LIBRARY.md) is the short music-library how-to; [docs/FUTURE_TODO.md](docs/FUTURE_TODO.md) lists deferred work.
 
-## 🌟 Event Day & Principal Inauguration Flow
+For a portable operator manual, use `docs/BGS_UTSAV_2026_User_Guide.pdf` for viewing/printing or `docs/BGS_UTSAV_2026_User_Guide.docx` for editing.
 
-1. **Inauguration / Pre-Launch Screen**
-   - Futuristic cyber theme with deep navy background, atmospheric glowing particles, and central golden/green radial halo.
-   - Fixed header bar with official department branding:
-     - **SJBIT Silver Jubilee (25 Years) Emblem**
-     - **SJB Institute of Technology Crest**
-     - **Department of Information Science and Engineering Circular Emblem**
-     - Department & College title: `DEPARTMENT OF INFORMATION SCIENCE AND ENGINEERING`, `SJB Institute of Technology, Bengaluru`
-   - Event Hero badges: `LAKSHYA 2026 • SILVER JUBILEE EDITION` & `🗓 5th & 6th November 2026`.
-   - Dignitary Invitation Callout: *"Hon'ble Principal & Dignitaries: Please click below to inaugurate"*.
-   - **Ceremonial Launch Button**: Large neon green / gold glowing button: **`🚀 LAUNCH NOW`**.
+## Important rules
 
-2. **3-Second Inauguration Countdown (3... 2... 1...)**
-   - The Principal clicks **`LAUNCH NOW`**.
-   - Cinematic fullscreen 3-second sequence with expanding golden energy rings and high-contrast numerals (`3` &rarr; `2` &rarr; `1`).
-   - Ascending Web Audio API synthesizer chimes (`660Hz` &rarr; `880Hz` &rarr; `1108Hz`).
+- Local operation only. Ask for fresh approval before every deployment.
+- Do not commit or push unless explicitly requested.
+- Preserve live show state, scores, running order, team IDs, and PIN files.
+- The operator enters judges' scores; judges do not need devices.
+- Add three 0–100 integer scores: `80 + 90 + 100 = 270`. Do not average.
+- Never show a performance timer.
+- Preserve the approved Swamiji portrait and `|| JAI SRI GURUDEV ||`; do not recreate the supplied PPTX's full background.
 
-3. **Glitter Eruption & Live 24-Hour Countdown Screen**
-   - **Glitter Explosion**: The instant 3 seconds completes, a dense golden glitter explosion bursts across the entire screen (`✦`, `★`, diamond dust, and radiant light flares cascading for 10+ seconds).
-   - **Triumphant Fanfare**: Web Audio API arpeggiated orchestral chime fanfare plays.
-   - **Live Status Badge**: Switches immediately to pulsating **`🔴 LIVE: 24-HR COUNTDOWN`**.
-   - **24-Hour Digital Clock**:
-     - Large glowing Orbitron cards: **`HOURS`**, **`MINUTES`**, and **`SECONDS`** ticking down from `24 : 00 : 00`.
-     - High-speed **`Centiseconds`** ticker (`.00` &rarr; `.99`) providing an active heartbeat feel.
-   - **24-Hour Progress Bar**: Shows real-time progress (`0.0% Elapsed` &rarr; `100%`).
-   - **Hackathon Milestones**:
-     - **Phase 1 (00:00 - 04:00)**: Kickoff, Problem Formulation & Architecture Setup
-     - **Phase 2 (04:00 - 12:00)**: First Mentorship Round & Core Implementation
-     - **Phase 3 (12:00 - 20:00)**: Midnight Sprint & Mentor Review 2
-     - **Finale (20:00 - 24:00)**: Code Freeze, Deployment & Grand Jury Pitching
-   - **Persistence**: Launch timestamp is stored in `localStorage`. If the auditorium projector or browser tab is refreshed at any point during the 24 hours, the clock remains in exact sync!
-   - **Stage & Rehearsal Controls**:
-     - `⛶ Stage Mode`: 1-click fullscreen toggle for venue projectors.
-     - `🔊 Sound`: Toggle audio effects.
-     - `✨ Fire Glitter Shower`: Trigger extra glitter celebrations anytime.
-     - `⏱ Test 10s Rehearsal`: Simulate the final 10 seconds before the main event.
-     - `🔄 Reset Launch Ceremony`: Return to the pre-launch inauguration screen for the Principal.
+## Run the complete local application
 
----
+From the project root, with dependencies installed:
 
-## 📁 File Structure
-
-```text
-├── index.html                   # High-contrast stage-ready HTML shell
-├── package.json                 # Project scripts (Vite & Vitest)
-├── public/
-│   └── assets/                  # High-resolution college & department logos
-│       ├── sjbit-silver-jubilee-logo-clean.png
-│       ├── sjbit-logo-clean.png
-│       └── ise-dept-logo-clean.png
-├── src/
-│   ├── config.js                # Central event config (Name, dates, duration, milestones)
-│   ├── style.css                # Dark cyber neon styling, glowing cards & responsive CSS
-│   ├── main.js                  # Main controller, state router, audio, and clock engine
-│   ├── timer.js                 # 24-Hour timer math, persistence, and formatting
-│   ├── glitter.js               # Physics-based golden glitter and sparkle particle system
-│   ├── particles.js             # Ambient background particle layer
-│   └── audio.js                 # Web Audio API sound synthesizer (zero external MP3 files)
-├── tests/
-│   └── timer.test.js            # 11 Unit tests for 24-hour calculations and formatting
-├── scripts/
-│   └── verify-24h-flow.js       # Headless Chrome E2E test verifying full flow and mobile
-└── README.md
-```
-
----
-
-## 🚀 Quick Start & Deployment
-
-### 1. Install & Run Locally
 ```bash
-npm install
-npm run dev
+npm run show
 ```
 
-### 2. Build for Production
+This builds `dist/` and starts the show server on port 8787 by default.
+
+| Surface | Address |
+| --- | --- |
+| Operator | http://localhost:8787/#/control |
+| Projector | http://localhost:8787/#/stage |
+| Optional scorer | http://localhost:8787/#/judge |
+
+The server terminal prints the actual operator/scorer PINs and phone-ready LAN URLs. Keep the PINs private. Server restart preserves saved show data but invalidates login sessions; sign in again.
+
+### Phone controller and judges over a laptop hotspot (offline)
+
+The app itself needs no internet. It serves every script, stylesheet, image, audio, video, and font reference from the show server. A same-origin Content Security Policy blocks external browser requests, Google Fonts were removed, and devices opening the app through a LAN address are forced to the live show-server backend instead of rehearsal mode.
+
+The intended hardware plan is Wi-Fi only:
+
+- One laptop runs `npm run show` and hosts a Wi-Fi access point.
+- Every phone joins that laptop hotspot. Do not use phone hotspot, mobile data, or any internet connection for the show.
+- The laptop also does not need internet for the app; no internet is needed at any point.
+
+Steps:
+
+1. Start the show with `npm run show`; the server binds to `0.0.0.0` by default.
+2. Keep laptop Wi-Fi **ON** in hotspot/AP mode. Turning Wi-Fi fully off removes the phone path. The laptop Wi-Fi UI may briefly look disconnected while switching from client mode to AP mode; that is normal.
+3. Host a hotspot/AP and connect all phones to it. On the verified Linux machine the profile is `Hotspot-1`, SSID `BGS-SHOW-2026`, password `bgs2026show`, AP address `10.42.0.1/24`. These local test credentials are not production secrets; change them if desired.
+4. Open the phone-specific `Controller` or `Judge login` URL shown in the operator panel's **Phone access** section, printed by the server, or returned by `/api/network`.
+5. Sign in with the operator or scorer PIN printed in the server terminal.
+
+The only intended phone URL is the Wi-Fi hotspot address:
+
+| Phone path | Laptop address | Judge URL |
+| --- | --- | --- |
+| Laptop Wi-Fi hotspot | `10.42.0.1` | `http://10.42.0.1:8787/#/judge` |
+
+Operator URL: `http://10.42.0.1:8787/#/control`. Re-check `/api/network` or the server terminal if the AP was recreated; do not reuse an old `10.153.x` phone-hotspot address.
+
+The server intentionally advertises only Wi‑Fi interfaces (`wlp*`, `wlan*`, `Wi‑Fi`, `wireless`); other Ethernet/tether interfaces are hidden from startup output and `/api/network`. If the hotspot uses a different interface name, set `SHOW_LAN_INTERFACE=<name>` before starting the server. If no Wi‑Fi address exists, `/api/network` returns a clear warning instead of unrelated addresses.
+
+`/api/network` returns detected phone URLs and no PINs. If no correct phone URL appears, restart the server only after confirming the laptop is actually hosting the AP. On Linux, `nmcli device status` should show the Wi-Fi device connected to `Hotspot-1`, and `iw dev <wifi-device> info` should show `type AP`; if it shows `type managed`, the laptop is still a Wi-Fi client.
+
+On Fedora/Linux with `firewalld`, NetworkManager puts a hotspot in the `nm-shared` zone. That zone may allow only DHCP/DNS/SSH and reject the app port even while the server listens. This was the actual cause of “site can't be reached” during testing. Port `8787/tcp` was opened live and permanently:
+
 ```bash
-npm run build
+sudo firewall-cmd --permanent --zone=nm-shared --add-port=8787/tcp
+sudo firewall-cmd --reload
 ```
-Generates zero-dependency static files in `dist/`, ready to drop into **Netlify**, **Vercel**, or **GitHub Pages**.
 
-### 3. Run Unit Tests
+If the AP keeps falling back to a saved phone-hotspot profile, disable that profile's autoconnect and bring the AP back:
+
+```bash
+nmcli connection modify 'Nothing phone (4a)' connection.autoconnect no
+nmcli connection modify Hotspot-1 connection.autoconnect yes connection.autoconnect-priority 100
+nmcli connection up Hotspot-1 ifname wlp0s20f3
+```
+
+Do not manually click the old phone-hotspot Wi-Fi profile on the laptop; doing so disconnects the laptop AP and breaks the phone URLs.
+
+On Windows, use `npm.cmd` in PowerShell if `npm.ps1` is blocked. If Git Bash cannot find Node, the verified PATH workaround is in the handoff.
+
+## Development and tests
+
+Run `npm run server` and `npm run dev` in separate terminals. Vite normally uses port 5173 and proxies `/api` to the Node server on port 8787.
+
 ```bash
 npm test
+npm run build
 ```
 
-### 4. Run E2E Verification
-```bash
-node scripts/verify-24h-flow.js
-```
+`npm run preview` is a static build preview, not the complete backend-backed show. There is no `npm start` or current browser-E2E script.
+
+## Runtime data and rehearsal
+
+Actual show state is in `server/.show-data.json`; PINs are in `server/.show-secrets.json`; automatic restore points go to `server/.show-snapshots/` (startup and every 5 minutes, newest 72 kept). All are ignored by Git. Do not delete, publish, or overwrite them with seed data. Back them up privately before server/data changes — the operator panel's **Download backup (JSON)** and the snapshot folder are local copies only. A second server port does not isolate these files.
+
+Rehearsal mode uses fresh, nonpersistent memory in one tab/adapter. Demo codes are operator `0000` and scorer `1111`; they are not live PINs. Separate tabs/devices do not synchronize rehearsal state.
+
+## Status
+
+Summed scoring, saved-result migration, operator controls, exports, bundled vintage stage typography, looping local music, Swamiji standby handoffs, countdown clock hardening, large sequential judge-score reveals with bangs aligned to complete score appearances, a circular gold total badge without a score-equation caption, full native-speed 9.8-second applause, single-press exit to standby, and distinct animated folk/semiclassical/classical themes are implemented. Folk uses saffron/coral dancers, marigolds, dhol and its supplied folk loop only during INTRO; all other folk phases use the default royal music when music is allowed; semiclassical uses teal/copper temple bells, lotuses and diyas; classical uses garnet/plum female dance shadows, mudras, fan skirts and ghungroo. Decorations recede during performances/judging and respect pause/reduced motion; the approved portrait and shared gold frame remain. CSV formula neutralization, offline hotspot access, six-place standings paging, hold-to-reset, JSON backup, server snapshots and sound-check cues are also implemented. Score reveals fade background music completely out, then fade it back to the selected level only when applause actually starts; every standby and standings screen uses the original default royal loop rather than the selected team's theme track. The latest audio-control repair passed 98 tests and an isolated production build; standby controls no longer restart music, countdown music mute reaches the video, and heartbeat startup/retry and authenticated-stage sound checks are corrected. After explicit approval, that repair was rebuilt and applied to the local show server with all state and PINs preserved; refresh stage/controller pages, sign in again and enable audio on the stage. The music-library playback pass now drives all stage music from `themewise audio/` through the manifest: active-track selection, per-track trim/loudness gain, seamless or crossfade looping with loop points, standby theme, stage preview from the controller, and the existing phase rules (INTRO/JUDGING theme, PERFORMANCE and score reveals silent, ducked original countdown, applause restore). That pass passed 110 tests and an isolated build, and was verified in a browser against an isolated server (STANDBY → INTRO → PERFORMANCE → JUDGING, preview cue, no console errors); the live show state was never touched. The Phase 4 persistence pass stores theme names and per-track settings in the show data, merges edits from two control devices per theme/track, broadcasts every change to all surfaces, and retries the manifest after an offline start; 112 tests pass, including restart persistence and SSE sync, and the live show state was again not touched. Phase 5 adds coverage for very short and very long tracks, a missing track or preview file, simultaneous edits from two control devices, and SSE loss/recovery (119 tests, 8 files); the operator how-to is in `docs/MUSIC_LIBRARY.md`. Earlier isolated Chrome verified INTRO-only folk music, replay, default royal judging/countdown/applause/standby, performance silence, and no external requests; earlier browser checks verified source-speed audio and theme layouts at projector sizes. Earlier real-device testing resolved the Fedora `nm-shared` firewall block on port 8787.
+
+The generated 10-second countdown is **not integrated**. Countdown synchronization/audio fixes, final content, additional per-event music assets, and full venue/network rehearsal remain outstanding. Do not claim complete event readiness.
+
+During an earlier Windows maintenance pass, the show server at `http://localhost:8787` and Vite at `http://localhost:5173` returned HTTP 200. The earlier Linux hotspot configuration above is machine-specific; use `/api/network` for current phone URLs. Browser flow tests used synthetic isolated state, and saved live state was preserved. After the latest INTRO-only folk change, the show and Vite servers remain stopped as requested. No deployment or new commit was performed.
+
+## Repository warning
+
+This repository previously hosted an unrelated launch-countdown application. The current Utsav Scoreboard working tree has substantial uncommitted/untracked work; cloning or restoring old HEAD alone does not reproduce it. The app is served only by the local Node show server; no hosting configuration in the tree authorizes deployment.
+
+OpenCode starting instruction:
+
+> Read PROJECT_CONTEXT.md and inspect the current working tree before changes. Preserve live data and summed scoring. Do not deploy, commit, reset, or make unrelated changes without explicit approval; implement only my next requested change.

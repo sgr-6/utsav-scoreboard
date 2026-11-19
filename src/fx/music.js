@@ -1,0 +1,524 @@
+import { sound } from "./audio.js";
+import { TRACK_DEFAULTS, normalizeTrackSettings } from "../show/musicLibrary.js";
+
+const DUCKED_LEVEL = 0.25;
+const FADE_SEC = 1.5;
+const DEFAULT_VOLUME = 1;
+const DEFAULT_TRACK = "/assets/audio/royal_loop.ogg";
+const CACHE_LIMIT = 4;
+
+const clamp = (value, min, max) => Math.min(Math.max(Number(value) || 0, min), max);
+
+class StageMusic {
+  constructor() {
+    this.gain = null;
+    this.trackGainNode = null;
+    this.source = null;
+    this.sourceNode = null;
+    this.extraSources = new Set();
+    this.buffer = null;
+    this.bufferUrl = null;
+    this.cache = new Map();
+    this.track = DEFAULT_TRACK;
+    this.settings = null;
+    this.loopKey = "";
+    this.trackGainValue = 1;
+    this.phase = null;
+    this.volume = DEFAULT_VOLUME;
+    this.muted = false;
+    this.ducked = false;
+    this.silent = false;
+    this.applauseStarted = false;
+    this.countdownMode = "original";
+    this.unlocked = false;
+    this.loading = null;
+    this.starting = null;
+    this.restartTimer = null;
+    this.loopTimer = null;
+    this.previewing = false;
+    this.previewSource = null;
+    this.previewNode = null;
+  }
+
+  get ctx() {
+    return sound.ctx;
+  }
+
+  ensureGain() {
+    if (!this.ctx) return null;
+    if (!this.gain) {
+      this.gain = this.ctx.createGain();
+      this.gain.gain.value = 0;
+      this.gain.connect(this.ctx.destination);
+    }
+    return this.gain;
+  }
+
+  ensureTrackGain() {
+    const master = this.ensureGain();
+    if (!master) return null;
+    if (!this.trackGainNode) {
+      this.trackGainNode = this.ctx.createGain();
+      this.trackGainNode.gain.value = this.trackGainValue;
+      this.trackGainNode.connect(master);
+    }
+    return this.trackGainNode;
+  }
+
+  isActiveScene() {
+    return Boolean(this.phase);
+  }
+
+  targetLevel() {
+    if (!this.unlocked || !this.isActiveScene() || this.muted || this.silent || this.previewing) return 0;
+    return this.ducked ? Math.min(this.volume, DUCKED_LEVEL) : this.volume;
+  }
+
+  fadeOut(fadeSec) {
+    const gain = this.ensureGain();
+    if (!gain || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const current = gain.gain.value;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(current, now);
+    gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+  }
+
+  applyLevel(fadeSec = 0.15) {
+    const gain = this.ensureGain();
+    if (!gain) return;
+    const now = this.ctx.currentTime;
+    const current = gain.gain.value;
+    const target = this.targetLevel();
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(current, now);
+    if (fadeSec > 0) gain.gain.linearRampToValueAtTime(target, now + fadeSec);
+    else gain.gain.setValueAtTime(target, now);
+  }
+
+  cancelRestart() {
+    if (!this.restartTimer) return;
+    clearTimeout(this.restartTimer);
+    this.restartTimer = null;
+  }
+
+  clearLoopTimer() {
+    if (!this.loopTimer) return;
+    clearTimeout(this.loopTimer);
+    this.loopTimer = null;
+  }
+
+  playFromStart(fadeSec) {
+    const gain = this.ensureGain();
+    if (gain && this.ctx) gain.gain.setValueAtTime(0, this.ctx.currentTime);
+    this.play(fadeSec);
+  }
+
+  restart(fadeSec = FADE_SEC) {
+    this.cancelRestart();
+    if (!this.unlocked || !this.ctx) return;
+    const scene = this.phase;
+    if (!this.source) {
+      this.playFromStart(fadeSec);
+      return;
+    }
+    this.fadeOut(fadeSec);
+    const source = this.source;
+    this.stopLoopingSources(fadeSec);
+    this.source = null;
+    this.sourceNode = null;
+    source.onended = () => { try { source.disconnect(); } catch {} };
+    try { source.stop(this.ctx.currentTime + fadeSec + 0.05); } catch {}
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      if (this.phase !== scene || !this.isActiveScene()) return;
+      this.playFromStart(fadeSec);
+    }, (fadeSec + 0.05) * 1000);
+  }
+
+  cacheBuffer(url, buffer) {
+    if (!url || !buffer) return;
+    this.cache.delete(url);
+    this.cache.set(url, buffer);
+    while (this.cache.size > CACHE_LIMIT) {
+      const oldest = this.cache.keys().next().value;
+      this.cache.delete(oldest);
+    }
+  }
+
+  async fetchBuffer(url) {
+    const cached = this.cache.get(url);
+    if (cached) return cached;
+    const urls = url.endsWith(".ogg") ? [url, url.replace(/\.ogg$/, ".mp3")] : [url];
+    for (const candidate of urls) {
+      try {
+        const response = await fetch(candidate, { cache: "force-cache" });
+        if (!response.ok) continue;
+        const data = await response.arrayBuffer();
+        const decoded = await this.ctx.decodeAudioData(data);
+        this.cacheBuffer(url, decoded);
+        return decoded;
+      } catch (error) {
+        console.warn("[stage music] Could not decode", candidate, error);
+      }
+    }
+    return null;
+  }
+
+  async prepare() {
+    if (!this.ctx) return false;
+    if (this.buffer && this.bufferUrl === this.track) return true;
+    if (this.loading) {
+      await this.loading;
+      return this.prepare();
+    }
+    const track = this.track;
+    this.loading = (async () => {
+      const decoded = await this.fetchBuffer(track);
+      if (!decoded || track !== this.track) return false;
+      this.buffer = decoded;
+      this.bufferUrl = track;
+      return true;
+    })();
+    let ready;
+    try {
+      ready = await this.loading;
+    } finally {
+      this.loading = null;
+    }
+    return track === this.track ? ready : this.prepare();
+  }
+
+  loopRegion() {
+    const duration = this.buffer ? this.buffer.duration : 0;
+    const settings = this.settings || normalizeTrackSettings({});
+    const start = clamp(settings.loopStartSec, 0, Math.max(0, duration - 0.2));
+    const end = settings.loopEndSec === null || settings.loopEndSec === undefined
+      ? duration
+      : clamp(settings.loopEndSec, 0, duration);
+    if (!(end > start + 0.2)) return { start: 0, end: duration, span: duration };
+    return { start, end, span: end - start };
+  }
+
+  crossfadeSpan() {
+    const { start, end, span } = this.loopRegion();
+    const wanted = (this.settings && this.settings.crossfadeSec) || TRACK_DEFAULTS.crossfadeSec;
+    if (span < 1) return { start, end, span, xfade: 0 };
+    return { start, end, span, xfade: clamp(wanted, 0.3, Math.min(10, span / 2)) };
+  }
+
+  attachSource(offset, { fadeIn = 0, startAt = null } = {}) {
+    const source = this.ctx.createBufferSource();
+    source.buffer = this.buffer;
+    const node = this.ctx.createGain();
+    const target = 1;
+    node.gain.value = fadeIn > 0 ? 0 : target;
+    source.connect(node);
+    node.connect(this.ensureTrackGain());
+    const when = startAt === null ? 0 : Math.max(0, startAt - this.ctx.currentTime);
+    if (fadeIn > 0) {
+      const now = this.ctx.currentTime + when;
+      node.gain.setValueAtTime(0, now);
+      node.gain.linearRampToValueAtTime(target, now + fadeIn);
+    }
+    source.start(when, Math.max(0, offset));
+    return { source, node };
+  }
+
+  scheduleLoopCheck(delaySec) {
+    this.clearLoopTimer();
+    if (!this.source || !this.ctx) return;
+    this.loopTimer = setTimeout(() => this.crossfadeStep(), Math.max(0, delaySec) * 1000);
+  }
+
+  startSeamless() {
+    if (!this.buffer) return;
+    const { start, end } = this.loopRegion();
+    const source = this.ctx.createBufferSource();
+    source.buffer = this.buffer;
+    source.loop = true;
+    if (start > 0) source.loopStart = start;
+    if (end < this.buffer.duration) source.loopEnd = end;
+    source.connect(this.ensureTrackGain());
+    source.onended = () => {
+      if (this.source !== source) return;
+      this.source = null;
+      this.sourceNode = null;
+      try { source.disconnect(); } catch {}
+      if (this.unlocked && this.isActiveScene()) this.play(0.4);
+    };
+    source.start(0);
+    this.source = source;
+    this.sourceNode = null;
+  }
+
+  startCrossfade() {
+    const { start, end, span, xfade } = this.crossfadeSpan();
+    if (!xfade || span - xfade < 0.3) {
+      this.startSeamless();
+      return;
+    }
+    const first = this.attachSource(0);
+    this.source = first.source;
+    this.sourceNode = first.node;
+    this.scheduleNextCrossfade(end - xfade, start, span, xfade);
+  }
+
+  scheduleNextCrossfade(atOffset, start, span, xfade) {
+    const delay = Math.max(0, atOffset - this.ctx.currentTime);
+    this.clearLoopTimer();
+    this.loopTimer = setTimeout(() => {
+      if (!this.source || !this.ctx || !this.buffer) return;
+      const next = this.attachSource(start, { fadeIn: xfade });
+      const previous = this.source;
+      const previousNode = this.sourceNode;
+      if (previousNode) {
+        const now = this.ctx.currentTime;
+        previousNode.gain.cancelScheduledValues(now);
+        previousNode.gain.setValueAtTime(previousNode.gain.value, now);
+        previousNode.gain.linearRampToValueAtTime(0, now + xfade);
+      }
+      const stopAt = this.ctx.currentTime + xfade + 0.05;
+      const extra = { source: previous, node: previousNode };
+      this.extraSources.add(extra);
+      previous.onended = () => {
+        this.extraSources.delete(extra);
+        try { previous.disconnect(); } catch {}
+        try { extra.node && extra.node.disconnect(); } catch {}
+      };
+      try { previous.stop(stopAt); } catch {}
+      this.source = next.source;
+      this.sourceNode = next.node;
+      this.scheduleNextCrossfade(this.ctx.currentTime + span - xfade, start, span, xfade);
+    }, delay * 1000);
+  }
+
+  stopLoopingSources(fadeSec = 0) {
+    this.clearLoopTimer();
+    for (const extra of this.extraSources) {
+      try { extra.source.stop(this.ctx ? this.ctx.currentTime + fadeSec : 0); } catch {}
+    }
+    this.extraSources.clear();
+  }
+
+  stopSource() {
+    this.clearLoopTimer();
+    const source = this.source;
+    const node = this.sourceNode;
+    this.source = null;
+    this.sourceNode = null;
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch {}
+      try { source.disconnect(); } catch {}
+    }
+    if (node) {
+      try { node.disconnect(); } catch {}
+    }
+    for (const extra of this.extraSources) {
+      try { extra.source.stop(); } catch {}
+      try { extra.source.disconnect(); } catch {}
+      try { extra.node && extra.node.disconnect(); } catch {}
+    }
+    this.extraSources.clear();
+  }
+
+  async startPlayback(fadeSec) {
+    if (!this.unlocked || !this.ctx || !this.isActiveScene()) return;
+    if (this.ctx.state === "suspended") {
+      try { await this.ctx.resume(); } catch {}
+    }
+    const ready = await this.prepare();
+    if (!ready || !this.buffer || this.bufferUrl !== this.track || !this.unlocked || !this.isActiveScene()) return;
+    if (this.source && this.bufferUrl === this.track) {
+      this.applyLevel(fadeSec);
+      return;
+    }
+    this.stopSource();
+    this.ensureTrackGain();
+    const crossfade = this.settings && this.settings.loopMode === "crossfade";
+    if (crossfade) this.startCrossfade();
+    else this.startSeamless();
+    this.applyLevel(fadeSec);
+  }
+
+  play(fadeSec = FADE_SEC) {
+    if (this.starting) return this.starting;
+    this.starting = this.startPlayback(fadeSec).finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  stop(fadeSec = FADE_SEC) {
+    this.cancelRestart();
+    this.fadeOut(fadeSec);
+    this.stopLoopingSources(fadeSec);
+    const source = this.source;
+    if (!source || !this.ctx) return;
+    this.source = null;
+    this.sourceNode = null;
+    source.onended = () => { try { source.disconnect(); } catch {} };
+    try { source.stop(this.ctx.currentTime + fadeSec + 0.05); } catch {}
+  }
+
+  resumeForApplause() {
+    if (this.phase !== "SCORE_REVEAL" && this.phase !== "RESULT_HOLD") return;
+    this.applauseStarted = true;
+    this.silent = false;
+    if (this.source) this.applyLevel(FADE_SEC);
+    else this.playFromStart(FADE_SEC);
+  }
+
+  setScene(phase, track, { newReveal = false, gain, settings } = {}) {
+    const wasDucked = this.ducked;
+    const wasSilent = this.silent;
+    const wasPhase = this.phase;
+    this.phase = phase;
+    if (phase !== wasPhase || newReveal) this.applauseStarted = false;
+    const loopDuringCountdown = phase === "SCORE_COUNTDOWN" && this.countdownMode === "original";
+    const reveal = phase === "SCORE_REVEAL" || phase === "RESULT_HOLD";
+    this.ducked = loopDuringCountdown;
+    this.silent = phase === "PERFORMANCE" || (reveal && !this.applauseStarted) || (phase === "SCORE_COUNTDOWN" && !loopDuringCountdown);
+    if (Number.isFinite(Number(gain)) && Number(gain) > 0) {
+      this.trackGainValue = Number(gain);
+      if (this.trackGainNode) this.trackGainNode.gain.value = this.trackGainValue;
+    }
+    let loopChanged = false;
+    if (settings) {
+      const normalized = normalizeTrackSettings(settings);
+      const key = `${normalized.loopMode}:${normalized.crossfadeSec}:${normalized.loopStartSec}:${normalized.loopEndSec}`;
+      loopChanged = Boolean(this.loopKey) && key !== this.loopKey;
+      this.settings = normalized;
+      this.loopKey = key;
+    }
+    const legacyTheme = track && track.startsWith("/assets/audio/") && !track.endsWith("royal_loop.ogg");
+    const legacyFolk = track === "/assets/audio/folk_loop.mp3";
+    if (legacyTheme && (phase === "STANDBY" || phase === "LEADERBOARD" || (legacyFolk && phase !== "INTRO"))) {
+      track = DEFAULT_TRACK;
+    }
+    const trackChanged = Boolean(track && track !== this.track);
+    if (trackChanged) {
+      this.track = track;
+      this.buffer = null;
+      this.bufferUrl = null;
+    }
+    if (phase === "STANDBY" && wasPhase !== phase) {
+      if (!this.unlocked) return;
+      this.restart(FADE_SEC);
+      return;
+    }
+    if (phase === "PERFORMANCE") {
+      if (this.source) this.stop(FADE_SEC);
+      else this.applyLevel(FADE_SEC);
+      return;
+    }
+    if (!this.unlocked) return;
+    if (this.restartTimer && !trackChanged && wasPhase === phase) return;
+    if ((trackChanged || loopChanged) && this.source) {
+      // Topic change mid-scene: fade the old loop out completely, then start the
+      // new one from zero — never two loops overlapping.
+      this.restart(FADE_SEC);
+      return;
+    }
+    const changed = trackChanged || loopChanged || wasDucked !== this.ducked || wasSilent !== this.silent || wasPhase !== phase;
+    if (!this.source) this.playFromStart(FADE_SEC);
+    else this.applyLevel(changed ? FADE_SEC : 0.15);
+  }
+
+  unlock() {
+    sound.init();
+    if (!this.ctx) return;
+    if (this.ctx.state === "suspended") {
+      try { this.ctx.resume(); } catch {}
+    }
+    const firstTime = !this.unlocked;
+    this.unlocked = true;
+    this.ensureGain();
+    if (firstTime) this.prepare().then(() => { if (this.isActiveScene()) this.play(FADE_SEC); });
+    else if (!this.source && this.isActiveScene()) this.play(FADE_SEC);
+  }
+
+  setCountdownMode(mode) {
+    const next = mode === "heartbeat" || mode === "video" ? mode : "original";
+    if (next === this.countdownMode) return;
+    // Applies to the next countdown only; a running countdown keeps its starting mode.
+    this.countdownMode = next;
+  }
+
+  setVolume(value) {
+    const volume = Number(value);
+    if (!Number.isFinite(volume)) return;
+    const next = Math.min(Math.max(volume, 0), 1);
+    if (next === this.volume) return;
+    this.volume = next;
+    this.applyLevel(0.2);
+    if (this.previewNode) this.previewNode.gain.value = this.muted ? 0 : Math.min(1, this.trackGainValue * this.volume);
+  }
+
+  setMuted(value) {
+    const muted = Boolean(value);
+    if (muted === this.muted) return;
+    this.muted = muted;
+    this.applyLevel(0.2);
+    if (this.previewNode) this.previewNode.gain.value = this.muted ? 0 : Math.min(1, this.trackGainValue * this.volume);
+  }
+
+  /* ------------------------------------------------------------- preview */
+
+  async previewStart(url, { gain } = {}) {
+    if (!this.ctx || !url) return false;
+    if (!this.unlocked) return false;
+    if (Number.isFinite(Number(gain)) && Number(gain) > 0) this.trackGainValue = Number(gain);
+    this.previewing = true;
+    this.applyLevel(0.3);
+    this.stopSource();
+    const buffer = await this.fetchBuffer(url);
+    if (!buffer) {
+      this.previewing = false;
+      if (this.isActiveScene()) this.play(FADE_SEC);
+      return false;
+    }
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const node = this.ctx.createGain();
+    node.gain.value = this.muted ? 0 : Math.min(1, this.trackGainValue * this.volume);
+    source.connect(node);
+    node.connect(this.ctx.destination);
+    source.start(0);
+    this.previewSource = source;
+    this.previewNode = node;
+    return true;
+  }
+
+  previewStop() {
+    const source = this.previewSource;
+    this.previewSource = null;
+    if (source) {
+      try { source.stop(); } catch {}
+      try { source.disconnect(); } catch {}
+    }
+    if (this.previewNode) {
+      try { this.previewNode.disconnect(); } catch {}
+      this.previewNode = null;
+    }
+    if (!this.previewing) return;
+    this.previewing = false;
+    if (this.isActiveScene()) this.play(FADE_SEC);
+    else this.applyLevel();
+  }
+
+  dispose() {
+    this.cancelRestart();
+    this.phase = null;
+    this.previewing = false;
+    this.previewStop();
+    this.stop(0.4);
+    this.stopSource();
+    this.cache.clear();
+    this.buffer = null;
+    this.bufferUrl = null;
+    this.ducked = false;
+  }
+}
+
+export const music = new StageMusic();

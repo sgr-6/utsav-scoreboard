@@ -1,0 +1,147 @@
+{
+  "config": {
+    "festName": "BGS UTSAV 2026",
+    "occasion": "18th Founder's Day",
+    "appTitle": "BGS UTSAV 2026 | 18th Founder's Day",
+    "primaryBrand": "BGS Group of Institutions",
+    "footerBrand": "Department of Information Science & Engineering · SJBIT",
+    "judgeCount": 3,
+    "scoreScale": { "min": 0, "max": 100, "decimals": 0 },
+    "revealMode": "operator",
+    "autoAdvance": false,
+    "musicVolume": 1,
+    "musicMuted": false,
+    "countdownMode": "original",
+    "countdownVideoVolume": 1,
+    "heartbeatVolume": 0.8,
+    "bangVolume": 0.8,
+    "bangMuted": false,
+    "applauseVolume": 0.8,
+    "applauseMuted": false,
+    "themeNames": {},
+    "musicLibrary": { "themes": {} },
+    "footer": {
+      "showOn": "LEADERBOARD",
+      "logos": ["/assets/ise-dept-logo-clean.png", "/assets/sjbit-logo-clean.png"]
+    }
+  },
+
+  "eventTypes": [
+    {
+      "id": "folk-dance",
+      "label": "FOLK DANCE",
+      "icon": "🪘",
+      "order": 1,
+      "enabled": true,
+      "stub": false,
+      "pack": { "theme": "folk" }
+    },
+    {
+      "id": "classical-dance",
+      "label": "SEMI CLASSICAL DANCE",
+      "icon": "🦚",
+      "order": 2,
+      "enabled": true,
+      "stub": false,
+      "pack": { "theme": "classical" }
+    }
+  ],
+
+  "entries": [
+    {
+      "id": "e1",
+      "order": 1,
+      "eventTypeId": "folk-dance",
+      "teamName": "Nritya Sanje",
+      "college": "BGSCET",
+      "department": "Dept. of Computer Science & Engineering",
+      "logoUrl": null,
+      "performers": ["Ananya R", "Kavya S", "Meghana P", "Rithesh N", "Sanjana B", "Vishnu K"],
+      "durationSec": 480,
+      "status": "pending"
+    },
+    {
+      "id": "e2",
+      "order": 2,
+      "eventTypeId": "folk-dance",
+      "teamName": "Samskruti",
+      "college": "BGS PU",
+      "department": "Pre-University",
+      "logoUrl": null,
+      "performers": ["Deepika M", "Harshitha R", "Nithin S"],
+      "durationSec": 420,
+      "status": "pending"
+    },
+    {
+      "id": "e3",
+      "order": 3,
+      "eventTypeId": "classical-dance",
+      "teamName": "Kalavrinda",
+      "college": "SJBIT",
+      "department": "Dept. of Information Science & Engineering",
+      "logoUrl": null,
+      "performers": ["Pooja Naik", "Sagar D", "Tejaswi R"],
+      "durationSec": 600,
+      "status": "pending"
+    },
+    {
+      "id": "e4",
+      "order": 4,
+      "eventTypeId": "classical-dance",
+      "teamName": "Rangamitra",
+      "college": "BGS",
+      "department": "BGS Group of Institutions",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": 360,
+      "status": "pending"
+    },
+    {
+      "id": "e5",
+      "order": 5,
+      "eventTypeId": "classical-dance",
+      "teamName": "Natya Dhruva",
+      "college": "BGSCET",
+      "department": "Dept. of Electronics & Communication",
+      "logoUrl": null,
+      "performers": ["Ishita Rao", "Madhura G"],
+      "durationSec": 540,
+      "status": "pending"
+    },
+    {
+      "id": "e6",
+      "order": 6,
+      "eventTypeId": "classical-dance",
+      "teamName": "Veena Vadani",
+      "college": "SJBIT",
+      "department": "Dept. of Information Science & Engineering",
+      "logoUrl": null,
+      "performers": ["Shreya Kulkarni"],
+      "durationSec": 600,
+      "status": "pending"
+    }
+  ],
+
+  "judges": [
+    { "id": "j1", "slot": 1, "label": "Judge 1", "active": true },
+    { "id": "j2", "slot": 2, "label": "Judge 2", "active": true },
+    { "id": "j3", "slot": 3, "label": "Judge 3", "active": true }
+  ],
+
+  "showState": {
+    "phase": "STANDBY",
+    "entryId": "e1",
+    "index": 0,
+    "paused": false,
+    "replayToken": 0,
+    "revealToken": 0,
+    "countdownStartedAt": null,
+    "countdownPausedAt": null,
+    "updatedAt": null,
+    "updatedBy": "seed"
+  },
+
+  "scores": {},
+  "revealedScores": {},
+  "auditLog": []
+}

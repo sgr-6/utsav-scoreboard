@@ -1,0 +1,494 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, PHASE, ACTION } from "../src/show/stateMachine.js";
+import {
+  parseScore,
+  computeTotal,
+  formatScore,
+  summarizeEntry,
+  buildLeaderboard,
+} from "../src/show/scoring.js";
+import { resolvePack, resolvePackRefs, mergeAudioTrackDefaults, BACKDROP_KINDS } from "../src/theme/eventTypeRegistry.js";
+import { backdropKind, backdropSvg, renderBackdrop, borderSvg, stageBorder } from "../src/stage/backdrops.js";
+import { shouldPlayReveal, shouldPlayLeaderboard } from "../src/stage/revealGuard.js";
+
+const ctx = (over = {}) => ({
+  phase: PHASE.STANDBY,
+  paused: false,
+  force: false,
+  standbyMode: null,
+  allSlotsFilled: true,
+  filledCount: 3,
+  judgeCount: 3,
+  hasPreviousEntry: false,
+  hasNextEntry: true,
+  ...over,
+});
+
+describe("show state machine", () => {
+  it("walks the full happy path for one performance", () => {
+    const path = [
+      [PHASE.STANDBY, ACTION.START, PHASE.INTRO],
+      [PHASE.INTRO, ACTION.NEXT, PHASE.PERFORMANCE],
+      [PHASE.PERFORMANCE, ACTION.NEXT, PHASE.JUDGING],
+      [PHASE.JUDGING, ACTION.NEXT, PHASE.SCORE_COUNTDOWN],
+      [PHASE.SCORE_COUNTDOWN, ACTION.NEXT, PHASE.SCORE_REVEAL],
+      [PHASE.SCORE_REVEAL, ACTION.NEXT, PHASE.STANDBY],
+    ];
+    for (const [phase, action, expected] of path) {
+      const result = resolve(phase, action, ctx({ phase }));
+      expect(result.ok, `${phase} + ${action} => ${result.reason}`).toBe(true);
+      expect(result.phase).toBe(expected);
+    }
+  });
+
+  it("pauses on standby with the next entry pre-selected after the score reveal", () => {
+    const result = resolve(PHASE.SCORE_REVEAL, ACTION.NEXT, ctx({ phase: PHASE.SCORE_REVEAL }));
+    expect(result.phase).toBe(PHASE.STANDBY);
+    expect(result.entryDelta).toBe(1);
+    expect(result.standbyMode).toBe("between");
+  });
+
+  it("uses final standby after the last entry, then opens standings", () => {
+    const toStandby = resolve(PHASE.SCORE_REVEAL, ACTION.NEXT,
+      ctx({ phase: PHASE.SCORE_REVEAL, hasNextEntry: false }));
+    expect(toStandby.phase).toBe(PHASE.STANDBY);
+    expect(toStandby.standbyMode).toBe("final");
+    const toStandings = resolve(PHASE.STANDBY, ACTION.START, ctx({ phase: PHASE.STANDBY, standbyMode: "final" }));
+    expect(toStandings.phase).toBe(PHASE.LEADERBOARD);
+    expect(toStandings.standbyMode).toBeNull();
+  });
+
+  it("keeps the legacy result hold as a single-press reveal alias", () => {
+    const next = resolve(PHASE.RESULT_HOLD, ACTION.NEXT, ctx({ phase: PHASE.RESULT_HOLD }));
+    expect(next.phase).toBe(PHASE.STANDBY);
+    expect(next.standbyMode).toBe("between");
+
+    const back = resolve(PHASE.RESULT_HOLD, ACTION.PREVIOUS, ctx({ phase: PHASE.RESULT_HOLD }));
+    expect(back.phase).toBe(PHASE.SCORE_COUNTDOWN);
+  });
+
+  it("starts the pre-selected team from between-team standby", () => {
+    const result = resolve(PHASE.STANDBY, ACTION.NEXT, ctx({ phase: PHASE.STANDBY, standbyMode: "between" }));
+    expect(result.phase).toBe(PHASE.INTRO);
+    expect(result.standbyMode).toBeNull();
+  });
+
+  it("keeps skip as a direct jump to the next intro", () => {
+    const result = resolve(PHASE.SCORE_REVEAL, ACTION.SKIP, ctx({ phase: PHASE.SCORE_REVEAL }));
+    expect(result.phase).toBe(PHASE.INTRO);
+    expect(result.standbyMode).toBeUndefined();
+  });
+
+  it("returns to final standby when the leaderboard is hidden", () => {
+    const result = resolve(PHASE.LEADERBOARD, ACTION.HIDE_LEADERBOARD,
+      ctx({ phase: PHASE.LEADERBOARD, standbyMode: "final" }));
+    expect(result.phase).toBe(PHASE.STANDBY);
+    expect(result.standbyMode).toBe("final");
+  });
+
+  it("refuses to reveal while judge slots are unfilled, and allows a forced reveal", () => {
+    const blocked = resolve(PHASE.JUDGING, ACTION.NEXT, ctx({ phase: PHASE.JUDGING, allSlotsFilled: false, filledCount: 1 }));
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toMatch(/1 of 3/);
+
+    const forced = resolve(PHASE.JUDGING, ACTION.NEXT, ctx({ phase: PHASE.JUDGING, allSlotsFilled: false, filledCount: 1, force: true }));
+    expect(forced.ok).toBe(true);
+    expect(forced.phase).toBe(PHASE.SCORE_COUNTDOWN);
+  });
+
+  it("refuses to reveal when no judge has scored, even when forced", () => {
+    const empty = { phase: PHASE.JUDGING, allSlotsFilled: false, filledCount: 0, judgeCount: 3 };
+    const next = resolve(PHASE.JUDGING, ACTION.NEXT, ctx({ ...empty, force: true }));
+    expect(next.ok).toBe(false);
+    expect(next.reason).toMatch(/No judge scores/);
+
+    const now = resolve(PHASE.JUDGING, ACTION.REVEAL_NOW, ctx(empty));
+    expect(now.ok).toBe(false);
+  });
+
+  it("locks scores when entering countdown and publishes the reveal on reveal", () => {
+    const countdown = resolve(PHASE.JUDGING, ACTION.REVEAL_NOW, ctx({ phase: PHASE.JUDGING }));
+    expect(countdown.effects).toContain("lockScores");
+
+    const reveal = resolve(PHASE.SCORE_COUNTDOWN, ACTION.REVEAL_NOW, ctx({ phase: PHASE.SCORE_COUNTDOWN }));
+    expect(reveal.effects).toContain("publishReveal");
+  });
+
+  it("re-opens scoring by retracting the reveal and unlocking scores", () => {
+    const result = resolve(PHASE.SCORE_REVEAL, ACTION.REOPEN_SCORING, ctx({ phase: PHASE.SCORE_REVEAL }));
+    expect(result.ok).toBe(true);
+    expect(result.phase).toBe(PHASE.JUDGING);
+    expect(result.effects).toEqual(expect.arrayContaining(["retractReveal", "unlockScores"]));
+  });
+
+  it("replays the intro without changing entry", () => {
+    const result = resolve(PHASE.PERFORMANCE, ACTION.REPLAY_INTRO, ctx({ phase: PHASE.PERFORMANCE }));
+    expect(result.phase).toBe(PHASE.INTRO);
+    expect(result.replay).toBe(true);
+    expect(result.entryDelta).toBe(0);
+  });
+
+  it("reset entry clears scores and returns to intro", () => {
+    const result = resolve(PHASE.SCORE_REVEAL, ACTION.RESET_ENTRY, ctx({ phase: PHASE.SCORE_REVEAL }));
+    expect(result.phase).toBe(PHASE.INTRO);
+    expect(result.effects).toContain("clearScores");
+  });
+
+  it("skips forward to the next entry from any performance phase", () => {
+    for (const phase of [PHASE.INTRO, PHASE.PERFORMANCE, PHASE.JUDGING]) {
+      const result = resolve(phase, ACTION.SKIP, ctx({ phase }));
+      expect(result.phase).toBe(PHASE.INTRO);
+      expect(result.entryDelta).toBe(1);
+    }
+  });
+
+  it("toggles pause as an overlay without changing phase", () => {
+    const paused = resolve(PHASE.PERFORMANCE, ACTION.PAUSE, ctx({ phase: PHASE.PERFORMANCE }));
+    expect(paused.phase).toBe(PHASE.PERFORMANCE);
+    expect(paused.paused).toBe(true);
+
+    const doublePause = resolve(PHASE.PERFORMANCE, ACTION.PAUSE, ctx({ phase: PHASE.PERFORMANCE, paused: true }));
+    expect(doublePause.ok).toBe(false);
+
+    const resumed = resolve(PHASE.PERFORMANCE, ACTION.RESUME, ctx({ phase: PHASE.PERFORMANCE, paused: true }));
+    expect(resumed.paused).toBe(false);
+  });
+
+  it("steps back through phases and to the previous entry from intro", () => {
+    expect(resolve(PHASE.JUDGING, ACTION.PREVIOUS, ctx({ phase: PHASE.JUDGING })).phase).toBe(PHASE.PERFORMANCE);
+
+    const backAnEntry = resolve(PHASE.INTRO, ACTION.PREVIOUS, ctx({ phase: PHASE.INTRO, hasPreviousEntry: true }));
+    expect(backAnEntry.phase).toBe(PHASE.INTRO);
+    expect(backAnEntry.entryDelta).toBe(-1);
+
+    const atShowStart = resolve(PHASE.INTRO, ACTION.PREVIOUS, ctx({ phase: PHASE.INTRO }));
+    expect(atShowStart.phase).toBe(PHASE.STANDBY);
+  });
+
+  it("rejects unknown actions and illegal transitions", () => {
+    expect(resolve(PHASE.INTRO, "FLY", ctx({ phase: PHASE.INTRO })).ok).toBe(false);
+    expect(resolve(PHASE.STANDBY, ACTION.PREVIOUS, ctx({ phase: PHASE.STANDBY })).ok).toBe(false);
+    expect(resolve("BOGUS", ACTION.NEXT, ctx()).ok).toBe(false);
+  });
+});
+
+describe("scoring", () => {
+  it("validates the 0-100 integer scale", () => {
+    expect(parseScore(87).ok).toBe(true);
+    expect(parseScore(0).value).toBe(0);
+    expect(parseScore(100).value).toBe(100);
+    expect(parseScore(101).ok).toBe(false);
+    expect(parseScore(-1).ok).toBe(false);
+    expect(parseScore("").ok).toBe(false);
+    expect(parseScore("abc").ok).toBe(false);
+    expect(parseScore(86.5).ok).toBe(false);
+    expect(parseScore(86.5, { min: 0, max: 100, decimals: 1 }).value).toBe(86.5);
+  });
+
+  it("adds submitted judges without averaging", () => {
+    expect(computeTotal([80, 90, 100])).toEqual({ count: 3, total: 270 });
+    expect(computeTotal([80, 90]).total).toBe(170);
+    expect(computeTotal([100, 100, 100]).total).toBe(300);
+    expect(computeTotal([0, 0, 0])).toEqual({ count: 3, total: 0 });
+    expect(computeTotal([]).total).toBe(null);
+    expect(computeTotal([null, 70, undefined]).total).toBe(70);
+  });
+
+  it("displays the total as it is, trimming a trailing .0", () => {
+    expect(formatScore(87)).toBe("87");
+    expect(formatScore(86.666666)).toBe("86.7");
+    expect(formatScore(90.0)).toBe("90");
+    expect(formatScore(87.25)).toBe("87.3");
+    expect(formatScore(null)).toBe("—");
+  });
+
+  it("summarises an entry's slots", () => {
+    const judges = [
+      { id: "j1", label: "Judge 1" },
+      { id: "j2", label: "Judge 2" },
+      { id: "j3", label: "Judge 3" },
+    ];
+    const scores = {
+      j1: { value: 80, status: "submitted" },
+      j3: { value: 90, status: "submitted" },
+      j2: { value: null, status: "pending" },
+    };
+    const summary = summarizeEntry({ judges, scores });
+    expect(summary.filledCount).toBe(2);
+    expect(summary.judgeCount).toBe(3);
+    expect(summary.allSlotsFilled).toBe(false);
+    expect(summary.total).toBe(170);
+    expect(summary.totalLabel).toBe("170");
+    expect(summary.slots.map((s) => s.status)).toEqual(["submitted", "pending", "submitted"]);
+  });
+
+  it("builds the leaderboard from revealed scores only, best first", () => {
+    const entries = [
+      { id: "e1", teamName: "Alpha", college: "BGS", department: "CSE", eventTypeId: "folk-dance" },
+      { id: "e2", teamName: "Bravo", college: "SJBIT", department: "ISE", eventTypeId: "folk-dance" },
+      { id: "e3", teamName: "Unrevealed", college: "BGSCET", department: "ECE", eventTypeId: "folk-dance" },
+    ];
+    const revealed = {
+      e1: { total: 246 },
+      e2: { total: 273 },
+    };
+    const board = buildLeaderboard(revealed, entries, [{ id: "folk-dance", label: "FOLK DANCE" }]);
+    expect(board).toHaveLength(2);
+    expect(board[0].teamName).toBe("Bravo");
+    expect(board[0].total).toBe(273);
+    expect(board[0].label).toBe("273");
+    expect(board[1].label).toBe("246");
+    expect(board[0].eventTypeLabel).toBe("FOLK DANCE");
+    expect(board[0]).not.toHaveProperty("department");
+  });
+});
+
+describe("event theme audio", () => {
+  it("supports the classical backdrop and falls back for unknown kinds", () => {
+    expect(BACKDROP_KINDS).toContain("deco");
+    expect(BACKDROP_KINDS).toContain("classical");
+    expect(backdropKind({ backdrop: { kind: "classical" } })).toBe("classical");
+    expect(backdropKind({ backdrop: { kind: "unknown" } })).toBe("spotlight");
+  });
+
+  it("falls back to the default stage-music track", () => {
+    expect(resolvePack(null).audio.track).toBe("/assets/audio/royal_loop.ogg");
+    expect(resolvePack({ pack: { palette: { primary: "#fff" } } }).audio.track).toBe("/assets/audio/royal_loop.ogg");
+  });
+
+  it("uses a configured per-event track", () => {
+    const pack = resolvePack({ pack: { audio: { track: "/assets/audio/other.ogg" } } });
+    expect(pack.audio.track).toBe("/assets/audio/other.ogg");
+  });
+
+  it("fills only missing tracks from seed without overwriting saved choices", () => {
+    const seed = [
+      { id: "a", pack: { audio: { track: "/assets/audio/a.ogg" } } },
+      { id: "b", pack: { audio: { track: "/assets/audio/b.ogg" } } },
+    ];
+    const saved = [
+      { id: "a", pack: { palette: { primary: "#fff" } } },
+      { id: "b", pack: { audio: { track: "/assets/audio/custom.ogg" } } },
+      { id: "c", pack: { $ref: "a" } },
+    ];
+    const merged = mergeAudioTrackDefaults(saved, seed);
+    expect(merged[0].pack.audio.track).toBe("/assets/audio/a.ogg");
+    expect(merged[0].pack.palette.primary).toBe("#fff");
+    expect(merged[1].pack.audio.track).toBe("/assets/audio/custom.ogg");
+    expect(merged[2].pack).toEqual({ $ref: "a" });
+  });
+
+  it("resolves named theme packs to distinct looks and audio", () => {
+    const folk = resolvePack({ pack: { theme: "folk" } });
+    expect(folk.backdrop.kind).toBe("marigold");
+    expect(folk.palette.primary).toBe("#ff8a1f");
+    expect(folk.audio.track).toBe("/assets/audio/folk_loop.mp3");
+
+    const semi = resolvePack({ pack: { theme: "semiclassical" } });
+    expect(semi.backdrop.kind).toBe("temple");
+    expect(semi.audio.track).toBe("/assets/audio/royal_loop.ogg");
+
+    const classical = resolvePack({ pack: { theme: "classical" } });
+    expect(classical.backdrop.kind).toBe("classical");
+    expect(classical.palette.primary).toBe("#f2c45c");
+    expect(classical.glitter).toBe(1);
+    expect(classical.audio.track).toBe("/assets/audio/classical_loop.ogg");
+  });
+
+  it("lets an event type override fields on top of a named theme", () => {
+    const pack = resolvePack({ pack: { theme: "classical", backdrop: { speed: 0.5 }, glitter: 0.4 } });
+    expect(pack.backdrop.kind).toBe("classical");
+    expect(pack.backdrop.speed).toBe(0.5);
+    expect(pack.glitter).toBe(0.4);
+    expect(pack.audio.track).toBe("/assets/audio/classical_loop.ogg");
+  });
+
+  it("falls back to the default pack for unknown themes", () => {
+    expect(resolvePack({ pack: { theme: "nope" } }).backdrop.kind).toBe("spotlight");
+    expect(resolvePack({ pack: { theme: "nope" } }).audio.track).toBe("/assets/audio/royal_loop.ogg");
+  });
+
+  it("fills saved theme-ref packs with the seed audio track", () => {
+    const seed = [
+      { id: "folk-dance", pack: { theme: "folk", audio: { track: "/assets/audio/royal_loop.ogg" } } },
+      { id: "classical-dance", pack: { theme: "classical", audio: { track: "/assets/audio/classical_loop.ogg" } } },
+    ];
+    const saved = [
+      { id: "folk-dance", pack: { theme: "folk" } },
+      { id: "classical-dance", pack: { theme: "classical" } },
+    ];
+    const merged = mergeAudioTrackDefaults(saved, seed);
+    expect(merged[0].pack.audio.track).toBe("/assets/audio/royal_loop.ogg");
+    expect(merged[1].pack.audio.track).toBe("/assets/audio/classical_loop.ogg");
+  });
+});
+
+describe("ornamental stage border", () => {
+  it("gives every pack a theme-tunable border", () => {
+    const folk = resolvePack({ pack: { theme: "folk" } });
+    expect(folk.border.motif).toBe("garland");
+    expect(folk.border.metal.mid).toBe("#ffcf6b");
+
+    const semi = resolvePack({ pack: { theme: "semiclassical" } });
+    expect(semi.border.motif).toBe("arch");
+    expect(semi.border.metal.mid).toBe("#ffd700");
+
+    const classical = resolvePack({ pack: { theme: "classical" } });
+    expect(classical.border.motif).toBe("filigree");
+    expect(classical.border.chrome).toBe("#fff0d0");
+
+    expect(resolvePack(null).border.motif).toBe("filigree");
+  });
+
+  it("keeps metal colors when an override changes another border field", () => {
+    const pack = resolvePack({ pack: { border: { intensity: 0.5 } } });
+    expect(pack.border.intensity).toBe(0.5);
+    expect(pack.border.metal.mid).toBe("#f7d774");
+    expect(pack.border.chrome).toBe("#eaf4ff");
+  });
+
+  it("renders the single approved floral frame for every theme", () => {
+    const folk = borderSvg(resolvePack({ pack: { theme: "folk" } }));
+    expect(folk).toContain('class="stage-frame-art"');
+    expect(folk).toContain("/assets/bgs/stage/golden-floral-frame.png");
+    expect(folk).not.toContain("<svg");
+
+    const classical = borderSvg(resolvePack({ pack: { theme: "classical" } }));
+    expect(classical).toBe(folk);
+  });
+
+  it("keeps only the singular approved frame in the persistent frame host", () => {
+    for (const theme of ["folk", "semiclassical", "classical", "unknown"]) {
+      const frame = stageBorder(resolvePack({ pack: { theme } }));
+      expect(frame).toBe(borderSvg());
+      expect(frame.match(/<img\b/g)).toHaveLength(1);
+      expect(frame).not.toMatch(/<svg|bd-dancer|ghungroo|marigold-flower/);
+    }
+  });
+});
+
+describe("native cultural backdrop art", () => {
+  const themes = ["folk", "semiclassical", "classical"];
+  const kinds = ["marigold", "temple", "classical"];
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  const backdropCss = css.slice(css.indexOf("/* backdrops */"), css.indexOf("/* countdown */"));
+
+  it("gives the three themes distinct palettes and actual entrance animations", () => {
+    const packs = themes.map((theme) => resolvePack({ pack: { theme } }));
+    for (const key of ["deep", "secondary", "accent"]) {
+      expect(new Set(packs.map((pack) => pack.palette[key])).size).toBe(3);
+    }
+    expect(new Set(packs.map((pack) => pack.motion.intro)).size).toBe(3);
+    packs.forEach((pack, i) => {
+      expect(pack.backdrop.kind).toBe(kinds[i]);
+      expect(backdropCss).toContain(`.stage-root[data-backdrop="${kinds[i]}"] .phase-intro .nameplate { animation: ${pack.motion.intro}`);
+      expect(backdropCss).toContain(`@keyframes ${pack.motion.intro}`);
+      expect(pack.typography).toEqual({ title: "Bevan", subtitle: "Bevan" });
+    });
+  });
+
+  it("preserves reference inheritance and saved theme overrides", () => {
+    const types = resolvePackRefs([
+      { id: "source", pack: { theme: "semiclassical", audio: { track: "/assets/audio/custom.ogg" } } },
+      { id: "ref", pack: { $ref: "source", palette: { accent: "#ffffff" }, backdrop: { speed: 0.4 } } },
+    ]);
+    const pack = resolvePack(types[1]);
+    expect(types[1].inheritsPack).toBe("source");
+    expect(pack.backdrop).toMatchObject({ kind: "temple", speed: 0.4 });
+    expect(pack.palette).toMatchObject({ deep: "#071f25", accent: "#ffffff" });
+    expect(pack.audio.track).toBe("/assets/audio/custom.ogg");
+    expect(pack.motion.intro).toBe("crestElevate");
+  });
+
+  it("builds substantial, distinct inline ornaments for each culture", () => {
+    const folk = backdropSvg("marigold");
+    const semi = backdropSvg("temple");
+    const classical = backdropSvg("classical");
+    expect(new Set([folk, semi, classical]).size).toBe(3);
+    expect(folk).toMatch(/marigold-flower/);
+    for (const motif of ["bd-marigold-swag", "bd-pennant", "bd-dhol", "bd-dhol-stick", "bd-rosette", "bd-dancer-marigold"]) expect(folk).toContain(motif);
+    for (const motif of ["bd-court-arches", "bd-temple-bell", "bd-bell-clapper", "bd-diya", "bd-flame", "temple-lotus", "bd-light-sweep", "bd-dancer-temple"]) expect(semi).toContain(motif);
+    for (const motif of ["bd-dancer-classical", "bd-dancer-head", "bd-arm-left", "bd-arm-right", "bd-forearm", "bd-costume-fan", "classical-ghungroo", "bd-foot-bell", "bd-frond", "bd-radial-halo", "classical-lotus"]) expect(classical).toContain(motif);
+    expect(classical).toContain('fill="var(--dancer-shadow)"');
+    expect(classical.match(/class="bd-foot-bell"/g)).toHaveLength(28);
+    expect(classical.match(/class="bd-dancer bd-dancer-classical"/g)).toHaveLength(2);
+    expect(classical).not.toContain("bgsDancer");
+    expect(folk).not.toContain("ghungroo");
+    expect(semi).not.toContain("bd-dhol");
+  });
+
+  it("namespaces every SVG ID and resolves every local reference without external assets", () => {
+    const allIds = [];
+    for (const kind of kinds) {
+      const svg = backdropSvg(kind);
+      const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+      expect(ids.length).toBeGreaterThan(2);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.every((id) => id.startsWith(`${kind}-`))).toBe(true);
+      const refs = [...svg.matchAll(/href="#([^"]+)"|url\(#([^)]+)\)/g)].map((match) => match[1] || match[2]);
+      expect(refs.length).toBeGreaterThan(0);
+      refs.forEach((ref) => expect(ids).toContain(ref));
+      expect(svg).not.toMatch(/https?:|data:|<image\b|<img\b|<foreignObject\b|<text\b|<script\b/);
+      expect(svg).toContain('aria-hidden="true"');
+      expect(svg).toContain('focusable="false"');
+      expect(svg).toContain("pointer-events:none");
+      expect(svg.match(/<svg\b/g)).toHaveLength(1);
+      allIds.push(...ids);
+    }
+    expect(new Set(allIds).size).toBe(allIds.length);
+  });
+
+  it("mounts art behind content inside the backdrop, never in standby scenery", () => {
+    for (const theme of themes) {
+      const pack = resolvePack({ pack: { theme } });
+      const show = renderBackdrop(pack);
+      expect(show).toContain('data-intensity="show"');
+      expect(show).toContain(backdropSvg(pack.backdrop.kind));
+      expect(show).toContain('class="bd"');
+      expect(show).not.toContain("stage-frame-art");
+      const ambient = renderBackdrop(pack, "ambient");
+      expect(ambient).toContain('data-intensity="ambient"');
+      expect(ambient).toContain(backdropSvg(pack.backdrop.kind));
+    }
+    expect(renderBackdrop({ backdrop: { kind: "deco", speed: 0.6 } }, "ambient")).not.toContain("<svg");
+    for (const kind of ["deco", "spotlight", "rangoli", "unknown"]) expect(backdropSvg(kind)).toBe("");
+  });
+
+  it("uses separate dance rhythms and freezes all art under pause/reduced motion", () => {
+    for (const rhythm of ["folkDanceBounce", "templeDanceGlide", "classicalDanceBeat", "classicalWristMudra", "diyaFlicker", "dholStickTap", "footBellSwing"]) {
+      expect(backdropCss).toContain(`@keyframes ${rhythm}`);
+    }
+    expect(backdropCss).toContain(':is(.is-tab-hidden, .is-paused) .bd *');
+    expect(backdropCss).toContain(':is(.is-tab-hidden, .is-paused) .phase-intro .nameplate');
+    expect(backdropCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.bd \*,[\s\S]*?animation: none !important/);
+    expect(backdropCss).toContain('.bd[data-intensity="ambient"] .bd-svg { opacity: 0.18;');
+    expect(backdropCss).toContain('@keyframes ambientArtRecede');
+    expect(backdropCss).toContain('.stage-root[data-phase="SCORE_COUNTDOWN"] .stage-frame-art { opacity: 0; }');
+    expect(backdropCss).toMatch(/\.stage-root\[data-phase="SCORE_COUNTDOWN"\] \.bd-svg,\s*\.stage-root\[data-phase="STANDBY"\] \.bd-svg \{ visibility: hidden; \}/);
+  });
+});
+
+describe("reveal hit guard", () => {
+  const now = 1_000_000;
+
+  it("plays exactly once per revealToken, then settles on reloads and re-renders", () => {
+    const key = "e1:7:2026-11-18T10:00:00Z";
+    expect(shouldPlayReveal({ key, storedKey: null, revealedAt: now - 200, now })).toBe(true);
+    expect(shouldPlayReveal({ key, storedKey: key, revealedAt: now - 200, now })).toBe(false);
+  });
+
+  it("plays for a fresh token after a re-reveal", () => {
+    expect(shouldPlayReveal({ key: "e1:8:2026-11-18T10:05:00Z", storedKey: "e1:7:2026-11-18T10:00:00Z", revealedAt: now - 100, now })).toBe(true);
+  });
+
+  it("settles silently for a stage joining long after the reveal", () => {
+    expect(shouldPlayReveal({ key: "e1:7:x", storedKey: null, revealedAt: now - 60000, now })).toBe(false);
+  });
+
+  it("re-fires leaderboard rows only when the standings change", () => {
+    expect(shouldPlayLeaderboard({ key: "e2:273|e1:246", storedKey: null })).toBe(true);
+    expect(shouldPlayLeaderboard({ key: "e2:273|e1:246", storedKey: "e2:273|e1:246" })).toBe(false);
+    expect(shouldPlayLeaderboard({ key: "e2:273|e1:250", storedKey: "e2:273|e1:246" })).toBe(true);
+  });
+});
