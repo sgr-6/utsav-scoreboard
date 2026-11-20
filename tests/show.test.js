@@ -10,6 +10,7 @@ import {
 } from "../src/show/scoring.js";
 import { resolvePack, resolvePackRefs, mergeAudioTrackDefaults, BACKDROP_KINDS } from "../src/theme/eventTypeRegistry.js";
 import { backdropKind, backdropSvg, renderBackdrop, borderSvg, stageBorder } from "../src/stage/backdrops.js";
+import { cinematicAsset, renderCinematicIntro, renderCinematicScenery } from "../src/stage/cinematic.js";
 import { shouldPlayReveal, shouldPlayLeaderboard } from "../src/stage/revealGuard.js";
 
 const ctx = (over = {}) => ({
@@ -407,12 +408,11 @@ describe("native cultural backdrop art", () => {
     const classical = backdropSvg("classical");
     expect(new Set([folk, semi, classical]).size).toBe(3);
     expect(folk).toMatch(/marigold-flower/);
-    for (const motif of ["bd-marigold-swag", "bd-pennant", "bd-dhol", "bd-dhol-stick", "bd-rosette", "bd-dancer-marigold"]) expect(folk).toContain(motif);
-    for (const motif of ["bd-court-arches", "bd-temple-bell", "bd-bell-clapper", "bd-diya", "bd-flame", "temple-lotus", "bd-light-sweep", "bd-dancer-temple"]) expect(semi).toContain(motif);
-    for (const motif of ["bd-dancer-classical", "bd-dancer-head", "bd-arm-left", "bd-arm-right", "bd-forearm", "bd-costume-fan", "classical-ghungroo", "bd-foot-bell", "bd-frond", "bd-radial-halo", "classical-lotus"]) expect(classical).toContain(motif);
-    expect(classical).toContain('fill="var(--dancer-shadow)"');
+    for (const motif of ["bd-marigold-swag", "bd-pennant", "bd-dhol", "bd-dhol-stick", "bd-rosette"]) expect(folk).toContain(motif);
+    for (const motif of ["bd-court-arches", "bd-temple-bell", "bd-bell-clapper", "bd-diya", "bd-flame", "temple-lotus", "bd-light-sweep"]) expect(semi).toContain(motif);
+    for (const motif of ["classical-ghungroo", "bd-foot-bell", "bd-frond", "bd-radial-halo", "classical-lotus"]) expect(classical).toContain(motif);
+    for (const svg of [folk, semi, classical]) expect(svg).not.toMatch(/bd-dancer|bd-arm|bd-forearm|bd-costume-fan|var\(--dancer-/);
     expect(classical.match(/class="bd-foot-bell"/g)).toHaveLength(28);
-    expect(classical.match(/class="bd-dancer bd-dancer-classical"/g)).toHaveLength(2);
     expect(classical).not.toContain("bgsDancer");
     expect(folk).not.toContain("ghungroo");
     expect(semi).not.toContain("bd-dhol");
@@ -445,11 +445,20 @@ describe("native cultural backdrop art", () => {
       const show = renderBackdrop(pack);
       expect(show).toContain('data-intensity="show"');
       expect(show).toContain(backdropSvg(pack.backdrop.kind));
+      const scenery = renderCinematicScenery(pack);
+      expect(show).toContain(scenery);
+      expect(show.indexOf(scenery)).toBeGreaterThan(show.indexOf(backdropSvg(pack.backdrop.kind)));
+      expect(show.indexOf(scenery)).toBeLessThan(show.indexOf('class="bd-layer bd-grain"'));
+      expect(show).toContain('class="cinema-edge-photo"');
+      expect(show).toContain(`src="${cinematicAsset(pack)}"`);
+      expect(show).toContain('class="cinema-mandala"');
+      expect(show).not.toContain("bd-dancer");
       expect(show).toContain('class="bd"');
       expect(show).not.toContain("stage-frame-art");
       const ambient = renderBackdrop(pack, "ambient");
       expect(ambient).toContain('data-intensity="ambient"');
       expect(ambient).toContain(backdropSvg(pack.backdrop.kind));
+      expect(ambient).toContain(scenery);
     }
     expect(renderBackdrop({ backdrop: { kind: "deco", speed: 0.6 } }, "ambient")).not.toContain("<svg");
     for (const kind of ["deco", "spotlight", "rangoli", "unknown"]) expect(backdropSvg(kind)).toBe("");
@@ -466,6 +475,99 @@ describe("native cultural backdrop art", () => {
     expect(backdropCss).toContain('@keyframes ambientArtRecede');
     expect(backdropCss).toContain('.stage-root[data-phase="SCORE_COUNTDOWN"] .stage-frame-art { opacity: 0; }');
     expect(backdropCss).toMatch(/\.stage-root\[data-phase="SCORE_COUNTDOWN"\] \.bd-svg,\s*\.stage-root\[data-phase="STANDBY"\] \.bd-svg \{ visibility: hidden; \}/);
+  });
+});
+
+describe("cinematic stage renderers", () => {
+  const assets = [
+    ["marigold", "/assets/bgs/dancers/folk-duo-v1.webp", "Folk Dance", "Folk"],
+    ["temple", "/assets/bgs/dancers/semiclassical-duo-v1.webp", "Semiclassical Dance", "Semiclassical"],
+    ["classical", "/assets/bgs/dancers/semiclassical-duo-v1.webp", "Classical Dance", "Classical"],
+  ];
+
+  it("selects local dancer photography by backdrop kind", () => {
+    for (const [kind, asset] of assets) {
+      expect(cinematicAsset({ backdrop: { kind } })).toBe(asset);
+    }
+  });
+
+  it("renders a six-second category intro without requiring entry or scoring data", () => {
+    const config = Object.freeze({ occasion: "Annual Day", festName: "UTSAV", primaryBrand: "BGS" });
+    for (const [kind, asset, label, heading] of assets) {
+      const pack = Object.freeze({ backdrop: Object.freeze({ kind }) });
+      const args = Object.freeze({ pack, label, config });
+      const intro = renderCinematicIntro(args);
+      expect(renderCinematicIntro(args)).toBe(intro);
+      expect(intro).toContain('class="phase-intro cinematic-intro"');
+      expect(intro).toContain('data-intro-duration="6"');
+      expect(intro).toContain('class="cinema-header"');
+      expect(intro).toContain("Annual Day &amp; UTSAV");
+      expect(intro).toContain(`aria-label="${heading}"`);
+      expect(intro).toContain('<div class="cinema-title-dance">Dance</div>');
+      expect(intro).toContain('<div class="cinema-brand">BGS</div>');
+      expect(intro).toContain(`src="${asset}"`);
+      expect(intro).toContain(`--cinema-photo:url('${asset}')`);
+      expect(intro).not.toMatch(/team[- ]?name|nameplate|judge|score|countdown|leaderboard/i);
+      expect(intro).not.toContain("stage-frame-art");
+    }
+  });
+
+  it("uses exactly 24 decorative photo tiles and an accessible category title", () => {
+    const intro = renderCinematicIntro({ pack: { backdrop: { kind: "marigold" } }, label: "Folk Dance" });
+    expect(intro.match(/class="cinema-photo-tile"/g)).toHaveLength(24);
+    expect(intro).toContain('class="cinema-performers" aria-hidden="true"');
+    expect(intro).toMatch(/<img class="cinema-photo-solid"[^>]*alt=""[^>]*draggable="false"/);
+    expect(intro).toContain('class="cinema-title-category" aria-label="Folk"');
+    expect(intro.match(/<span aria-hidden="true" style="--letter-delay:/g)).toHaveLength(4);
+  });
+
+  it("escapes user labels and all rendered configuration text", () => {
+    const intro = renderCinematicIntro({
+      pack: { backdrop: { kind: "temple" } },
+      label: '<img src=x onerror="alert(1)"> & \' Dance',
+      config: {
+        occasion: '<script>alert("occasion")</script>',
+        festName: 'Fest & "Name"',
+        primaryBrand: "<b>Brand's</b>",
+      },
+    });
+    expect(intro).toContain('aria-label="&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;"');
+    expect(intro).toContain('&lt;script&gt;alert(&quot;occasion&quot;)&lt;/script&gt; &amp; Fest &amp; &quot;Name&quot;');
+    expect(intro).toContain("&lt;b&gt;Brand&#39;s&lt;/b&gt;");
+    expect(intro).toContain('s">&lt;</span>');
+    expect(intro).toContain('s">&quot;</span>');
+    expect(intro).toContain('s">&amp;</span>');
+    expect(intro).toContain('s">&#39;</span>');
+    expect(intro).not.toMatch(/<script|<b>|<img src=x|onerror="alert/);
+  });
+
+  it("renders decorative mandala, lights, dust and edge photography without scoring", () => {
+    for (const [kind, asset] of assets) {
+      const pack = Object.freeze({ backdrop: Object.freeze({ kind }) });
+      const scenery = renderCinematicScenery(pack);
+      expect(renderCinematicScenery(pack)).toBe(scenery);
+      expect(scenery).toContain('class="cinema-scenery" aria-hidden="true"');
+      expect(scenery).toContain('class="cinema-mandala"');
+      expect(scenery).toContain('aria-hidden="true" focusable="false"');
+      expect(scenery).toContain('class="cinema-beams"');
+      expect(scenery).toContain('class="cinema-dust"');
+      expect(scenery).toContain(`<img class="cinema-edge-photo" src="${asset}" alt="" draggable="false"`);
+      expect(scenery.match(/<img\b/g)).toHaveLength(1);
+      expect(scenery).not.toMatch(/bd-dancer|team[- ]?name|nameplate|judge|score|countdown|leaderboard|stage-frame-art/i);
+    }
+  });
+
+  it("keeps deco and every unsupported backdrop free of cinematic scenery", () => {
+    for (const kind of ["deco", "spotlight", "rangoli", "unknown"]) {
+      const pack = { backdrop: { kind } };
+      expect(cinematicAsset(pack)).toBeNull();
+      expect(renderCinematicScenery(pack)).toBe("");
+      expect(renderBackdrop(pack)).not.toContain("cinema-");
+    }
+    for (const pack of [null, undefined, {}, { backdrop: {} }]) {
+      expect(cinematicAsset(pack)).toBeNull();
+      expect(renderCinematicScenery(pack)).toBe("");
+    }
   });
 });
 

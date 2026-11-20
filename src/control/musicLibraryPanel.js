@@ -112,9 +112,7 @@ export function createMusicLibraryPanel({
     if (phase === "PERFORMANCE") return "Stage: silent (performance)";
     if (phase === "SCORE_REVEAL" || phase === "RESULT_HOLD") return "Stage: silent (score appearance)";
     if (phase === "SCORE_COUNTDOWN") {
-      return view.config.countdownMode === "original"
-        ? "Stage: theme track, ducked under the countdown"
-        : "Stage: countdown audio only";
+      return "Stage: countdown film audio only";
     }
     if (phase === "STANDBY" || phase === "LEADERBOARD") {
       const standby = (manifest.themes || []).find((theme) => theme.kind === "standby");

@@ -15,11 +15,13 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { resolve, PHASE, ACTION, COUNTDOWN_DURATION_MS } from "../src/show/stateMachine.js";
+import { resolve, PHASE, ACTION } from "../src/show/stateMachine.js";
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeAudioTrackDefaults } from "../src/theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
+import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
+import { countdownDurationMs, mergeCountdownVideos, normalizeCountdownVideos } from "../src/show/countdownVideoConfig.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -30,6 +32,21 @@ const SEED_FILE = path.join(__dirname, "seed.json");
 const SNAPSHOT_DIR = path.join(__dirname, ".show-snapshots");
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOT_KEEP = 72;
+
+/** Countdown-video manifest, re-read only when the file changes (a rescan while running). */
+let videoManifestCache = { file: null, mtimeMs: 0, data: null };
+function readVideoManifest() {
+  for (const file of [path.join(DIST, "video-manifest.json"), path.join(ROOT, "public", "video-manifest.json")]) {
+    try {
+      const stat = fs.statSync(file);
+      if (videoManifestCache.file === file && videoManifestCache.mtimeMs === stat.mtimeMs) return videoManifestCache.data;
+      const data = JSON.parse(fs.readFileSync(file, "utf8"));
+      videoManifestCache = { file, mtimeMs: stat.mtimeMs, data };
+      return data;
+    } catch {}
+  }
+  return null;
+}
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -129,6 +146,10 @@ function loadSeed() {
 /** Current config wins, but new library fields always arrive normalized. */
 function normalizeConfig(base, current) {
   const config = { ...base, ...(current || {}) };
+  config.stageTypography = config.stageTypography === "original" ? "original" : "cinematic";
+  config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
+  config.countdownVideos = normalizeCountdownVideos(config.countdownVideos, readVideoManifest());
+  delete config.countdownMode;
   config.themeNames = normalizeThemeNames(current && current.themeNames);
   config.musicLibrary = normalizeMusicLibrary(current && current.musicLibrary);
   return config;
@@ -341,9 +362,11 @@ function broadcast() {
   }
 }
 
-function commit(actor, note) {
-  state.showState.updatedAt = new Date().toISOString();
-  state.showState.updatedBy = actor;
+function commit(actor, note, updateShowState = true) {
+  if (updateShowState) {
+    state.showState.updatedAt = new Date().toISOString();
+    state.showState.updatedBy = actor;
+  }
   if (note) audit(actor, note.action, note.target, note.before, note.after, note.reason);
   persist();
   broadcast();
@@ -508,7 +531,7 @@ function handleAction(body, actor) {
 
   if (result.phase === PHASE.SCORE_COUNTDOWN && !state.showState.paused) {
     const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-    scheduleCountdownAutoAdvance(Math.max(0, COUNTDOWN_DURATION_MS - (Date.now() - startedAt)));
+    scheduleCountdownAutoAdvance(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
   } else {
     clearTimeout(countdownAutoTimer);
   }
@@ -530,7 +553,13 @@ function handleAction(body, actor) {
  */
 let countdownAutoTimer = null;
 
-function scheduleCountdownAutoAdvance(delayMs = COUNTDOWN_DURATION_MS) {
+/** A category with a selected countdown video reveals at its own cue; otherwise 7 s. */
+function activeCountdownDurationMs() {
+  const entry = state.entries.find((e) => e.id === state.showState.entryId);
+  return countdownDurationMs(readVideoManifest(), state.config, entry ? entry.eventTypeId : null);
+}
+
+function scheduleCountdownAutoAdvance(delayMs = activeCountdownDurationMs()) {
   clearTimeout(countdownAutoTimer);
   countdownAutoTimer = setTimeout(() => {
     if (state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
@@ -698,10 +727,16 @@ function handleEntries(body, actor) {
 function handleConfig(body, actor) {
   const before = { ...state.config };
   const patch = body.config || {};
+  if (Object.hasOwn(patch, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
+    return { error: 'Stage typography must be "cinematic" or "original".', status: 400 };
+  }
+  if (Object.hasOwn(patch, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
+    return { error: 'Countdown video must be "video-1" or "video-2".', status: 400 };
+  }
   const allowed = [
     "festName", "occasion", "appTitle", "primaryBrand", "footerBrand", "judgeCount",
     "scoreScale", "revealMode", "autoAdvance", "musicVolume", "musicMuted",
-    "countdownMode", "countdownVideoVolume", "heartbeatVolume",
+    "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
     "bangVolume", "bangMuted", "applauseVolume", "applauseMuted",
   ];
   for (const key of allowed) {
@@ -709,6 +744,15 @@ function handleConfig(body, actor) {
   }
   if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(before.themeNames, patch.themeNames);
   if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(before.musicLibrary, patch.musicLibrary);
+  if (patch.countdownVideos !== undefined) {
+    if (!patch.countdownVideos || typeof patch.countdownVideos !== "object" || Array.isArray(patch.countdownVideos)) {
+      return { error: "countdownVideos must be an object keyed by category.", status: 400 };
+    }
+    state.config.countdownVideos = normalizeCountdownVideos(
+      mergeCountdownVideos(before.countdownVideos, patch.countdownVideos),
+      readVideoManifest()
+    );
+  }
   normalizeAudioConfigPatch(state.config, patch);
   if (Number.isFinite(Number(patch.judgeCount))) {
     const wanted = Math.min(Math.max(Number(patch.judgeCount), 1), 8);
@@ -745,7 +789,8 @@ function handleConfig(body, actor) {
       reveal.totalLabel = formatScore(total);
     }
   }
-  commit(actor, { action: "config.updated", target: "config", before, after: { ...state.config } });
+  // Video selection is presentation-only: leave the running show's state and clock untouched.
+  commit(actor, { action: "config.updated", target: "config", before, after: { ...state.config } }, !Object.hasOwn(patch, "countdownVideo") && !Object.hasOwn(patch, "countdownVideos"));
   return { ok: true, view: operatorView() };
 }
 
@@ -1004,7 +1049,7 @@ const server = http.createServer(async (req, res) => {
    forever waiting for a click that the stage is not allowed to make. */
 if (state.showState.phase === PHASE.SCORE_COUNTDOWN) {
   const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-  scheduleCountdownAutoAdvance(Math.max(0, COUNTDOWN_DURATION_MS - (Date.now() - startedAt)));
+  scheduleCountdownAutoAdvance(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
 }
 
 writeSnapshot();

@@ -20,6 +20,7 @@ import {
 } from "../show/musicLibrary.js";
 import { renderBackdrop, backdropKind, stageBorder } from "./backdrops.js";
 import { shouldPlayReveal, shouldPlayLeaderboard } from "./revealGuard.js";
+import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
 import { mountCountdown } from "../show/countdown.js";
 import { music } from "../fx/music.js";
 import { escapeHtml } from "../util/html.js";
@@ -207,7 +208,7 @@ export function createStage({ root, backend, fx, sound }) {
         ? `<div class="standby-next"><span>Final standings</span></div>`
         : "";
     return `
-      ${renderBackdrop({ backdrop: { kind: "deco", layers: 5, speed: 0.6 }, palette: {} }, "ambient")}
+      ${renderBackdrop(packForActive(), "ambient")}
       <div class="phase-standby">
         <div class="standby-jai">|| JAI SRI GURUDEV ||${glints(JAI_GLINTS)}</div>
         ${medallion("standby-guru", GURU_GLINTS)}
@@ -217,6 +218,9 @@ export function createStage({ root, backend, fx, sound }) {
   }
 
   function renderIntro(entry, eventType, pack) {
+    if (cinematicAsset(pack)) {
+      return renderBackdrop(pack, "show") + renderCinematicIntro({ pack, label: typeLabel(eventType), config: view.config });
+    }
     return `
       ${renderBackdrop(pack, "show")}
       <div class="phase-intro">
@@ -247,10 +251,6 @@ export function createStage({ root, backend, fx, sound }) {
         </div>
         <div class="perf-frame">
           ${namePlate(entry, eventType, { compact: true })}
-        </div>
-        <div class="judging-banner">
-          <span class="judging-dot"></span>
-          <span>Judges are scoring</span>
         </div>
       </div>`;
   }
@@ -352,7 +352,7 @@ export function createStage({ root, backend, fx, sound }) {
     const ranked = view.leaderboard || [];
     if (!ranked.length) {
       return `
-        ${renderBackdrop({ backdrop: { kind: "rangoli", layers: 5, speed: 0.5 }, palette: {} }, "ambient")}
+        ${renderBackdrop(packForActive(), "ambient")}
         <div class="phase-leaderboard">
           ${brandHeader()}
           <h2 class="lb-title">Standings</h2>
@@ -387,7 +387,7 @@ export function createStage({ root, backend, fx, sound }) {
       .join("");
 
     return `
-      ${renderBackdrop({ backdrop: { kind: "rangoli", layers: 5, speed: 0.5 }, palette: {} }, "ambient")}
+      ${renderBackdrop(packForActive(), "ambient")}
       <div class="phase-leaderboard">
         ${brandHeader()}
         <h2 class="lb-title">Standings</h2>
@@ -661,6 +661,9 @@ export function createStage({ root, backend, fx, sound }) {
         countdown = mountCountdown(host, {
           onComplete: () => {},
           startedAt: view.showState.countdownStartedAt,
+          paused: Boolean(view.showState.paused),
+          pausedAt: view.showState.countdownPausedAt,
+          video: view.config.countdownVideo,
           mode: view.config.countdownMode,
         });
         if (view.showState.paused) countdown.setPaused(true);
@@ -687,6 +690,7 @@ export function createStage({ root, backend, fx, sound }) {
     const entry = activeEntry();
     const pack = packForActive();
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
+    layers.dataset.typography = view.config.stageTypography === "original" ? "original" : "cinematic";
 
     const signature = {
       phase,
@@ -694,8 +698,8 @@ export function createStage({ root, backend, fx, sound }) {
       replayToken: view.showState.replayToken || 0,
       revealToken: view.showState.revealToken || 0,
     };
-    // Team and branding edits must reach the projector without a phase change.
-    const content = JSON.stringify({ entries: view.entries, config: view.config, judges: view.judges });
+    const { festName, occasion, primaryBrand, footer, themeNames } = view.config;
+    const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames } });
 
     const structural =
       signature.phase !== lastRendered.phase ||
@@ -705,7 +709,7 @@ export function createStage({ root, backend, fx, sound }) {
     const contentChanged = content !== lastRendered.content;
 
     if (!structural && !contentChanged) {
-      // Only the paused flag can change without a re-render.
+      applySceneMusic(phase, pack);
       layers.classList.toggle("is-paused", Boolean(view.showState.paused));
       if (countdown) countdown.setPaused(Boolean(view.showState.paused));
       return;

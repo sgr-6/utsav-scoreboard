@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-20T08:01:12.255Z",
+  "defaults": {
+    "startOffset": 3,
+    "burstTime": 10,
+    "countdownEnd": 10
+  },
+  "tools": {
+    "ffprobe": true
+  },
+  "videos": [
+    {
+      "id": "countdown",
+      "theme": "classical-dance",
+      "fileName": "countdown.mp4",
+      "path": "/video/countdown/classical-dance/countdown.mp4",
+      "name": "Countdown",
+      "durationSec": 12,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "size": 23940676,
+      "mtimeMs": 1795159648913.5542,
+      "startOffset": 3,
+      "burstTime": 10,
+      "countdownEnd": 10
+    },
+    {
+      "id": "countdown",
+      "theme": "folk-dance",
+      "fileName": "countdown.mp4",
+      "path": "/video/countdown/folk-dance/countdown.mp4",
+      "name": "Countdown",
+      "durationSec": 12,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "size": 21522448,
+      "mtimeMs": 1795159648852.5132,
+      "startOffset": 3,
+      "burstTime": 10,
+      "countdownEnd": 10
+    }
+  ],
+  "warnings": []
+}

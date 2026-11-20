@@ -277,6 +277,25 @@ describe("ceremony audio cues", () => {
     expect(sound.ctx.sources).toHaveLength(0);
   });
 
+  it("fits the heartbeat ramp to seven seconds and seeks the scaled offset", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    let complete;
+    vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    const started = sound.startCountdownHeartbeat({ elapsedSec: 2, durationSec: 7 });
+    clock.mockReturnValue(1500);
+    complete(new FakeBuffer(10));
+    await started;
+    expect(sound.ctx.sources[0].playbackRate.value).toBeCloseTo(10 / 7);
+    expect(sound.ctx.sources[0].started[1]).toBeCloseTo(2.5 * 10 / 7);
+    sound.stopCountdownHeartbeat();
+  });
+
+  it("does not start a heartbeat after the seven-second clock has expired", async () => {
+    vi.spyOn(sound, "loadCue").mockResolvedValue(new FakeBuffer(10));
+    await sound.startCountdownHeartbeat({ elapsedSec: 7, durationSec: 7 });
+    expect(sound.ctx.sources).toHaveLength(0);
+  });
+
   it("keeps heartbeat and reveal buses separate from countdown music mute", () => {
     const video = { dataset: { audioMode: "video" }, muted: false, volume: 1 };
     vi.stubGlobal("document", { querySelectorAll: () => [video] });
@@ -517,11 +536,9 @@ describe("stage music choreography", () => {
     await music.play();
     expect(music.targetLevel()).toBe(0);
     music.setScene("SCORE_COUNTDOWN", royal);
-    expect(music.targetLevel()).toBe(0.25);
-    music.setScene("JUDGING", royal);
-    music.setCountdownMode("heartbeat");
-    music.setScene("SCORE_COUNTDOWN", royal);
     expect(music.targetLevel()).toBe(0);
+    music.setScene("JUDGING", royal);
+    expect(music.targetLevel()).toBeGreaterThan(0);
   });
 
   it("ignores an applause handoff after leaving the score screen", async () => {
@@ -638,5 +655,98 @@ describe("stage music choreography", () => {
     expect(music.previewSource).toBeNull();
     await vi.advanceTimersByTimeAsync(10);
     expect(music.source).toBeTruthy();
+  });
+});
+
+describe("selected countdown fallback audio", () => {
+  let created;
+  let playResult;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    created = [];
+    playResult = Promise.resolve();
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("Audio", class {
+      constructor(src) {
+        this.src = src;
+        this.duration = 7;
+        this.readyState = 1;
+        this.currentTime = 0;
+        this.listeners = new Map();
+        this.pause = vi.fn();
+        this.play = vi.fn(() => playResult);
+        created.push(this);
+      }
+      addEventListener(name, callback) { this.listeners.set(name, callback); }
+    });
+    vi.spyOn(sound, "init").mockImplementation(() => {});
+    vi.spyOn(sound, "startSynthCountdownBgm").mockImplementation(() => {});
+    vi.spyOn(sound, "stopSynthCountdownBgm").mockImplementation(() => {});
+    sound.countdownAudio = null;
+    sound.countdownSourceUrl = "/assets/countdown-video-1.mp4";
+    sound.countdownIsPlaying = false;
+    sound.countdownToken = 0;
+    sound.muted = false;
+  });
+  afterEach(() => {
+    sound.stopCountdownBgm(0.1);
+    vi.clearAllTimers();
+    sound.countdownFadeInterval = null;
+    sound.countdownAudio = null;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each(["video-1", "video-2"])("uses %s audio at normal speed and the remaining clock offset", (id) => {
+    const sourceUrl = `/assets/countdown-${id}.mp4`;
+    sound.startCountdownBgm({ sourceUrl, elapsedSec: 3 });
+    expect(created[0].src).toBe(sourceUrl);
+    expect(created[0].playbackRate).toBe(1);
+    expect(created[0].currentTime).toBe(3);
+  });
+
+  it("seeks after metadata arrives without losing loading time", () => {
+    sound.startCountdownBgm();
+    sound.stopCountdownBgm(0.1);
+    created[0].readyState = 0;
+    sound.startCountdownBgm({ elapsedSec: 2 });
+    vi.advanceTimersByTime(500);
+    created[0].listeners.get("loadedmetadata")();
+    expect(created[0].currentTime).toBe(2.5);
+  });
+
+  it("does not resurrect synth audio from a rejected promise after stopping", async () => {
+    let reject;
+    playResult = new Promise((_, fail) => { reject = fail; });
+    sound.startCountdownBgm();
+    sound.stopCountdownBgm(0.1);
+    reject(new Error("late rejection"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sound.startSynthCountdownBgm).not.toHaveBeenCalled();
+  });
+
+  it("does not let an old film's rejection affect a newer countdown", async () => {
+    let reject;
+    playResult = new Promise((_, fail) => { reject = fail; });
+    sound.startCountdownBgm();
+    sound.stopCountdownBgm(0.1);
+    playResult = Promise.resolve();
+    sound.startCountdownBgm({ sourceUrl: "/assets/countdown-video-2.mp4" });
+    reject(new Error("old rejection"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(created).toHaveLength(2);
+    expect(sound.startSynthCountdownBgm).not.toHaveBeenCalled();
+    expect(sound.countdownIsPlaying).toBe(true);
+  });
+
+  it("falls back to synth only while the countdown is active", async () => {
+    playResult = Promise.reject(new Error("missing file"));
+    sound.startCountdownBgm();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sound.startSynthCountdownBgm).toHaveBeenCalledOnce();
   });
 });

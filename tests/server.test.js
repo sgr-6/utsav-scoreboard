@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { COUNTDOWN_DURATION_MS } from "../src/show/stateMachine.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 let directory;
@@ -23,6 +24,36 @@ async function request(route, body, authenticated = true) {
   });
   expect(response.status).toBe(200);
   return response.headers.get("content-type").includes("application/json") ? response.json() : response.text();
+}
+
+async function startServer() {
+  server = spawn(process.execPath, [path.join(directory, "sync-server.mjs")], {
+    env: { ...process.env, PORT: "0", HOST: "127.0.0.1", SHOW_OPERATOR_PIN: "test-operator", SHOW_SCORER_PIN: "test-scorer" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const port = await new Promise((resolve, reject) => {
+    let output = "";
+    let errors = "";
+    const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${errors}`)), 10000);
+    server.stderr.on("data", (chunk) => { errors += chunk; });
+    server.once("error", (error) => { clearTimeout(timeout); reject(error); });
+    server.once("exit", (code) => { clearTimeout(timeout); reject(new Error(`Server exited ${code}: ${errors}`)); });
+    server.stdout.on("data", (chunk) => {
+      output += chunk;
+      const match = output.match(/TEST_PORT=(\d+)/);
+      if (match) { clearTimeout(timeout); resolve(Number(match[1])); }
+    });
+  });
+  base = `http://127.0.0.1:${port}`;
+  token = (await request("/api/login", { pin: "test-operator" }, false)).token;
+}
+
+async function stopServer() {
+  if (server && server.exitCode === null) {
+    const exited = once(server, "exit");
+    server.kill();
+    await exited;
+  }
 }
 
 beforeAll(async () => {
@@ -50,37 +81,183 @@ beforeAll(async () => {
     .replace("server.listen(PORT, HOST, () => {", 'server.listen(PORT, HOST, () => { console.log("TEST_PORT=" + server.address().port);');
   const script = path.join(directory, "sync-server.mjs");
   await fs.writeFile(script, source);
-  server = spawn(process.execPath, [script], {
-    env: { ...process.env, PORT: "0", HOST: "127.0.0.1", SHOW_OPERATOR_PIN: "test-operator", SHOW_SCORER_PIN: "test-scorer" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const port = await new Promise((resolve, reject) => {
-    let output = "";
-    let errors = "";
-    const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${errors}`)), 10000);
-    server.stderr.on("data", (chunk) => { errors += chunk; });
-    server.once("error", (error) => { clearTimeout(timeout); reject(error); });
-    server.once("exit", (code) => { clearTimeout(timeout); reject(new Error(`Server exited ${code}: ${errors}`)); });
-    server.stdout.on("data", (chunk) => {
-      output += chunk;
-      const match = output.match(/TEST_PORT=(\d+)/);
-      if (match) { clearTimeout(timeout); resolve(Number(match[1])); }
-    });
-  });
-  base = `http://127.0.0.1:${port}`;
-  token = (await request("/api/login", { pin: "test-operator" }, false)).token;
+  await startServer();
 }, 15000);
 
 afterAll(async () => {
-  if (server && server.exitCode === null) {
-    const exited = once(server, "exit");
-    server.kill();
-    await exited;
-  }
+  await stopServer();
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
 describe("show server totals", () => {
+  it.each([
+    ["video-1", "video-1"],
+    ["video-2", "video-2"],
+    ["legacy", "video-1"],
+    ["VIDEO-1", "video-1"],
+    ["", "video-1"],
+    [null, "video-1"],
+    [0, "video-1"],
+    [false, "video-1"],
+    [{}, "video-1"],
+    [[], "video-1"],
+    [undefined, "video-1"],
+  ])("normalizes saved countdown video %j to %s without changing scoring or show state", async (countdownVideo, expected) => {
+    const before = await request("/api/bootstrap");
+    const { state: saved } = await request("/api/backup.json");
+    saved.config.countdownVideo = countdownVideo;
+    await stopServer();
+    await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(saved));
+    await startServer();
+
+    const after = await request("/api/bootstrap");
+    expect(after.config.countdownVideo).toBe(expected);
+    for (const key of ["scores", "judges", "entrySummaries", "revealedScores", "leaderboard", "showState"]) {
+      expect(after[key]).toEqual(before[key]);
+    }
+  });
+
+  it.each(["video-1", "video-2"])("persists countdown video %s across unrelated config edits and restart without changing scoring", async (countdownVideo) => {
+    const before = await request("/api/bootstrap");
+    const { view: after } = await request("/api/config", { config: { countdownVideo } });
+    expect(after.config).toEqual({ ...before.config, countdownVideo });
+    for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(after[key]).toEqual(before[key]);
+    }
+    expect((await request("/api/bootstrap", undefined, false)).config.countdownVideo).toBe(countdownVideo);
+    const unchanged = await request("/api/config", { config: { festName: before.config.festName } });
+    expect(unchanged.view.config.countdownVideo).toBe(countdownVideo);
+
+    const { state: expectedSaved } = await request("/api/backup.json");
+    await expect.poll(async () => JSON.parse(await fs.readFile(path.join(directory, ".show-data.json"), "utf8")), {
+      timeout: 3000, interval: 50,
+    }).toEqual(expectedSaved);
+    const persisted = await request("/api/bootstrap");
+    await stopServer();
+    await startServer();
+    const restarted = await request("/api/bootstrap");
+    expect(restarted.config.countdownVideo).toBe(countdownVideo);
+    for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(restarted[key]).toEqual(persisted[key]);
+    }
+  });
+
+  it.each(["legacy", "", "VIDEO-1", "video-3", null, 0, false, {}, []].map((value) => [value]))(
+    "rejects invalid countdown video %j with 400 before any mutation",
+    async (countdownVideo) => {
+      const { state: before } = await request("/api/backup.json");
+      const response = await fetch(`${base}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          config: {
+            festName: "Must not change", judgeCount: 1, countdownVideo, stageTypography: "original", musicVolume: 0,
+            themeNames: { folk: "Must not change" },
+            musicLibrary: { themes: { folk: { activeTrackId: "must-not-change" } } },
+          },
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toContain("Countdown video");
+      expect((await request("/api/backup.json")).state).toEqual(before);
+    }
+  );
+
+  it("restricts countdown video updates to the operator without mutating state", async () => {
+    const scorerToken = (await request("/api/login", { pin: "test-scorer" }, false)).token;
+    const { state: before } = await request("/api/backup.json");
+    for (const sessionToken of [null, scorerToken]) {
+      const response = await fetch(`${base}/api/config`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+        },
+        body: JSON.stringify({ config: { countdownVideo: "video-2" } }),
+      });
+      expect(response.status).toBe(403);
+    }
+    expect((await request("/api/backup.json")).state).toEqual(before);
+  });
+
+  it.each([
+    ["original", "original"],
+    ["cinematic", "cinematic"],
+    ["legacy", "cinematic"],
+    [null, "cinematic"],
+    [undefined, "cinematic"],
+  ])("normalizes saved stage typography %s to %s without changing scores or reveals", async (stageTypography, expected) => {
+    const before = await request("/api/bootstrap");
+    const { state: saved } = await request("/api/backup.json");
+    saved.config.stageTypography = stageTypography;
+    await stopServer();
+    await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(saved));
+    await startServer();
+
+    const after = await request("/api/bootstrap");
+    expect(after.config.stageTypography).toBe(expected);
+    for (const key of ["scores", "judges", "entrySummaries", "revealedScores", "leaderboard", "showState"]) {
+      expect(after[key]).toEqual(before[key]);
+    }
+  });
+
+  it.each(["original", "cinematic"])("accepts stage typography %s without changing scores or reveal state", async (stageTypography) => {
+    const before = await request("/api/bootstrap");
+    expect(before.showState.phase).toBe("SCORE_REVEAL");
+    expect(before.revealedScores.e1.total).toBe(270);
+    const { updatedAt, updatedBy, ...showState } = before.showState;
+    const { view: after } = await request("/api/config", {
+      config: { stageTypography, judgeCount: before.config.judgeCount },
+    });
+
+    expect(after.config).toEqual({ ...before.config, stageTypography });
+    expect(after.showState).toMatchObject(showState);
+    for (const key of ["scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(after[key]).toEqual(before[key]);
+    }
+    expect((await request("/api/bootstrap", undefined, false)).config.stageTypography).toBe(stageTypography);
+    const unchanged = await request("/api/config", { config: { festName: before.config.festName } });
+    expect(unchanged.view.config.stageTypography).toBe(stageTypography);
+  });
+
+  it.each(["legacy", "", "Original", "CINEMATIC", null, 0, false, {}, []].map((value) => [value]))(
+    "rejects invalid stage typography %j with 400 and no mutations",
+    async (stageTypography) => {
+      const { state: before } = await request("/api/backup.json");
+      const response = await fetch(`${base}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          config: {
+            festName: "Must not change", judgeCount: 1, stageTypography, musicVolume: 0,
+            themeNames: { folk: "Must not change" },
+            musicLibrary: { themes: { folk: { activeTrackId: "must-not-change" } } },
+          },
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toContain("Stage typography");
+      expect((await request("/api/backup.json")).state).toEqual(before);
+    }
+  );
+
+  it("restricts stage typography updates to the operator", async () => {
+    const scorerToken = (await request("/api/login", { pin: "test-scorer" }, false)).token;
+    const { state: before } = await request("/api/backup.json");
+    for (const sessionToken of [null, scorerToken]) {
+      const response = await fetch(`${base}/api/config`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+        },
+        body: JSON.stringify({ config: { stageTypography: "original" } }),
+      });
+      expect(response.status).toBe(403);
+    }
+    expect((await request("/api/backup.json")).state).toEqual(before);
+  });
+
   it("converts saved averages from original scores without changing scores or reveal state", async () => {
     const view = await request("/api/bootstrap");
     expect(view.showState.phase).toBe("SCORE_REVEAL");
@@ -187,7 +364,6 @@ describe("show server totals", () => {
   it("normalizes and broadcasts countdown and cue audio settings", async () => {
     let view = await request("/api/bootstrap");
     expect(view.config).toMatchObject({
-      countdownMode: "original",
       countdownVideoVolume: 1,
       heartbeatVolume: 0.8,
       bangVolume: 0.8,
@@ -195,10 +371,10 @@ describe("show server totals", () => {
       applauseVolume: 0.8,
       applauseMuted: false,
     });
+    expect(view.config).not.toHaveProperty("countdownMode");
 
     await request("/api/config", {
       config: {
-        countdownMode: "video",
         countdownVideoVolume: 2,
         heartbeatVolume: -0.5,
         bangVolume: 0.55,
@@ -210,7 +386,6 @@ describe("show server totals", () => {
     });
     view = await request("/api/bootstrap");
     expect(view.config).toMatchObject({
-      countdownMode: "video",
       countdownVideoVolume: 1,
       heartbeatVolume: 0,
       bangVolume: 0.55,
@@ -220,9 +395,15 @@ describe("show server totals", () => {
     });
     expect(view.config).not.toHaveProperty("spotlight");
 
-    await request("/api/config", { config: { countdownMode: "disco" } });
+    await request("/api/config", {
+      config: { countdownVideos: { "folk-dance": { video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 } } },
+    });
     view = await request("/api/bootstrap");
-    expect(view.config.countdownMode).toBe("original");
+    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 });
+
+    await request("/api/config", { config: { countdownVideos: { "folk-dance": { video: "does-not-exist" } } } });
+    view = await request("/api/bootstrap");
+    expect(view.config.countdownVideos["folk-dance"].video).toBeNull();
 
     const scorerToken = (await request("/api/login", { pin: "test-scorer" }, false)).token;
     const denied = await fetch(`${base}/api/config`, {
@@ -245,6 +426,13 @@ describe("show server totals", () => {
     expect(view.showState.paused).toBe(true);
     expect(view.showState.countdownStartedAt).toBe(startedAt);
     expect(view.showState.countdownPausedAt).toBeGreaterThan(0);
+    const paused = structuredClone(view);
+    const countdownVideo = view.config.countdownVideo === "video-1" ? "video-2" : "video-1";
+    const { view: switched } = await request("/api/config", { config: { countdownVideo } });
+    expect(switched.config.countdownVideo).toBe(countdownVideo);
+    for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(switched[key]).toEqual(paused[key]);
+    }
 
     await new Promise((resolve) => setTimeout(resolve, 40));
     await request("/api/action", { action: "RESUME" });
@@ -420,4 +608,75 @@ describe("show server totals", () => {
     });
     expect(denied.status).toBe(403);
   });
+
+  it("auto-reveals after seven seconds even when the video switches mid-countdown", async () => {
+    expect(COUNTDOWN_DURATION_MS).toBe(7000);
+    await request("/api/reset", { scope: "all" });
+    await request("/api/config", { config: { countdownMode: "video", countdownVideo: "video-1" } });
+    await request("/api/action", { action: "START" });
+    await request("/api/action", { action: "NEXT" });
+    await request("/api/action", { action: "NEXT" });
+    const judging = await request("/api/bootstrap");
+    const entryId = judging.showState.entryId;
+    for (const judge of judging.judges) {
+      await request("/api/score", { entryId, judgeId: judge.id, value: 80 + judge.slot });
+    }
+    const { view: countdown } = await request("/api/action", { action: "NEXT" });
+    expect(countdown.showState.phase).toBe("SCORE_COUNTDOWN");
+    const startedAt = countdown.showState.countdownStartedAt;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + 2000 - Date.now())));
+    const { state: beforeInvalid } = await request("/api/backup.json");
+    const invalid = await fetch(`${base}/api/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ config: { countdownVideo: "video-3", judgeCount: 1, musicVolume: 0 } }),
+    });
+    expect(invalid.status).toBe(400);
+    expect((await request("/api/backup.json")).state).toEqual(beforeInvalid);
+
+    const beforeSwitch = await request("/api/bootstrap");
+    const { view: switched } = await request("/api/config", { config: { countdownVideo: "video-2" } });
+    expect(switched.config).toEqual({ ...beforeSwitch.config, countdownVideo: "video-2" });
+    for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(switched[key]).toEqual(beforeSwitch[key]);
+    }
+    expect((await request("/api/bootstrap", undefined, false)).config.countdownVideo).toBe("video-2");
+
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + 6750 - Date.now())));
+    const stillCounting = await request("/api/bootstrap");
+    expect(stillCounting.showState.phase).toBe("SCORE_COUNTDOWN");
+    expect(stillCounting.showState.countdownStartedAt).toBe(startedAt);
+    expect(stillCounting.revealedScores[entryId]).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + 7100 - Date.now())));
+    const revealed = await request("/api/bootstrap");
+    expect(revealed.showState.phase).toBe("SCORE_REVEAL");
+    expect(revealed.showState.countdownStartedAt).toBeNull();
+    expect(revealed.config.countdownVideo).toBe("video-2");
+    expect(revealed.scores).toEqual(countdown.scores);
+    expect(revealed.judges).toEqual(countdown.judges);
+    expect(revealed.revealedScores[entryId]).toMatchObject({ total: 246, totalLabel: "246", judgeCount: 3, revealedBy: "auto" });
+    expect(Date.parse(revealed.revealedScores[entryId].revealedAt) - startedAt).toBeGreaterThanOrEqual(7000);
+    expect(revealed.leaderboard[0].total).toBe(246);
+  }, 15000);
+
+  it.each([[undefined, "video-1"], ["legacy", "video-1"], ["video-2", "video-2"]])(
+    "normalizes seed countdown video %j to %s at startup and a full reset",
+    async (countdownVideo, expected) => {
+      await stopServer();
+      // All seed, persistence, secrets and snapshots belong to this suite's temporary directory.
+      const seed = JSON.parse(await fs.readFile(path.join(root, "server/seed.json"), "utf8"));
+      seed.config.countdownVideo = countdownVideo;
+      await fs.writeFile(path.join(directory, "seed.json"), JSON.stringify(seed));
+      await fs.rm(path.join(directory, ".show-data.json"), { force: true });
+      await startServer();
+      const started = await request("/api/bootstrap");
+      expect(started.config.countdownVideo).toBe(expected);
+      expect(started.showState).toEqual(seed.showState);
+      expect(started.scores).toEqual(seed.scores);
+      expect(started.revealedScores).toEqual(seed.revealedScores);
+      await request("/api/config", { config: { countdownVideo: expected === "video-1" ? "video-2" : "video-1" } });
+      const reset = await request("/api/reset", { scope: "all" });
+      expect(reset.view.config.countdownVideo).toBe(expected);
+    }
+  );
 });

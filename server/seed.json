@@ -11,7 +11,6 @@
     "autoAdvance": false,
     "musicVolume": 1,
     "musicMuted": false,
-    "countdownMode": "original",
     "countdownVideoVolume": 1,
     "heartbeatVolume": 0.8,
     "bangVolume": 0.8,

@@ -7,18 +7,20 @@
  */
 
 import seed from "../../server/seed.json";
-import { resolve, PHASE, ACTION, COUNTDOWN_DURATION_MS } from "../show/stateMachine.js";
+import { resolve, PHASE, ACTION } from "../show/stateMachine.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../show/audioConfig.js";
+import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
+import { countdownDurationMs, mergeCountdownVideos, normalizeCountdownVideos, loadVideoManifest } from "../show/countdownVideoConfig.js";
 
 const REHEARSAL_PINS = { operator: "0000", scorer: "1111" };
 
 const CONFIG_KEYS = new Set([
   "festName", "occasion", "appTitle", "primaryBrand", "footerBrand", "judgeCount",
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
-  "countdownMode", "countdownVideoVolume", "heartbeatVolume",
+  "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted",
 ]);
 
@@ -28,9 +30,13 @@ function seedState() {
   const fresh = clone(seed);
   fresh.config = {
     ...fresh.config,
+    stageTypography: fresh.config.stageTypography === "original" ? "original" : "cinematic",
+    countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
+    countdownVideos: normalizeCountdownVideos(fresh.config.countdownVideos, null),
     themeNames: normalizeThemeNames(fresh.config.themeNames),
     musicLibrary: normalizeMusicLibrary(fresh.config.musicLibrary),
   };
+  delete fresh.config.countdownMode;
   return { ...fresh, eventTypes: resolvePackRefs(fresh.eventTypes) };
 }
 
@@ -39,6 +45,8 @@ export function createMemoryAdapter() {
   let role = "stage";
   let status = "online";
   let lastView = null;
+  let videoManifest = null;
+  loadVideoManifest().then((manifest) => { videoManifest = manifest; }).catch(() => {});
 
   const viewHandlers = new Set();
   const statusHandlers = new Set();
@@ -99,8 +107,8 @@ export function createMemoryAdapter() {
     return stageView();
   }
 
-  function broadcast() {
-    state.showState.updatedAt = new Date().toISOString();
+  function broadcast(updateShowState = true) {
+    if (updateShowState) state.showState.updatedAt = new Date().toISOString();
     lastView = null;
     // Defer so callers see the same async shape as the networked adapter.
     setTimeout(() => {
@@ -164,7 +172,11 @@ export function createMemoryAdapter() {
   const fail = (message) => Promise.reject(new Error(message));
 
   let autoTimer = null;
-  function scheduleAuto(delayMs = COUNTDOWN_DURATION_MS) {
+  function activeCountdownDurationMs() {
+    const entry = activeEntry();
+    return countdownDurationMs(videoManifest, state.config, entry ? entry.eventTypeId : null);
+  }
+  function scheduleAuto(delayMs = activeCountdownDurationMs()) {
     clearTimeout(autoTimer);
     autoTimer = setTimeout(() => {
       if (state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
@@ -241,7 +253,7 @@ export function createMemoryAdapter() {
 
       if (result.phase === PHASE.SCORE_COUNTDOWN && !state.showState.paused) {
         const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-        scheduleAuto(Math.max(0, COUNTDOWN_DURATION_MS - (Date.now() - startedAt)));
+        scheduleAuto(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
       } else {
         clearTimeout(autoTimer);
       }
@@ -325,6 +337,12 @@ export function createMemoryAdapter() {
 
     updateConfig(patch) {
       if (role !== "operator") return fail("Operator only.");
+      if (Object.hasOwn(patch || {}, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
+        return fail('Stage typography must be "cinematic" or "original".');
+      }
+      if (Object.hasOwn(patch || {}, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
+        return fail('Countdown video must be "video-1" or "video-2".');
+      }
       const next = {};
       for (const [key, value] of Object.entries(patch || {})) {
         if (CONFIG_KEYS.has(key)) next[key] = value;
@@ -332,6 +350,16 @@ export function createMemoryAdapter() {
       Object.assign(state.config, next);
       if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(state.config.themeNames, patch.themeNames);
       if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(state.config.musicLibrary, patch.musicLibrary);
+      if (patch.countdownVideos !== undefined) {
+        if (!patch.countdownVideos || typeof patch.countdownVideos !== "object" || Array.isArray(patch.countdownVideos)) {
+          return fail("countdownVideos must be an object keyed by category.");
+        }
+        state.config.countdownVideos = normalizeCountdownVideos(
+          mergeCountdownVideos(state.config.countdownVideos, patch.countdownVideos),
+          videoManifest
+        );
+        loadVideoManifest({ force: true }).then((manifest) => { videoManifest = manifest; }).catch(() => {});
+      }
       normalizeAudioConfigPatch(state.config, next);
       if (Number.isFinite(Number(patch.judgeCount))) {
         const wanted = Math.min(Math.max(Number(patch.judgeCount), 1), 8);
@@ -358,7 +386,8 @@ export function createMemoryAdapter() {
         }
       }
       audit("Rehearsal", "config.updated", "config");
-      broadcast();
+      // Video selection is presentation-only: leave the running show's state and clock untouched.
+      broadcast(!Object.hasOwn(patch, "countdownVideo") && !Object.hasOwn(patch, "countdownVideos"));
       return Promise.resolve({ ok: true });
     },
 

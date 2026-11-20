@@ -15,8 +15,7 @@ export const PHASE = {
   LEADERBOARD: "LEADERBOARD",
 };
 
-/** Score countdown: 15.5s at the requester's ~1.5x speed-up (15.5 / 1.5 ≈ 10.3s). */
-export const COUNTDOWN_DURATION_MS = 10333;
+export const COUNTDOWN_DURATION_MS = 7000;
 
 export const ACTION = {
   START: "START",

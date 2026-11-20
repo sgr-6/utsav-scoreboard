@@ -14,7 +14,7 @@
       "name": "Semi Classical Dance",
       "order": 1,
       "kind": "theme",
-      "defaultTrackId": "classical_loop"
+      "defaultTrackId": "classical-loop"
     },
     {
       "id": "folk",
@@ -22,7 +22,7 @@
       "name": "Folk Dance",
       "order": 2,
       "kind": "theme",
-      "defaultTrackId": "folk_loop"
+      "defaultTrackId": "folk-loop"
     },
     {
       "id": "standby",
@@ -30,7 +30,7 @@
       "name": "Standby",
       "order": 3,
       "kind": "standby",
-      "defaultTrackId": "royal_loop"
+      "defaultTrackId": "royal-loop"
     }
   ]
 }

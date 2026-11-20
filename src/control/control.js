@@ -8,8 +8,10 @@ import { formatScore } from "../show/scoring.js";
 import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
+import { createCountdownVideoPanel, countdownVideoMarkup } from "./countdownVideoPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
-import { COUNTDOWN_MODES, COUNTDOWN_MODE_LABELS, AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
+import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
+import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
 
@@ -118,25 +120,25 @@ export function createControl({ root, backend, onRequireReload }) {
                 <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Applause volume" />
                 <label class="audio-mute"><input class="applause-mute" type="checkbox" /> Mute</label>
               </div>
-              <h3 class="col-title">Countdown audio</h3>
-              <div class="mode-buttons" role="group" aria-label="Countdown audio mode">
-                ${COUNTDOWN_MODES.map((mode) => `<button class="mode-btn" type="button" data-mode="${mode}">${COUNTDOWN_MODE_LABELS[mode]}</button>`).join("")}
-              </div>
-              <label class="audio-row mode-slider" data-mode-slider="video">
+              <h3 class="col-title">Countdown video</h3>
+              <label class="audio-row">
+                <select class="mode-select countdown-video-select" aria-label="Countdown video">
+                  ${COUNTDOWN_VIDEOS.map((video) => `<option value="${video.id}">${video.label}</option>`).join("")}
+                </select>
+              </label>
+              <p class="sound-check-hint">Standard 7 → 1 film for categories without their own countdown video. Saved automatically; applies to the next countdown.</p>
+              <label class="audio-row">
                 <span class="audio-name">Video sound</span>
                 <input class="audio-range countdown-video-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Countdown video sound" />
               </label>
-              <label class="audio-row mode-slider" data-mode-slider="heartbeat">
-                <span class="audio-name">Heartbeat</span>
-                <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Heartbeat sound" />
-              </label>
+              ${countdownVideoMarkup()}
               <h3 class="col-title">Sound check</h3>
               <div class="sound-check-row">
                 <button class="btn btn-tiny" type="button" data-soundcheck="bang">Test bang</button>
                 <button class="btn btn-tiny" type="button" data-soundcheck="applause">Test applause</button>
                 <button class="btn btn-tiny" type="button" data-soundcheck="heartbeat">Test heartbeat</button>
               </div>
-              <p class="sound-check-hint">Enable sound once on the stage screen. Tests play there only. Music is silent during performances and score appearances; countdown mode changes apply to the next countdown.</p>
+              <p class="sound-check-hint">Enable sound once on the stage screen. Tests play there only. Music is silent during performances, score appearances and the countdown film.</p>
             </div>
             <div class="export-row">
               <a class="btn btn-ghost" data-act="export" href="#">Export CSV</a>
@@ -537,6 +539,10 @@ export function createControl({ root, backend, onRequireReload }) {
     if (form.dataset.built) {
       const judgeCount = form.querySelector('[name="judgeCount"]');
       if (judgeCount && document.activeElement !== judgeCount) judgeCount.value = view.config.judgeCount;
+      const stageTypography = form.querySelector('[name="stageTypography"]');
+      if (stageTypography && document.activeElement !== stageTypography) {
+        stageTypography.value = view.config.stageTypography === "original" ? "original" : "cinematic";
+      }
       paintThemeNameFields();
       return;
     }
@@ -546,6 +552,12 @@ export function createControl({ root, backend, onRequireReload }) {
       <label>Occasion <input name="occasion" value="${escapeHtml(c.occasion || "")}" /></label>
       <label>Primary brand <input name="primaryBrand" value="${escapeHtml(c.primaryBrand || "")}" /></label>
       <label>Judges <input name="judgeCount" type="number" min="1" max="8" value="${c.judgeCount}" /></label>
+      <label>Stage typography
+        <select name="stageTypography">
+          <option value="cinematic"${c.stageTypography !== "original" ? " selected" : ""}>Cinematic</option>
+          <option value="original"${c.stageTypography === "original" ? " selected" : ""}>Original (Bevan)</option>
+        </select>
+      </label>
       <div class="theme-name-fields" data-theme-name-host></div>
       <button class="btn btn-primary" type="submit">Save settings</button>`;
     form.dataset.built = "1";
@@ -596,9 +608,8 @@ export function createControl({ root, backend, onRequireReload }) {
     applauseVolume: root.querySelector(".applause-volume"),
     applauseMuted: root.querySelector(".applause-mute"),
     countdownVideoVolume: root.querySelector(".countdown-video-volume"),
-    heartbeatVolume: root.querySelector(".heartbeat-volume"),
   };
-  const modeButtons = [...root.querySelectorAll(".mode-btn")];
+  const countdownVideoSelect = root.querySelector(".countdown-video-select");
   let audioTimer = null;
   let pendingAudioPatch = {};
 
@@ -629,14 +640,9 @@ export function createControl({ root, backend, onRequireReload }) {
     }
   }
 
-  for (const button of modeButtons) {
-    button.addEventListener("click", () => {
-      pushAudioConfig({ countdownMode: button.dataset.mode });
-      // Highlight immediately; the authoritative value arrives with the SSE view.
-      if (view && view.config) view.config.countdownMode = button.dataset.mode;
-      paintAudio();
-    });
-  }
+  countdownVideoSelect.addEventListener("change", () => {
+    pushAudioConfig({ countdownVideo: countdownVideoSelect.value });
+  });
 
   function paintAudio() {
     const config = (view && view.config) || {};
@@ -649,14 +655,9 @@ export function createControl({ root, backend, onRequireReload }) {
         input.value = Number.isFinite(value) ? value : AUDIO_VOLUME_DEFAULTS[key];
       }
     }
-    const mode = COUNTDOWN_MODES.includes(config.countdownMode) ? config.countdownMode : "original";
-    for (const button of modeButtons) {
-      const active = button.dataset.mode === mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
+    if (document.activeElement !== countdownVideoSelect) {
+      countdownVideoSelect.value = normalizeCountdownVideo(pendingAudioPatch.countdownVideo ?? config.countdownVideo);
     }
-    root.querySelector('[data-mode-slider="video"]').hidden = mode !== "video";
-    root.querySelector('[data-mode-slider="heartbeat"]').hidden = mode === "original";
   }
 
   /* ---------------------------------------------------------- music library */
@@ -677,6 +678,14 @@ export function createControl({ root, backend, onRequireReload }) {
     pushAudioConfig,
     reloadManifest,
     onThemeNameSaved: () => paintOrder(),
+  });
+
+  const countdownVideoPanel = createCountdownVideoPanel({
+    root,
+    getView: () => view,
+    getAudioManifest: () => manifest,
+    pushAudioConfig,
+    notify,
   });
 
   /* -------------------------------------------------------------- paint */
@@ -754,6 +763,7 @@ export function createControl({ root, backend, onRequireReload }) {
     paintConfig();
     paintAudio();
     libraryPanel.paint();
+    countdownVideoPanel.paint();
 
     if (scoreEntry) scoreEntry.update(view);
   }
@@ -787,6 +797,7 @@ export function createControl({ root, backend, onRequireReload }) {
       cancelHold();
       clearTimeout(audioTimer);
       libraryPanel.destroy();
+      countdownVideoPanel.destroy();
       if (scoreEntry) scoreEntry.destroy();
       root.innerHTML = "";
     },

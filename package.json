@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "audio:scan": "node scripts/audio-scan.mjs",
-    "predev": "npm run audio:scan",
-    "prebuild": "npm run audio:scan",
+    "video:scan": "node scripts/video-scan.mjs",
+    "predev": "npm run audio:scan && npm run video:scan",
+    "prebuild": "npm run audio:scan && npm run video:scan",
     "dev": "node ./node_modules/vite/bin/vite.js",
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",

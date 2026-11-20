@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-19T15:58:59.098Z",
+  "generatedAt": "2026-11-20T06:53:06.824Z",
   "source": "themewise audio",
   "targetLoudnessLufs": -16,
   "defaultThemeId": "semiclassical",
@@ -9,8 +9,8 @@
     "folk-dance": "folk"
   },
   "tools": {
-    "ffprobe": false,
-    "ffmpeg": false
+    "ffprobe": true,
+    "ffmpeg": true
   },
   "themes": [
     {
@@ -19,7 +19,7 @@
       "name": "Semi Classical Dance",
       "order": 1,
       "kind": "theme",
-      "defaultTrackId": "classical_loop",
+      "defaultTrackId": "classical-loop",
       "tracks": [
         {
           "id": "classical-loop",
@@ -29,8 +29,52 @@
           "trackNo": 1,
           "format": "ogg",
           "durationSec": 58.182,
-          "loudnessLufs": null,
+          "loudnessLufs": -6.6,
           "name": "Classical Loop"
+        },
+        {
+          "id": "semi-classical-2",
+          "theme": "semiclassical",
+          "fileName": "semi_classical_2.ogg",
+          "path": "/audio/themes/semiclassical/semi_classical_2.ogg",
+          "trackNo": 2,
+          "format": "ogg",
+          "durationSec": 13.294,
+          "loudnessLufs": -13.6,
+          "name": "Semi Classical 2"
+        },
+        {
+          "id": "semi-classical-3",
+          "theme": "semiclassical",
+          "fileName": "semi_classical_3.ogg",
+          "path": "/audio/themes/semiclassical/semi_classical_3.ogg",
+          "trackNo": 3,
+          "format": "ogg",
+          "durationSec": 280.009,
+          "loudnessLufs": -12.7,
+          "name": "Semi Classical 3"
+        },
+        {
+          "id": "semi-classical-4",
+          "theme": "semiclassical",
+          "fileName": "semi_classical_4.ogg",
+          "path": "/audio/themes/semiclassical/semi_classical_4.ogg",
+          "trackNo": 4,
+          "format": "ogg",
+          "durationSec": 315.757,
+          "loudnessLufs": -13.6,
+          "name": "Semi Classical 4"
+        },
+        {
+          "id": "semi-classical-5",
+          "theme": "semiclassical",
+          "fileName": "semi_classical_5.mp3",
+          "path": "/audio/themes/semiclassical/semi_classical_5.mp3",
+          "trackNo": 5,
+          "format": "mp3",
+          "durationSec": 136.255,
+          "loudnessLufs": -12.2,
+          "name": "Semi Classical 5"
         }
       ]
     },
@@ -40,17 +84,61 @@
       "name": "Folk Dance",
       "order": 2,
       "kind": "theme",
-      "defaultTrackId": "folk_loop",
+      "defaultTrackId": "folk-loop",
       "tracks": [
+        {
+          "id": "folk-2",
+          "theme": "folk",
+          "fileName": "folk_2.ogg",
+          "path": "/audio/themes/folk/folk_2.ogg",
+          "trackNo": 1,
+          "format": "ogg",
+          "durationSec": 13.507,
+          "loudnessLufs": -15.2,
+          "name": "Folk 2"
+        },
+        {
+          "id": "folk-4",
+          "theme": "folk",
+          "fileName": "folk_4.ogg",
+          "path": "/audio/themes/folk/folk_4.ogg",
+          "trackNo": 2,
+          "format": "ogg",
+          "durationSec": 99.477,
+          "loudnessLufs": -15,
+          "name": "Folk 4"
+        },
+        {
+          "id": "folk-5",
+          "theme": "folk",
+          "fileName": "folk_5.ogg",
+          "path": "/audio/themes/folk/folk_5.ogg",
+          "trackNo": 3,
+          "format": "ogg",
+          "durationSec": 191.833,
+          "loudnessLufs": -14,
+          "name": "Folk 5"
+        },
+        {
+          "id": "folk-6",
+          "theme": "folk",
+          "fileName": "folk_6.mp3",
+          "path": "/audio/themes/folk/folk_6.mp3",
+          "trackNo": 4,
+          "format": "mp3",
+          "durationSec": 62.772,
+          "loudnessLufs": -12,
+          "name": "Folk 6"
+        },
         {
           "id": "folk-loop",
           "theme": "folk",
           "fileName": "folk_loop.ogg",
           "path": "/audio/themes/folk/folk_loop.ogg",
-          "trackNo": 1,
+          "trackNo": 5,
           "format": "ogg",
           "durationSec": 60,
-          "loudnessLufs": null,
+          "loudnessLufs": -6.9,
           "name": "Folk Loop"
         }
       ]
@@ -61,7 +149,7 @@
       "name": "Standby",
       "order": 3,
       "kind": "standby",
-      "defaultTrackId": "royal_loop",
+      "defaultTrackId": "royal-loop",
       "tracks": [
         {
           "id": "royal-loop",
@@ -71,13 +159,11 @@
           "trackNo": 1,
           "format": "ogg",
           "durationSec": 40,
-          "loudnessLufs": null,
+          "loudnessLufs": -5.6,
           "name": "Royal Loop"
         }
       ]
     }
   ],
-  "warnings": [
-    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again."
-  ]
+  "warnings": []
 }

@@ -8,6 +8,21 @@ describe("rehearsal backend", () => {
 
   const flush = () => vi.advanceTimersByTimeAsync(0);
 
+  async function revealCurrentEntry() {
+    await backend.login("0000");
+    await backend.action("START");
+    await backend.action("NEXT");
+    await backend.action("NEXT");
+    await flush();
+    const entryId = view.showState.entryId;
+    for (const judge of view.judges) {
+      await backend.submitScore({ entryId, judgeId: judge.id, value: 80 + judge.slot });
+    }
+    await backend.action("NEXT");
+    await backend.action("REVEAL_NOW");
+    await flush();
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     backend = createMemoryAdapter();
@@ -33,8 +48,10 @@ describe("rehearsal backend", () => {
     expect(view.entries.length).toBeGreaterThan(0);
   });
 
-  it("drives a full show and reveals the total after the countdown", async () => {
+  it.each(["video-1", "video-2"])("reveals the unchanged total at exactly seven seconds for %s", async (countdownVideo) => {
+    expect(COUNTDOWN_DURATION_MS).toBe(7000);
     await backend.login("0000");
+    await backend.updateConfig({ countdownMode: "video", countdownVideo });
 
     await backend.action("START");
     await flush();
@@ -59,18 +76,27 @@ describe("rehearsal backend", () => {
     await flush();
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
 
-    await vi.advanceTimersByTimeAsync(15600);
+    const before = structuredClone(view);
+    await vi.advanceTimersByTimeAsync(6999);
+    expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
+    expect(view.revealedScores[entryId]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
     expect(view.showState.phase).toBe("SCORE_REVEAL");
+    expect(view.config.countdownVideo).toBe(countdownVideo);
+    expect(view.scores).toEqual(before.scores);
+    expect(view.judges).toEqual(before.judges);
     expect(view.revealedScores[entryId].total).toBe(246);
     expect(view.revealedScores[entryId].totalLabel).toBe("246");
+    await vi.advanceTimersByTimeAsync(1);
     expect(view.leaderboard[0].total).toBe(246);
     expect(view.leaderboard[0].label).toBe("246");
 
     await expect(backend.submitScore({ entryId, judgeId: "j1", value: 90 })).rejects.toThrow(/judging/i);
   });
 
-  it("pauses and resumes the countdown without resetting its clock", async () => {
+  it.each(["video-1", "video-2"])("pauses and resumes %s without resetting the seven-second clock", async (countdownVideo) => {
     await backend.login("0000");
+    await backend.updateConfig({ countdownMode: "video", countdownVideo });
     await backend.action("START");
     await backend.action("NEXT");
     await backend.action("NEXT");
@@ -95,12 +121,16 @@ describe("rehearsal backend", () => {
     await backend.action("RESUME");
     await flush();
     expect(view.showState.countdownPausedAt).toBeNull();
-    expect(view.showState.countdownStartedAt).toBeGreaterThanOrEqual(startedAt + 9000);
+    expect(view.showState.countdownStartedAt).toBe(startedAt + 10000);
+    expect(view.config.countdownVideo).toBe(countdownVideo);
 
-    await vi.advanceTimersByTimeAsync(COUNTDOWN_DURATION_MS - 5000 - 1000);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(Date.now() - view.showState.countdownStartedAt).toBe(6999);
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
-    await vi.advanceTimersByTimeAsync(1500);
+    expect(view.revealedScores[entryId]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
     expect(view.showState.phase).toBe("SCORE_REVEAL");
+    expect(view.revealedScores[entryId].total).toBe(270);
   });
 
   it("validates score range and re-opens a score without a reason or audit entry", async () => {
@@ -181,10 +211,174 @@ describe("rehearsal backend", () => {
     expect(view.revealedScores[entryId].judgeCount).toBe(originalCount - 1);
   });
 
+  it("defaults stage typography to cinematic on load and a full reset", async () => {
+    await flush();
+    expect(view.config.stageTypography).toBe("cinematic");
+    await backend.login("0000");
+    await backend.updateConfig({ stageTypography: "original" });
+    await flush();
+    expect(view.config.stageTypography).toBe("original");
+    await backend.resetShow("all");
+    await flush();
+    expect(view.config.stageTypography).toBe("cinematic");
+  });
+
+  it.each(["original", "cinematic"])("accepts stage typography %s without changing scores or reveal state", async (stageTypography) => {
+    await revealCurrentEntry();
+    const before = structuredClone(view);
+    expect(before.showState.phase).toBe("SCORE_REVEAL");
+    expect(before.revealedScores[before.showState.entryId].total).toBe(246);
+    const { updatedAt, updatedBy, ...showState } = before.showState;
+    await backend.updateConfig({ stageTypography, judgeCount: before.config.judgeCount });
+    await flush();
+
+    expect(view.config).toEqual({ ...before.config, stageTypography });
+    expect(view.showState).toMatchObject(showState);
+    for (const key of ["scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(view[key]).toEqual(before[key]);
+    }
+    await backend.updateConfig({ festName: before.config.festName });
+    await flush();
+    expect(view.config.stageTypography).toBe(stageTypography);
+    await backend.logout();
+    await flush();
+    expect(view.config.stageTypography).toBe(stageTypography);
+    expect(view.revealedScores).toEqual(before.revealedScores);
+  });
+
+  it.each(["legacy", "", "Original", "CINEMATIC", null, 0, false, {}, [], undefined].map((value) => [value]))(
+    "rejects invalid stage typography %j without any mutations",
+    async (stageTypography) => {
+      await revealCurrentEntry();
+      await backend.updateConfig({ stageTypography: "original" });
+      await flush();
+      const before = structuredClone(view);
+      const timerCount = vi.getTimerCount();
+      await expect(backend.updateConfig({
+        festName: "Must not change", judgeCount: 1, stageTypography, musicVolume: 0,
+        themeNames: { folk: "Must not change" },
+        musicLibrary: { themes: { folk: { activeTrackId: "must-not-change" } } },
+      })).rejects.toThrow('Stage typography must be "cinematic" or "original".');
+      expect(vi.getTimerCount()).toBe(timerCount);
+      await flush();
+      expect(view).toEqual(before);
+    }
+  );
+
+  it("restricts stage typography updates to the operator", async () => {
+    await expect(backend.updateConfig({ stageTypography: "original" })).rejects.toThrow(/operator/i);
+    await backend.login("1111");
+    await expect(backend.updateConfig({ stageTypography: "original" })).rejects.toThrow(/operator/i);
+    await flush();
+    expect(view.config.stageTypography).toBe("cinematic");
+  });
+
+  it("defaults countdown video to video-1 on load and a full reset", async () => {
+    await flush();
+    expect(view.config.countdownVideo).toBe("video-1");
+    await backend.login("0000");
+    await backend.updateConfig({ countdownVideo: "video-2" });
+    await flush();
+    expect(view.config.countdownVideo).toBe("video-2");
+    await backend.resetShow("all");
+    await flush();
+    expect(view.config.countdownVideo).toBe("video-1");
+  });
+
+  it.each(["video-1", "video-2"])("accepts countdown video %s without changing scoring or any show state", async (countdownVideo) => {
+    await revealCurrentEntry();
+    const before = structuredClone(view);
+    await vi.advanceTimersByTimeAsync(100);
+    await backend.updateConfig({ countdownVideo });
+    await flush();
+
+    expect(view.config).toEqual({ ...before.config, countdownVideo });
+    for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+      expect(view[key]).toEqual(before[key]);
+    }
+    await backend.updateConfig({ festName: before.config.festName });
+    await flush();
+    expect(view.config.countdownVideo).toBe(countdownVideo);
+    await backend.logout();
+    await flush();
+    expect(view.config.countdownVideo).toBe(countdownVideo);
+    expect(view.revealedScores).toEqual(before.revealedScores);
+  });
+
+  it.each(["legacy", "", "VIDEO-1", "video-3", null, 0, false, {}, [], undefined].map((value) => [value]))(
+    "rejects invalid countdown video %j without any mutations",
+    async (countdownVideo) => {
+      await revealCurrentEntry();
+      await backend.updateConfig({ countdownVideo: "video-2" });
+      await flush();
+      const before = structuredClone(view);
+      const timerCount = vi.getTimerCount();
+      await expect(backend.updateConfig({
+        festName: "Must not change", judgeCount: 1, countdownVideo, stageTypography: "original", musicVolume: 0,
+        themeNames: { folk: "Must not change" },
+        musicLibrary: { themes: { folk: { activeTrackId: "must-not-change" } } },
+      })).rejects.toThrow('Countdown video must be "video-1" or "video-2".');
+      expect(vi.getTimerCount()).toBe(timerCount);
+      await flush();
+      expect(view).toEqual(before);
+    }
+  );
+
+  it("restricts countdown video updates to the operator", async () => {
+    await expect(backend.updateConfig({ countdownVideo: "video-2" })).rejects.toThrow(/operator/i);
+    await backend.login("1111");
+    await flush();
+    const before = structuredClone(view);
+    await expect(backend.updateConfig({ countdownVideo: "video-2" })).rejects.toThrow(/operator/i);
+    await flush();
+    expect(view).toEqual(before);
+    expect(view.config.countdownVideo).toBe("video-1");
+  });
+
+  it.each([["video-1", "video-2"], ["video-2", "video-1"]])(
+    "switches from %s to %s mid-countdown without changing scores, timestamps, or duration",
+    async (initialVideo, countdownVideo) => {
+      await backend.login("0000");
+      await backend.updateConfig({ countdownMode: "video", countdownVideo: initialVideo });
+      await backend.action("START");
+      await backend.action("NEXT");
+      await backend.action("NEXT");
+      await flush();
+      const entryId = view.showState.entryId;
+      for (const judge of view.judges) {
+        await backend.submitScore({ entryId, judgeId: judge.id, value: 80 + judge.slot });
+      }
+      await backend.action("NEXT");
+      await flush();
+      await vi.advanceTimersByTimeAsync(2000);
+      const before = structuredClone(view);
+      const timerCount = vi.getTimerCount();
+
+      await expect(backend.updateConfig({ countdownVideo: "video-3", judgeCount: 1 })).rejects.toThrow(/Countdown video/);
+      expect(vi.getTimerCount()).toBe(timerCount);
+      expect(view).toEqual(before);
+      await backend.updateConfig({ countdownVideo });
+      await flush();
+      expect(vi.getTimerCount()).toBe(timerCount);
+      expect(view.config).toEqual({ ...before.config, countdownVideo });
+      for (const key of ["showState", "scores", "judges", "entrySummaries", "revealedScores", "leaderboard"]) {
+        expect(view[key]).toEqual(before[key]);
+      }
+
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(Date.now() - view.showState.countdownStartedAt).toBe(6999);
+      expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
+      expect(view.revealedScores[entryId]).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(view.showState.phase).toBe("SCORE_REVEAL");
+      expect(view.revealedScores[entryId].total).toBe(246);
+      expect(view.scores).toEqual(before.scores);
+    }
+  );
+
   it("normalizes and persists audio settings in rehearsal", async () => {
     await backend.login("0000");
     await backend.updateConfig({
-      countdownMode: "video",
       countdownVideoVolume: 1.4,
       heartbeatVolume: -1,
       bangVolume: "loud",
@@ -196,7 +390,6 @@ describe("rehearsal backend", () => {
     });
     await flush();
 
-    expect(view.config.countdownMode).toBe("video");
     expect(view.config.countdownVideoVolume).toBe(1);
     expect(view.config.heartbeatVolume).toBe(0);
     expect(view.config.bangVolume).toBe(0.8);
@@ -205,10 +398,14 @@ describe("rehearsal backend", () => {
     expect(view.config.applauseMuted).toBe(true);
     expect(view.config.musicVolume).toBe(0.5);
     expect(view.config.unknownKey).toBeUndefined();
+    expect(view.config).not.toHaveProperty("countdownMode");
 
-    await backend.updateConfig({ countdownMode: "disco" });
+    await backend.updateConfig({ countdownVideos: { "folk-dance": { video: "countdown", volume: 0.6 } } });
     await flush();
-    expect(view.config.countdownMode).toBe("original");
+    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", volume: 0.6 });
+    await backend.updateConfig({ countdownVideos: { "folk-dance": { revealCue: 10 } } });
+    await flush();
+    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", volume: 0.6, revealCue: 10 });
 
     await backend.logout();
     await flush();

@@ -4,6 +4,8 @@
  * with zero external MP3 assets (100% offline & fast).
  */
 
+import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
+
 class SoundEffects {
   constructor() {
     this.ctx = null;
@@ -19,7 +21,8 @@ class SoundEffects {
     this.countdownAudio = null;
     this.countdownFadeInterval = null;
     this.countdownIsPlaying = false;
-    this.countdownSourceUrl = "/assets/countdown.wav";
+    this.countdownSourceUrl = COUNTDOWN_VIDEOS[0].src;
+    this.countdownToken = 0;
     this.countdownSynthGain = null;
     this.countdownSynthInterval = null;
 
@@ -301,7 +304,7 @@ class SoundEffects {
 
   /* ---------------------------------------------------------- heartbeat */
 
-  startCountdownHeartbeat({ elapsedSec = 0 } = {}) {
+  startCountdownHeartbeat({ elapsedSec = 0, durationSec = 10 } = {}) {
     this.init();
     if (!this.ctx) return Promise.resolve(false);
     this.heartbeatToken = (this.heartbeatToken || 0) + 1;
@@ -318,19 +321,20 @@ class SoundEffects {
       if (token !== this.heartbeatToken || this.ctx.state !== "running") return false;
       const offset = elapsed + Math.max(0, Date.now() - requestedAt) / 1000;
       if (!buffer) {
-        this.startSynthHeartbeat(offset, token);
-        return offset < 10;
+        this.startSynthHeartbeat(offset, token, durationSec);
+        return offset < durationSec;
       }
-      if (offset >= buffer.duration - 0.2) return false;
+      if (offset >= durationSec) return false;
 
       const bus = this.ensureCueBuses().heartbeat;
       const source = this.ctx.createBufferSource();
       source.buffer = buffer;
+      source.playbackRate.value = buffer.duration / durationSec;
       const gain = this.ctx.createGain();
       gain.gain.value = 0.9;
       source.connect(gain);
       gain.connect(bus);
-      source.start(this.ctx.currentTime, offset);
+      source.start(this.ctx.currentTime, offset * source.playbackRate.value);
       this.heartbeatSource = source;
       this.heartbeatGain = gain;
       source.onended = () => {
@@ -344,14 +348,14 @@ class SoundEffects {
     });
   }
 
-  startSynthHeartbeat(offsetSec, token) {
+  startSynthHeartbeat(offsetSec, token, durationSec = 10) {
     if (!this.ctx || token !== this.heartbeatToken) return;
     const bus = this.ensureCueBuses().heartbeat;
     this.heartbeatSynthActive = true;
     this.heartbeatSynthStart = Date.now();
     this.heartbeatSynthOffset = offsetSec;
 
-    const total = 10;
+    const total = durationSec;
     const beat = () => {
       if (token !== this.heartbeatToken || !this.heartbeatSynthActive || !this.ctx) return;
       const elapsed = (Date.now() - this.heartbeatSynthStart) / 1000 + this.heartbeatSynthOffset;
@@ -602,10 +606,8 @@ class SoundEffects {
         this.countdownAudio.preload = "auto";
         this.countdownAudio.volume = this.muted ? 0 : 0.85;
         this.countdownAudio.addEventListener("error", () => {
-          if (this.countdownAudio && this.countdownAudio.src.includes("countdown.wav")) {
-            this.countdownAudio.src = "/assets/audio.mp3";
-          }
-        }, { once: true });
+          if (this.countdownIsPlaying) this.startSynthCountdownBgm();
+        });
       } catch (err) {
         console.warn("HTML5 Countdown Audio preload warning:", err);
       }
@@ -728,16 +730,14 @@ class SoundEffects {
     });
   }
 
-  /**
-   * Countdown Music BGM (Behind 5 to 1 Countdown)
-   * Plays official countdown music audio track behind the 5 to 1 countdown.
-   */
-  startCountdownBgm() {
+  startCountdownBgm({ sourceUrl = this.countdownSourceUrl, elapsedSec = 0 } = {}) {
     if (this.muted) return;
     this.init();
 
     if (this.countdownIsPlaying) return;
     this.countdownIsPlaying = true;
+    const token = ++this.countdownToken;
+    const requestedAt = Date.now();
 
     if (this.countdownFadeInterval) {
       clearInterval(this.countdownFadeInterval);
@@ -749,31 +749,31 @@ class SoundEffects {
     // 1. Primary: HTML5 Audio playing countdown music BGM
     if (typeof window !== "undefined" && typeof Audio !== "undefined") {
       try {
-        if (!this.countdownAudio) {
-          this.countdownAudio = new Audio(this.countdownSourceUrl);
+        if (!this.countdownAudio || this.countdownSourceUrl !== sourceUrl) {
+          if (this.countdownAudio) this.countdownAudio.pause();
+          this.countdownSourceUrl = sourceUrl;
+          this.countdownAudio = new Audio(sourceUrl);
           this.countdownAudio.preload = "auto";
         }
 
-        this.countdownAudio.muted = this.muted;
-        this.countdownAudio.volume = targetVolume;
-        try { this.countdownAudio.playbackRate = 1.5; } catch {}
-        this.countdownAudio.currentTime = 0;
+        const audio = this.countdownAudio;
+        audio.muted = this.muted;
+        audio.volume = targetVolume;
+        audio.playbackRate = 1;
+        const seek = () => {
+          if (token !== this.countdownToken || !this.countdownIsPlaying) return;
+          audio.currentTime = Math.min(elapsedSec + (Date.now() - requestedAt) / 1000, Math.max(0, (audio.duration || 7) - 0.05));
+        };
+        if (audio.readyState === 0) audio.addEventListener("loadedmetadata", seek, { once: true });
+        else seek();
 
-        const playPromise = this.countdownAudio.play();
+        const playPromise = audio.play();
         if (playPromise !== undefined) {
-          playPromise
-            .then(() => {
-              if (!this.countdownIsPlaying) {
-                try {
-                  this.countdownAudio.pause();
-                  this.countdownAudio.currentTime = 0;
-                } catch {}
-              }
-            })
-            .catch((err) => {
-              console.warn("Countdown audio play blocked or failed; falling back to synth countdown music:", err);
-              this.startSynthCountdownBgm();
-            });
+          playPromise.then(() => {
+            if (!this.countdownIsPlaying || this.countdownAudio !== audio) audio.pause();
+          }).catch(() => {
+            if (token === this.countdownToken && this.countdownIsPlaying) this.startSynthCountdownBgm();
+          });
         }
       } catch (err) {
         console.warn("Countdown Audio error, falling back:", err);
@@ -787,6 +787,7 @@ class SoundEffects {
   stopCountdownBgm(fadeSec = 0.8) {
     if (!this.countdownIsPlaying) return;
     this.countdownIsPlaying = false;
+    this.countdownToken++;
 
     if (this.countdownFadeInterval) {
       clearInterval(this.countdownFadeInterval);

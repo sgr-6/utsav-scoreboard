@@ -1,4 +1,6 @@
-/** Native CSS/SVG stage scenery; all artwork is local and decorative. */
+/** Local stage scenery; all artwork is decorative. */
+import { renderCinematicScenery } from "./cinematic.js";
+
 const LAYER_SETS = {
   marigold: ["base", "rays", "garland", "motes", "vignette"],
   temple: ["base", "arch", "lampglow", "rays", "vignette"],
@@ -23,6 +25,7 @@ export function renderBackdrop(pack, intensity = "show") {
     <div class="bd" data-kind="${kind}" data-intensity="${intensity}" aria-hidden="true" style="--bd-speed:${speed}; --bd-layers:${layers}; pointer-events:none">
       ${LAYER_SETS[kind].map((layer) => `<div class="bd-layer bd-${layer}"></div>`).join("")}
       ${backdropSvg(kind)}
+      ${renderCinematicScenery(pack)}
       <div class="bd-layer bd-grain"></div>
     </div>`;
 }
@@ -65,88 +68,6 @@ function ghungrooCluster(kind, x, y, scale = 1, delay = 0) {
       <g class="bd-foot-bell" style="--beat-delay:${delay - i * 0.13}s"><use href="#${kind}-ghungroo"/></g>
     </g>`)}
     <path d="M-54 -9 Q-83 -27 -88 -2 M54 -9 Q83 -27 88 -2" fill="none" stroke="#d9ab56" stroke-width="3"/>
-  </g>`;
-}
-
-/** Filled profile, bun, bent knees, pleated costume fan and articulated mudra hands. */
-function dancer(kind, x, y, scale, pose, delay, mirror = false) {
-  const raised = pose === "raised";
-  const forearm = raised
-    ? `<path d="M63 19 Q67 -6 56 -28 L66 -32 Q82 -5 78 20Z"/>
-       <path d="M56 -27 L47 -39 Q43 -45 47 -47 L58 -37 L53 -53 Q55 -59 59 -54 L65 -38 L67 -51 Q71 -56 73 -50 L72 -31 L65 -24Z"/>`
-    : `<path d="M70 97 Q95 81 102 57 L112 61 Q109 89 81 110Z"/>
-       <path d="M102 60 L100 46 Q101 39 105 43 L109 51 L115 35 Q119 32 120 38 L115 54 L127 46 Q132 45 130 50 L116 64 L110 67Z"/>`;
-  return `<g class="bd-dancer bd-dancer-${kind}" transform="translate(${x} ${y}) scale(${mirror ? -scale : scale} ${scale})" style="--beat-delay:${delay}s">
-    <g class="bd-dancer-motion" fill="var(--dancer-shadow)" stroke="var(--dancer-rim)" stroke-width="1.5" stroke-linejoin="round">
-      <ellipse cx="0" cy="322" rx="91" ry="9" fill="#000" stroke="none" opacity=".22"/>
-      <g class="bd-dancer-head">
-        <circle cx="-24" cy="12" r="14"/>
-        <path d="M-18 4 Q-12 -12 4 -9 Q23 -6 21 10 L28 19 L19 22 Q21 35 8 41 L8 58 L-11 57 L-8 37 Q-27 27 -18 4Z"/>
-        <path d="M-20 2 Q-1 -16 17 1 L16 8 Q-3 -1 -19 14Z" fill="var(--dancer-thread)" stroke="none"/>
-        <circle cx="11" cy="31" r="3.5" fill="var(--dancer-thread)" stroke="none"/>
-        <path d="M-25 19 Q-38 63 -19 100" fill="none" stroke="var(--dancer-shadow)" stroke-width="12"/>
-      </g>
-      <path d="M-13 53 Q-30 59 -28 87 L-20 122 L-29 154 Q0 171 28 151 L17 119 L27 83 Q24 64 9 55Z"/>
-      <path d="M-23 71 Q0 85 23 73 M-17 112 Q0 122 18 109" fill="none" stroke="var(--dancer-thread)" stroke-width="4"/>
-      <g class="bd-arm bd-arm-left" style="transform-origin:-21px 71px">
-        <path d="M-21 61 Q-40 65 -65 83 L-88 61 L-97 71 Q-73 105 -62 102 Q-36 90 -17 82Z"/>
-        <g class="bd-forearm" style="transform-origin:-90px 67px">
-          <path d="M-97 72 Q-112 55 -108 29 L-98 28 Q-99 48 -85 61Z"/>
-          <path d="M-108 31 L-115 15 Q-115 8 -110 13 L-103 21 L-102 4 Q-98 -2 -96 5 L-96 22 L-89 10 Q-84 8 -86 15 L-92 33 L-100 37Z"/>
-          <path d="M-108 36 L-97 36" stroke="var(--dancer-thread)" stroke-width="5"/>
-        </g>
-      </g>
-      <g class="bd-arm bd-arm-right" style="transform-origin:20px 73px">
-        <path d="${raised ? "M18 63 Q40 48 63 13 L78 20 Q60 59 26 83Z" : "M20 63 Q47 72 80 96 L71 110 Q40 96 17 83Z"}"/>
-        <g class="bd-forearm bd-forearm-right" style="transform-origin:${raised ? "71px 18px" : "76px 103px"}">
-          ${forearm}
-          <path d="${raised ? "M57 -22 L69 -25" : "M101 65 L113 69"}" stroke="var(--dancer-thread)" stroke-width="5"/>
-        </g>
-      </g>
-      <path d="M-39 207 Q-64 224 -76 253 Q-80 265 -66 285 L-56 306 L-40 302 L-48 276 L-53 260 L-22 240Z"/>
-      <path d="M37 209 Q59 232 69 251 Q74 262 63 277 L47 299 L56 312 L72 303 L83 273 Q94 254 81 237 L58 206Z"/>
-      <path d="M-57 301 Q-76 308 -83 316 Q-83 322 -71 321 L-40 314 L-40 303Z M47 299 L37 314 Q37 321 50 320 L80 315 Q87 308 71 303 L59 296Z"/>
-      <g class="bd-costume-fan" style="transform-origin:0px 148px">
-        <path d="M-26 141 L-91 222 Q-64 250 0 259 Q62 251 91 222 L27 141 Q0 154 -26 141Z"/>
-        <path d="M0 153 L-70 230 Q0 265 70 230Z" fill="var(--dancer-fan)" stroke="none"/>
-        ${repeat(9, (i) => `<path d="M0 154 L${(i - 4) * 16} ${246 - Math.abs(i - 4) * 3}" fill="none" stroke="var(--dancer-thread)" stroke-width="2" opacity=".68"/>`)}
-        <path d="M-87 219 Q0 274 87 219" fill="none" stroke="var(--dancer-thread)" stroke-width="5"/>
-      </g>
-      <path d="M-28 147 Q0 162 28 147" fill="none" stroke="var(--dancer-thread)" stroke-width="7"/>
-      ${[-52, 58].map((ax) => `<g transform="translate(${ax} 298)">
-        <path d="M-12 0 L12 0" stroke="var(--dancer-thread)" stroke-width="7"/>
-        ${repeat(5, (i) => `<circle cx="${(i - 2) * 5}" cy="5" r="3.5" fill="url(#${kind}-brass)" stroke="none"/>`)}
-      </g>`).join("")}
-    </g>
-  </g>`;
-}
-
-function folkDancer(x, y, mirror, delay, male = false) {
-  return `<g class="bd-dancer bd-dancer-marigold" transform="translate(${x} ${y}) scale(${mirror ? -1.04 : 1.04} 1.04)" style="--beat-delay:${delay}s">
-    <g class="bd-dancer-motion" stroke="#ffd08a" stroke-width="1.5" stroke-linejoin="round">
-      <ellipse cy="322" rx="91" ry="9" fill="#000" stroke="none" opacity=".2"/>
-      <path d="M-14 5 Q0 -10 18 5 L19 20 L26 27 L18 32 Q15 43 5 45 L7 60 L-13 60 L-9 40 Q-23 25 -14 5Z" fill="#e4a06b"/>
-      ${male
-        ? `<path d="M-24 8 Q-29 -13 -4 -17 Q17 -31 28 -9 L25 10 Q-3 -1 -24 8Z" fill="#ffc752"/><path d="M-24 -2 Q-2 2 25 -9 M-13 -11 Q1 -4 25 -3" fill="none" stroke="#d77736" stroke-width="4"/><path d="M-21 7 Q-34 47 -24 90 L-12 78 L-14 9Z" fill="#e9883d"/>`
-        : `<path d="M-25 13 Q-26 -12 -3 -14 Q24 -15 25 9 Q5 -1 -14 15 L-10 60 L-40 91 L-50 35Z" fill="#d94078"/><path d="M-23 14 Q-24 60 -18 96" fill="none" stroke="#341728" stroke-width="9"/><path d="M-45 32 Q-33 -8 0 -13" fill="none" stroke="#ffca68" stroke-width="5"/>`}
-      <path d="M-16 56 Q-37 70 -29 102 L-20 133 L-33 166 Q0 181 35 163 L23 128 L30 91 Q26 66 9 56Z" fill="${male ? "#e98c38" : "#c43b70"}"/>
-      <path d="M-26 72 Q-1 92 23 72 M-23 134 Q0 145 23 133" fill="none" stroke="#ffe09a" stroke-width="5"/>
-      <g class="bd-arm bd-arm-left" style="transform-origin:-24px 74px" fill="#e4a06b">
-        <path d="M-28 68 Q-47 66 -64 84 L-91 62 L-101 75 Q-70 108 -59 101 L-18 85Z"/>
-        <path d="M-101 76 Q-116 55 -111 28 L-108 12 Q-105 5 -102 13 L-102 26 L-94 15 Q-88 12 -91 20 L-98 38 Q-100 52 -88 63Z"/>
-        <path d="M-103 38 L-94 39" fill="none" stroke="#ffe09a" stroke-width="6"/>
-      </g>
-      <g class="bd-arm bd-arm-right" style="transform-origin:22px 74px" fill="#e4a06b">
-        <path d="M20 65 Q47 52 62 23 L76 29 Q66 62 26 85Z"/>
-        <path d="M61 25 Q63 2 54 -17 L50 -31 Q51 -38 55 -32 L62 -22 L66 -38 Q70 -43 72 -36 L70 -18 Q83 9 76 30Z"/>
-        <path d="M56 -13 L69 -17" fill="none" stroke="#ffe09a" stroke-width="6"/>
-      </g>
-      ${male
-        ? `<path d="M-29 160 L-66 239 L-50 302 L-29 302 L-36 243 L-4 202 L19 240 L39 298 L60 290 L42 232 L32 160Z" fill="#f6c778"/><path d="M-5 174 L-26 240 L-13 263 L2 212 L28 244" fill="none" stroke="#bd7640" stroke-width="4"/><g class="bd-costume-fan" style="transform-origin:0px 148px"><path d="M-30 135 L-58 191 Q0 217 56 187 L29 134Z" fill="#e98c38"/><path d="M-55 185 Q0 208 53 183" fill="none" stroke="#ffd579" stroke-width="7"/></g>`
-        : `<path d="M-44 252 L-48 305 L-29 307 L-17 258 M29 258 L47 306 L64 300 L51 249" fill="#e4a06b"/><g class="bd-costume-fan" style="transform-origin:0px 148px"><path d="M-28 141 Q-57 173 -108 254 Q0 307 111 252 Q58 177 28 141Z" fill="#cf3c77"/><path d="M-55 176 Q0 195 57 176 L80 211 Q0 241 -81 212Z" fill="#f5963d"/><path d="M-105 250 Q0 292 107 249" fill="none" stroke="#ffd270" stroke-width="10"/>${repeat(9, (i) => `<path d="M${(i - 4) * 21} ${251 - Math.abs(i - 4) * 1.6} l-4 -8 l4 -8 l4 8Z" fill="#ffdc8c" stroke="none"/>`)}<path d="M0 154 Q-29 223 -32 272 M11 156 Q48 228 58 267" fill="none" stroke="#f5a75d" stroke-width="3" opacity=".6"/></g>`}
-      <path d="M-50 300 Q-77 309 -75 318 L-27 316 L-28 303Z M45 298 L36 316 Q53 325 79 315 L62 299Z" fill="#672741"/>
-      <path d="M-26 58 Q-3 114 49 153 L59 143 Q19 115 7 61Z" fill="#ffc95c" opacity=".95"/>
-    </g>
   </g>`;
 }
 
@@ -200,7 +121,6 @@ function folkSvg() {
     ${swag(false)}${swag(true)}
     ${rosette(kind, 110, 320, 1.1)}${rosette(kind, 1490, 320, 1.1, -8)}
     ${rosette(kind, 305, 785, 0.65, -4)}${rosette(kind, 1295, 785, 0.65, -12)}
-    ${folkDancer(190, 400, false, 0)}${folkDancer(1410, 400, true, -0.6, true)}
     ${dhol(135, 772, -16, 0)}${dhol(1465, 772, 16, -0.6)}
     <path d="M0 875 Q190 798 380 867 M1220 867 Q1410 798 1600 875" fill="none" stroke="#efb84f" stroke-width="3" stroke-dasharray="3 13" opacity=".55"/>
   </svg>`;
@@ -236,7 +156,6 @@ function templeSvg() {
     <g transform="translate(155 342)"><g class="bd-lotus-medallion"><circle r="71" fill="none" stroke="#c69e62" stroke-width="2"/><circle r="62" fill="none" stroke="#c69e62" stroke-dasharray="2 8"/><use href="#temple-lotus" transform="scale(.78)"/></g></g>
     <g transform="translate(1445 342)"><g class="bd-lotus-medallion" style="--beat-delay:-3s"><circle r="71" fill="none" stroke="#c69e62" stroke-width="2"/><circle r="62" fill="none" stroke="#c69e62" stroke-dasharray="2 8"/><use href="#temple-lotus" transform="scale(.78)"/></g></g>
     <g class="bd-light-sweep" fill="none" stroke="#efc77f" stroke-width="3" opacity=".45"><path d="M15 727 C306 699 265 430 56 480 C-78 515 104 708 321 609"/><path d="M1585 727 C1294 699 1335 430 1544 480 C1678 515 1496 708 1279 609"/></g>
-    ${dancer(kind, 163, 444, 1.02, "open", 0)}${dancer(kind, 1437, 444, 1.02, "raised", -2.8, true)}
     ${diya(80, 810, 1, 0)}${diya(278, 810, 0.8, -0.9)}${diya(1520, 810, 1, -1.7)}${diya(1322, 810, 0.8, -2.2)}
   </svg>`;
 }
@@ -261,7 +180,6 @@ function classicalSvg() {
     ${halo(154)}${halo(1446)}
     ${palm(false)}${palm(true)}
     <g class="bd-lotus-corner" opacity=".6"><use href="#classical-lotus" transform="translate(178 242) scale(.9)"/><use href="#classical-lotus" transform="translate(1422 242) scale(.9)"/></g>
-    ${dancer(kind, 184, 354, 1.36, "raised", 0)}${dancer(kind, 1416, 354, 1.36, "open", -1.5, true)}
     ${ghungrooCluster(kind, 105, 831, 1.05, 0)}${ghungrooCluster(kind, 303, 808, 0.75, -1.2)}
     ${ghungrooCluster(kind, 1495, 831, 1.05, -2)}${ghungrooCluster(kind, 1297, 808, 0.75, -0.7)}
     <g opacity=".65"><use href="#classical-ghungroo" transform="translate(54 715) rotate(-17) scale(.8)"/><use href="#classical-ghungroo" transform="translate(1546 715) rotate(17) scale(.8)"/></g>

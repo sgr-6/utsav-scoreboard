@@ -272,7 +272,11 @@ function copyIfChanged(source, destination) {
   } catch {
     same = false;
   }
-  if (!same) fs.copyFileSync(source, destination);
+  if (!same) {
+    fs.copyFileSync(source, destination);
+    return true;
+  }
+  return false;
 }
 
 function cleanCopies(directory, keep) {
@@ -284,7 +288,12 @@ function cleanCopies(directory, keep) {
   }
 }
 
-function scanTheme(theme, allTokens) {
+function previousTrackMap(previous, themeId) {
+  const theme = (previous?.themes || []).find((item) => item.id === themeId);
+  return new Map((theme?.tracks || []).map((track) => [track.fileName, track]));
+}
+
+function scanTheme(theme, allTokens, previous) {
   const sourceFolder = path.join(SOURCE_DIR, theme.folder);
   const entry = {
     id: theme.id,
@@ -313,6 +322,7 @@ function scanTheme(theme, allTokens) {
   }
 
   const ownTokens = themeTokens(theme);
+  const previousTracks = previousTrackMap(previous, theme.id);
   const usedIds = new Set();
   const destinationFolder = path.join(OUT_AUDIO, theme.id);
   ensureDir(destinationFolder);
@@ -333,11 +343,15 @@ function scanTheme(theme, allTokens) {
     }
 
     const destination = path.join(destinationFolder, fileName);
-    copyIfChanged(file, destination);
+    const copied = copyIfChanged(file, destination);
     keep.add(fileName);
 
-    const durationSec = probeDuration(destination);
-    const loudnessLufs = measureLoudness(destination);
+    // Reuse the previous measurement for an unchanged file, so running a scan
+    // without ffmpeg on PATH does not silently reset loudness gain to 1.
+    const stale = copied ? null : previousTracks.get(fileName);
+    const durationSec = probeDuration(destination) ?? (Number.isFinite(stale?.durationSec) ? stale.durationSec : null);
+    const measuredLoudness = measureLoudness(destination);
+    const loudnessLufs = measuredLoudness !== null ? measuredLoudness : Number.isFinite(stale?.loudnessLufs) ? stale.loudnessLufs : null;
     if (!durationSec) warn(`Theme "${theme.id}": could not measure duration of ${fileName}.`);
     entry.tracks.push({
       id,
@@ -353,6 +367,9 @@ function scanTheme(theme, allTokens) {
     log(`${theme.id}/${fileName}: ${durationSec ? durationSec.toFixed(2) + "s" : "duration ?"} ${loudnessLufs === null ? "loudness ?" : loudnessLufs.toFixed(1) + " LUFS"}`);
   });
 
+  if (entry.defaultTrackId && !entry.tracks.some((track) => track.id === entry.defaultTrackId)) {
+    warn(`Theme "${theme.id}": defaultTrackId "${entry.defaultTrackId}" matches no track id. The app will use the first track instead.`);
+  }
   cleanCopies(destinationFolder, keep);
   return entry;
 }
@@ -381,8 +398,14 @@ function main() {
   }
 
   ensureDir(OUT_AUDIO);
+  let previous = null;
+  try {
+    previous = readJson(OUT_MANIFEST);
+  } catch {
+    previous = null;
+  }
   const themes = themesConfig
-    .map((theme) => scanTheme(theme, allTokens))
+    .map((theme) => scanTheme(theme, allTokens, previous))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
   const configuredIds = new Set(themes.map((theme) => theme.id));

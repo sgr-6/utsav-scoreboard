@@ -94,7 +94,6 @@ backend.onView((view) => {
   if (view && view.config) {
     if (view.config.musicVolume !== undefined) music.setVolume(view.config.musicVolume);
     if (view.config.musicMuted !== undefined) music.setMuted(view.config.musicMuted);
-    if (view.config.countdownMode !== undefined) music.setCountdownMode(view.config.countdownMode);
     sound.setAudioConfig(view.config);
   }
   if (surface) surface.render(view);

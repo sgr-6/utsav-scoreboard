@@ -29,7 +29,6 @@ class StageMusic {
     this.ducked = false;
     this.silent = false;
     this.applauseStarted = false;
-    this.countdownMode = "original";
     this.unlocked = false;
     this.loading = null;
     this.starting = null;
@@ -374,10 +373,10 @@ class StageMusic {
     const wasPhase = this.phase;
     this.phase = phase;
     if (phase !== wasPhase || newReveal) this.applauseStarted = false;
-    const loopDuringCountdown = phase === "SCORE_COUNTDOWN" && this.countdownMode === "original";
     const reveal = phase === "SCORE_REVEAL" || phase === "RESULT_HOLD";
-    this.ducked = loopDuringCountdown;
-    this.silent = phase === "PERFORMANCE" || (reveal && !this.applauseStarted) || (phase === "SCORE_COUNTDOWN" && !loopDuringCountdown);
+    // The countdown film carries its own audio; theme music stays silent under it.
+    this.ducked = false;
+    this.silent = phase === "PERFORMANCE" || phase === "SCORE_COUNTDOWN" || (reveal && !this.applauseStarted);
     if (Number.isFinite(Number(gain)) && Number(gain) > 0) {
       this.trackGainValue = Number(gain);
       if (this.trackGainNode) this.trackGainNode.gain.value = this.trackGainValue;
@@ -435,13 +434,6 @@ class StageMusic {
     this.ensureGain();
     if (firstTime) this.prepare().then(() => { if (this.isActiveScene()) this.play(FADE_SEC); });
     else if (!this.source && this.isActiveScene()) this.play(FADE_SEC);
-  }
-
-  setCountdownMode(mode) {
-    const next = mode === "heartbeat" || mode === "video" ? mode : "original";
-    if (next === this.countdownMode) return;
-    // Applies to the next countdown only; a running countdown keeps its starting mode.
-    this.countdownMode = next;
   }
 
   setVolume(value) {
