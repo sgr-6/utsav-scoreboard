@@ -518,7 +518,7 @@ describe("cinematic stage renderers", () => {
       expect(intro).toContain('class="cinema-header"');
       expect(intro).toContain("Annual Day &amp; UTSAV");
       expect(intro).toContain(`aria-label="${heading}"`);
-      expect(intro).toContain('<div class="cinema-title-dance">Dance</div>');
+      expect(intro).toContain('<div class="cinema-title-dance"><span class="cinema-title-word">Dance</span></div>');
       expect(intro).toContain('<div class="cinema-brand">BGS</div>');
       expect(intro).toContain(`src="${asset}"`);
       expect(intro).toContain(`--cinema-photo:url('${asset}')`);
