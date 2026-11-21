@@ -93,6 +93,35 @@ function mp4HeaderDuration(file) {
   }
 }
 
+/** Display size straight from the video track's tkhd box (16.16 fixed point). */
+function mp4HeaderSize(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const limit = Math.min(fs.fstatSync(fd).size, 4 * 1024 * 1024);
+    const buffer = Buffer.alloc(limit);
+    fs.readSync(fd, buffer, 0, limit, 0);
+    let index = 0;
+    while ((index = buffer.indexOf("tkhd", index, "ascii")) >= 0) {
+      const boxStart = index - 4;
+      if (boxStart >= 0) {
+        const boxSize = buffer.readUInt32BE(boxStart);
+        const end = boxStart + boxSize;
+        if (boxSize >= 8 && end <= buffer.length) {
+          const width = buffer.readUInt32BE(end - 8) / 65536;
+          const height = buffer.readUInt32BE(end - 4) / 65536;
+          if (width >= 1 && height >= 1) return { width: Math.round(width), height: Math.round(height) };
+        }
+      }
+      index += 4;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function readSidecar(file) {
   const sidecar = file.slice(0, -path.extname(file).length) + ".json";
   if (!fs.existsSync(sidecar)) return {};
@@ -153,6 +182,7 @@ function scanCategory(category, previousVideos) {
     const stale = previousVideos.get(`${category}/${fileName}`);
     const unchanged = stale && stale.size === stat.size && stale.mtimeMs === stat.mtimeMs;
     const probed = probeVideo(file);
+    const header = path.extname(fileName).toLowerCase() !== ".webm" ? mp4HeaderSize(file) : null;
     const durationSec =
       (probed && probed.durationSec) ??
       (path.extname(fileName).toLowerCase() !== ".webm" ? mp4HeaderDuration(file) : null) ??
@@ -167,8 +197,8 @@ function scanCategory(category, previousVideos) {
       path: `/video/countdown/${category}/${fileName}`,
       name: titleize(base),
       durationSec: durationSec ? Math.round(durationSec * 1000) / 1000 : null,
-      width: (probed && probed.width) || (unchanged ? stale.width : null) || null,
-      height: (probed && probed.height) || (unchanged ? stale.height : null) || null,
+      width: (probed && probed.width) || (header && header.width) || (unchanged ? stale.width : null) || null,
+      height: (probed && probed.height) || (header && header.height) || (unchanged ? stale.height : null) || null,
       fps: (probed && probed.fps) || (unchanged ? stale.fps : null) || null,
       size: stat.size,
       mtimeMs: stat.mtimeMs,
@@ -182,7 +212,7 @@ function scanCategory(category, previousVideos) {
 function main() {
   log(`folder : ${SCAN_DIR}`);
   log(`tools  : ffprobe ${hasFfprobe ? "yes" : "no"}`);
-  if (!hasFfprobe) warn("ffprobe is not on PATH: resolution is unknown and duration comes from the MP4 header. Set FFPROBE_PATH and run npm run video:scan again for full metadata.");
+  if (!hasFfprobe) warn("ffprobe is not on PATH: duration and resolution come from the MP4 header, frame rate stays unknown. Set FFPROBE_PATH and run npm run video:scan again for full metadata.");
 
   let previous = null;
   try {

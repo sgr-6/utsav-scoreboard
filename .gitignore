@@ -12,3 +12,6 @@ firebase-debug.log
 server/.show-data.json
 server/.show-secrets.json
 server/.show-snapshots/
+
+# Pre-replacement media kept until the operator confirms the new files
+backups/
