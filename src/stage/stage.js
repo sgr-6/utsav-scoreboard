@@ -302,7 +302,10 @@ export function createStage({ root, backend, fx, sound }) {
     }
   }
 
-  function namePlate(entry, eventType, { compact = false } = {}) {
+  function namePlate(entry, eventType, { compact = false, college = false } = {}) {
+    const collegeLine = college && entry.college
+      ? `<div class="np-college">${escapeHtml(entry.college)}</div>`
+      : "";
     return `
       <div class="nameplate ${compact ? "nameplate-compact" : ""}">
         ${glints(NAME_GLINTS)}
@@ -311,6 +314,7 @@ export function createStage({ root, backend, fx, sound }) {
           <span class="np-event-label">${escapeHtml(typeLabel(eventType))}</span>
         </div>
         <h2 class="np-team">${escapeHtml(entry.teamName || "")}</h2>
+        ${collegeLine}
       </div>`;
   }
 
@@ -460,7 +464,8 @@ export function createStage({ root, backend, fx, sound }) {
     return `
       ${renderBackdrop(pack, "show")}
       <div class="phase-reveal">
-        ${namePlate(entry, eventType, { compact: true })}
+        ${namePlate(entry, eventType, { compact: true, college: true })}
+        <div class="reveal-aura" aria-hidden="true"></div>
         <div class="reveal-stage">
           ${medallion("reveal-guru")}
           <div class="sr-total">

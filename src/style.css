@@ -181,7 +181,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   aspect-ratio: 1;
 }
 .standby-guru { width: calc(330px * var(--stage-scale)); }
-.reveal-guru { width: calc(300px * var(--stage-scale)); }
+.reveal-guru { width: calc(380px * var(--stage-scale)); }
 .judging-guru { width: calc(360px * var(--stage-scale)); }
 .standby-guru::before, .reveal-guru::before, .judging-guru::before {
   content: ""; position: absolute; inset: -28%; z-index: -1; border-radius: 50%;
@@ -246,6 +246,13 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .nameplate-compact { gap: calc(10px * var(--stage-scale)); }
 .nameplate-compact .np-event-label { font-size: calc(32px * var(--stage-scale)); letter-spacing: 0.14em; }
 .nameplate-compact .np-team { font-size: calc(54px * var(--stage-scale)); }
+.np-college {
+  max-width: 100%; margin-top: calc(2px * var(--stage-scale)); text-align: center;
+  font-family: var(--font-display); font-weight: 700;
+  font-size: calc(30px * var(--stage-scale)); letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--pk-accent); overflow-wrap: anywhere; text-wrap: balance;
+  text-shadow: 0 0 calc(22px * var(--stage-scale)) var(--pk-glow), 0 calc(2px * var(--stage-scale)) calc(10px * var(--stage-scale)) rgba(0, 0, 0, 0.55);
+}
 
 .perf-frame {
   position: absolute; left: 0; right: 0; bottom: calc(118px * var(--stage-scale));
@@ -784,7 +791,18 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 
 /* score reveal */
-.phase-reveal { justify-content: center; gap: calc(14px * var(--stage-scale)); }
+.phase-reveal { position: relative; isolation: isolate; justify-content: center; gap: calc(14px * var(--stage-scale)); }
+.phase-reveal .nameplate-compact { gap: calc(8px * var(--stage-scale)); }
+.phase-reveal .nameplate-compact .np-event-label { font-size: calc(46px * var(--stage-scale)); letter-spacing: 0.2em; }
+.phase-reveal .nameplate-compact .np-team { font-size: calc(56px * var(--stage-scale)); }
+/* Warm pool of light behind the badge and a soft edge vignette; both sit under the
+   content so the score stays legible while the theme scenery still shows through. */
+.reveal-aura {
+  position: absolute; inset: 4% 4% 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(52% 48% at 50% 58%, rgba(255, 205, 110, 0.18) 0%, rgba(255, 176, 66, 0.07) 46%, transparent 72%),
+    radial-gradient(78% 68% at 50% 50%, transparent 54%, rgba(10, 2, 14, 0.4) 100%);
+}
 .reveal-stage {
   display: grid; grid-template-columns: auto auto auto; align-items: center;
   justify-content: center; gap: calc(52px * var(--stage-scale)); width: 100%;
