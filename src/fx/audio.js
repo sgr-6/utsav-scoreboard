@@ -142,8 +142,52 @@ class SoundEffects {
     })().finally(() => this.cueLoading.delete(name));
     this.cueLoading.set(name, loading);
     const buffer = await loading;
-    if (buffer) this.cueBuffers.set(name, buffer);
-    return buffer;
+    if (buffer) this.cueBuffers.set(name, this.prepareCue(name, buffer));
+    return this.cueBuffers.get(name) || null;
+  }
+
+  /**
+   * Applause is delivered as a raw recording: drop the lead-in silence and bring its
+   * loudness in line with the mastered ceremony cues. RMS-matched, then peak-capped.
+   */
+  prepareCue(name, buffer) {
+    if (name !== "applause" || !buffer || typeof buffer.getChannelData !== "function" || !this.ctx) return buffer;
+    const channels = [];
+    for (let c = 0; c < buffer.numberOfChannels; c++) channels.push(buffer.getChannelData(c));
+    const length = buffer.length;
+    if (!length || !channels.length) return buffer;
+
+    const silence = 0.004;
+    let firstSound = -1;
+    let peak = 0;
+    let sum = 0;
+    for (let i = 0; i < length; i++) {
+      let heard = false;
+      for (const data of channels) {
+        const value = Math.abs(data[i]);
+        if (value > peak) peak = value;
+        sum += value * value;
+        if (value > silence) heard = true;
+      }
+      if (heard && firstSound < 0) firstSound = i;
+    }
+    if (firstSound < 0) return buffer;
+
+    const sampleRate = buffer.sampleRate || this.ctx.sampleRate;
+    const trimStart = Math.max(0, firstSound - Math.round(sampleRate * 0.02));
+    const rms = Math.sqrt(sum / (length * channels.length));
+    let gain = rms > 0.0001 ? 0.14 / rms : 1;
+    gain = Math.min(Math.max(gain, 0.35), 3.5);
+    if (peak * gain > 0.95) gain = 0.95 / peak;
+    if (trimStart === 0 && Math.abs(gain - 1) < 0.02) return buffer;
+
+    const out = this.ctx.createBuffer(channels.length, length - trimStart, sampleRate);
+    for (let c = 0; c < channels.length; c++) {
+      const source = channels[c];
+      const target = out.getChannelData(c);
+      for (let i = 0; i < target.length; i++) target[i] = source[i + trimStart] * gain;
+    }
+    return out;
   }
 
   playCueTo(busName, name, { volume = 1, offset = 0, duration = 0, isCurrent = () => true } = {}) {

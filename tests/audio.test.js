@@ -100,6 +100,27 @@ describe("ceremony audio cues", () => {
     vi.unstubAllGlobals();
   });
 
+  it("trims lead-in silence and loudness-matches only the applause recording", () => {
+    const rate = 1000;
+    const data = new Float32Array(3000);
+    for (let i = 1000; i < data.length; i++) data[i] = Math.sin(i) * 0.05;
+    const buffer = { duration: 3, sampleRate: rate, length: data.length, numberOfChannels: 1, getChannelData: () => data };
+    sound.ctx.createBuffer = (channelCount, length, sampleRate) => {
+      const out = new Float32Array(length);
+      return { length, sampleRate, numberOfChannels: channelCount, duration: length / sampleRate, getChannelData: () => out };
+    };
+
+    const prepared = sound.prepareCue("applause", buffer);
+    expect(prepared.length).toBeLessThan(buffer.length);
+    expect(prepared.sampleRate).toBe(rate);
+    const out = prepared.getChannelData(0);
+    const firstSound = out.findIndex((value) => Math.abs(value) > 0.004);
+    expect(firstSound).toBeGreaterThanOrEqual(0);
+    expect(firstSound).toBeLessThan(40);
+    expect(Math.max(...out.map((value) => Math.abs(value)))).toBeLessThanOrEqual(0.95);
+    expect(sound.prepareCue("reveal_bang", buffer)).toBe(buffer);
+  });
+
   it("plays one bang and the entire applause cue at the source speed", async () => {
     sound.playBang("judge");
     sound.playApplause();
