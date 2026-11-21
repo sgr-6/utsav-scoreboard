@@ -113,13 +113,17 @@ export function createStage({ root, backend, fx, sound }) {
     cancelAnimationFrame(scaleFrame);
     scaleFrame = requestAnimationFrame(() => {
       applyScale();
+      fitCinemaTitle();
       fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
     });
   };
   window.addEventListener("resize", onResize);
   applyScale();
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(() => fitLeaderboardPage(scene.querySelector(".lb-page.is-current")));
+    document.fonts.ready.then(() => {
+      fitCinemaTitle();
+      fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
+    });
   }
 
   // Decorative animations are wasted GPU work on a hidden tab; pause them.
@@ -703,6 +707,19 @@ export function createStage({ root, backend, fx, sound }) {
     });
   }
 
+  /* The ornamental rule under "Dance" follows the word's rendered width, so it stays
+     centred and close for every theme name and projector scale. */
+  function fitCinemaTitle() {
+    const word = scene.querySelector(".cinema-title-word");
+    const rule = scene.querySelector(".cinema-title-rule");
+    const title = word && word.closest(".cinema-title");
+    if (!word || !rule || !title) return;
+    const wordWidth = word.offsetWidth;
+    const hostWidth = title.offsetWidth;
+    if (!wordWidth || !hostWidth) return;
+    rule.style.setProperty("--cinema-rule-w", `${Math.min(wordWidth, hostWidth).toFixed(1)}px`);
+  }
+
   /* Long team/college names make rows taller; shrink the whole page just enough
      that six places never collide with the page counter. */
   function fitLeaderboardPage(page) {
@@ -907,6 +924,7 @@ export function createStage({ root, backend, fx, sound }) {
 
     const frameKey = backdropKind(pack);
     scene.innerHTML = html + overrideMarkup();
+    fitCinemaTitle();
     if (phase === PHASE.LEADERBOARD) fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
     if (frameKey !== lastFrameKey) {
       frame.innerHTML = stageBorder(pack);

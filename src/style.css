@@ -640,10 +640,21 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-floor { bottom: 15%; }
 .stage-scene > .cinematic-intro { padding: 0; animation: none; }
 .cinema-header {
-  position: absolute; top: calc(112px * var(--stage-scale)); left: 10%; width: 80%;
-  font-family: var(--cinema-script); font-size: calc(54px * var(--stage-scale)); line-height: 1.3;
-  color: #f6dca2; text-shadow: 0 2px 18px #0008;
+  position: absolute; top: calc(104px * var(--stage-scale)); left: 8%; width: 84%;
+  font-family: var(--cinema-display); font-size: calc(58px * var(--stage-scale)); font-weight: 600;
+  line-height: 1.16; letter-spacing: .045em; word-spacing: .18em; text-align: center;
+  color: #ffe9bd;
+  text-shadow: 0 3px 14px #000d, 0 1px 2px #000c, 0 0 calc(42px * var(--stage-scale)) #0009;
+  text-wrap: balance; overflow-wrap: anywhere;
+  isolation: isolate;
   animation: cinemaHeaderIn 1.1s ease .1s both;
+}
+/* Soft plate keeps the line readable over the moving backdrop without hiding it. */
+.cinema-header::before {
+  content: ""; position: absolute; z-index: -1;
+  inset: calc(-30px * var(--stage-scale)) calc(-60px * var(--stage-scale));
+  background: radial-gradient(ellipse at center, rgba(18, 4, 22, .62), rgba(18, 4, 22, .22) 58%, transparent 78%);
+  filter: blur(calc(10px * var(--stage-scale)));
 }
 .cinema-composition {
   position: absolute; top: 50%; left: 50%; width: calc(1920px * var(--stage-scale)); height: calc(1080px * var(--stage-scale));
@@ -680,18 +691,24 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .cinema-title-category span { display: inline-block; animation: cinemaLetterIn .8s var(--pk-easing) var(--letter-delay) both; }
 .cinema-title-long .cinema-title-category { font-size: calc(78px * var(--stage-scale)); letter-spacing: .03em; line-height: 1.15; }
 .cinema-title-dance {
-  font-family: var(--cinema-script); font-size: calc(225px * var(--stage-scale)); line-height: 1.25; font-weight: 400;
-  color: var(--pk-primary); margin-top: calc(-2px * var(--stage-scale));
+  font-family: var(--cinema-script); font-size: calc(225px * var(--stage-scale)); line-height: .9; font-weight: 400;
+  color: var(--pk-primary); margin-top: calc(-2px * var(--stage-scale)); padding-bottom: calc(10px * var(--stage-scale));
   text-shadow: 0 0 calc(48px * var(--stage-scale)) var(--pk-glow);
   animation: cinemaDanceIn 1.25s var(--pk-easing) 1.5s both;
 }
-.cinema-title-rule { display: flex; align-items: center; justify-content: center; gap: calc(18px * var(--stage-scale)); margin: calc(12px * var(--stage-scale)) 18% 0; color: var(--pk-accent); animation: cinemaRuleIn 1.3s ease 2.4s both; }
-.cinema-title-rule span { width: 44%; height: 1px; background: linear-gradient(90deg, transparent, currentColor); }
+.cinema-title-word { display: inline-block; }
+/* Width is measured from the word itself by the stage so the rule tracks any theme name. */
+.cinema-title-rule { display: flex; align-items: center; justify-content: center; gap: calc(14px * var(--stage-scale)); width: var(--cinema-rule-w, 72%); margin: calc(2px * var(--stage-scale)) auto 0; color: var(--pk-accent); animation: cinemaRuleIn 1.3s ease 2.4s both; }
+.cinema-title-rule span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, currentColor); }
 .cinema-title-rule span:last-child { transform: scaleX(-1); }
 .cinema-title-rule i { width: calc(10px * var(--stage-scale)); height: calc(10px * var(--stage-scale)); border: 1px solid currentColor; transform: rotate(45deg); }
 .cinema-brand {
-  position: absolute; bottom: calc(135px * var(--stage-scale)); left: 12%; width: 76%;
-  font-family: var(--cinema-display); font-size: calc(26px * var(--stage-scale)); letter-spacing: .3em; text-transform: uppercase; color: var(--pk-accent);
+  position: absolute; bottom: calc(118px * var(--stage-scale)); left: 6%; width: 88%;
+  font-family: var(--cinema-display); font-size: calc(32px * var(--stage-scale)); font-weight: 500;
+  line-height: 1.24; letter-spacing: .14em; text-transform: uppercase; text-align: center;
+  color: #ffe9c7;
+  text-shadow: 0 2px 12px #000c, 0 0 calc(28px * var(--stage-scale)) #0009;
+  text-wrap: balance; overflow-wrap: anywhere;
   animation: cinemaHeaderIn 1s ease 2.7s both;
 }
 .stage-root[data-typography="original"] .cinema-header { font-size: calc(32px * var(--stage-scale)); }

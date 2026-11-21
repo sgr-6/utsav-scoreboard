@@ -65,7 +65,7 @@ export function renderCinematicIntro({ pack, label, config = {} }) {
       </div>
       <div class="cinema-title ${heading.length > 10 ? "cinema-title-long" : ""}">
         <h1 class="cinema-title-category" aria-label="${escapeHtml(heading)}">${letters}</h1>
-        <div class="cinema-title-dance">Dance</div>
+        <div class="cinema-title-dance"><span class="cinema-title-word">Dance</span></div>
         <div class="cinema-title-rule" aria-hidden="true"><span></span><i></i><span></span></div>
       </div>
     </div>
