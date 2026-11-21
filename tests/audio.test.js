@@ -326,7 +326,7 @@ describe("ceremony audio cues", () => {
 describe("countdown audio unlock", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("retries a blocked heartbeat even when muted video already plays", () => {
+  it("never layers a heartbeat under the countdown film", () => {
     sound.heartbeatSource = null;
     sound.heartbeatSynthActive = false;
     const heartbeat = vi.spyOn(sound, "startCountdownHeartbeat").mockResolvedValue(false);
@@ -338,14 +338,14 @@ describe("countdown audio unlock", () => {
       addEventListener: vi.fn(), removeEventListener: vi.fn(),
     };
     const container = { innerHTML: "", querySelector: (selector) => selector === ".countdown-video" ? video : null };
-    const countdown = mountCountdown(container, { mode: "heartbeat" });
+    const countdown = mountCountdown(container, {});
     try {
-      expect(heartbeat).toHaveBeenCalledOnce();
+      expect(heartbeat).not.toHaveBeenCalled();
       countdown.retryPlayback();
-      expect(heartbeat).toHaveBeenCalledTimes(2);
+      expect(heartbeat).not.toHaveBeenCalled();
       countdown.setPaused(true);
       countdown.retryPlayback();
-      expect(heartbeat).toHaveBeenCalledTimes(2);
+      expect(heartbeat).not.toHaveBeenCalled();
     } finally {
       countdown.destroy();
     }

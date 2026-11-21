@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-20T06:53:06.824Z",
+  "generatedAt": "2026-11-21T14:53:52.464Z",
   "source": "themewise audio",
   "targetLoudnessLufs": -16,
   "defaultThemeId": "semiclassical",
@@ -9,8 +9,8 @@
     "folk-dance": "folk"
   },
   "tools": {
-    "ffprobe": true,
-    "ffmpeg": true
+    "ffprobe": false,
+    "ffmpeg": false
   },
   "themes": [
     {
@@ -165,5 +165,7 @@
       ]
     }
   ],
-  "warnings": []
+  "warnings": [
+    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again."
+  ]
 }

@@ -39,6 +39,7 @@ export function createLocalAdapter() {
   const statusHandlers = new Set();
   const soundCheckHandlers = new Set();
   const previewHandlers = new Set();
+  const stageReportHandlers = new Set();
 
   const setStatus = (next) => {
     if (next === status) return;
@@ -109,6 +110,15 @@ export function createLocalAdapter() {
       }
       for (const handler of previewHandlers) handler(payload);
     });
+    stream.addEventListener("stagereport", (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      for (const handler of stageReportHandlers) handler(payload);
+    });
   }
 
   return {
@@ -159,6 +169,7 @@ export function createLocalAdapter() {
     backupUrl: () => (token ? `/api/backup.json?token=${encodeURIComponent(token)}` : null),
     soundCheck: (cue) => request("/api/soundcheck", { cue }),
     preview: (payload) => request("/api/preview", payload),
+    reportStage: (payload) => request("/api/stage-report", payload),
 
     onSoundCheck(handler) {
       soundCheckHandlers.add(handler);
@@ -168,6 +179,11 @@ export function createLocalAdapter() {
     onPreview(handler) {
       previewHandlers.add(handler);
       return () => previewHandlers.delete(handler);
+    },
+
+    onStageReport(handler) {
+      stageReportHandlers.add(handler);
+      return () => stageReportHandlers.delete(handler);
     },
 
     onView(handler) {

@@ -2,7 +2,8 @@
  * Operator countdown-video panel: one card per category (event type). The film
  * dropdown is auto-discovered from public/video/countdown/<category>/ via the
  * video manifest; start offset, reveal cue and volume persist in config.countdownVideos
- * and sync to every surface. Preview plays on the operator's device only.
+ * and sync to every surface. Preview plays on the operator's device, and optionally
+ * on the stage screen via the shared preview channel.
  */
 
 import {
@@ -32,24 +33,27 @@ export function countdownVideoMarkup() {
                 <video class="cv-preview-video" playsinline preload="auto"></video>
                 <div class="cv-preview-bar">
                   <span class="cv-preview-title"></span>
+                  <label class="cv-stage-toggle"><input type="checkbox" class="cv-stage" /> Play on stage</label>
                   <button class="btn btn-tiny" type="button" data-cv="pstop">Stop preview</button>
                 </div>
               </div>
             </div>`;
 }
 
-export function createCountdownVideoPanel({ root, getView, getAudioManifest, pushAudioConfig, notify }) {
+export function createCountdownVideoPanel({ root, backend, getView, getAudioManifest, pushAudioConfig, notify }) {
   const host = root.querySelector(".cv-categories");
   const warningsBox = root.querySelector(".cv-warnings");
   const previewBox = root.querySelector(".cv-preview");
   const previewVideo = root.querySelector(".cv-preview-video");
   const previewTitle = root.querySelector(".cv-preview-title");
+  const stageToggle = root.querySelector(".cv-stage");
   const stopButton = root.querySelector('[data-cv="pstop"]');
   const reloadButton = root.querySelector('[data-cv="reload"]');
 
   let videoManifest = null;
   let signature = "";
   let previewCategory = null;
+  let stagePreview = null;
 
   const formatTime = (seconds) => {
     const value = Number(seconds);
@@ -143,10 +147,18 @@ export function createCountdownVideoPanel({ root, getView, getAudioManifest, pus
     }
   }
 
+  function stopStagePreview() {
+    if (!stagePreview || !backend) return;
+    const { categoryId, videoId } = stagePreview;
+    stagePreview = null;
+    backend.preview({ kind: "countdown", action: "stop", categoryId, videoId }).catch(() => {});
+  }
+
   function stopPreview() {
     previewVideo.pause();
     previewBox.hidden = true;
     previewCategory = null;
+    stopStagePreview();
   }
 
   function playPreview(categoryId) {
@@ -155,6 +167,7 @@ export function createCountdownVideoPanel({ root, getView, getAudioManifest, pus
       notify("Pick a film for this category first.");
       return;
     }
+    stopPreview();
     previewCategory = categoryId;
     previewBox.hidden = false;
     previewTitle.textContent = `${resolved.video.name} · from ${resolved.startOffset}s`;
@@ -167,6 +180,19 @@ export function createCountdownVideoPanel({ root, getView, getAudioManifest, pus
     if (previewVideo.readyState >= 1) seek();
     else previewVideo.addEventListener("loadedmetadata", seek, { once: true });
     previewVideo.play().catch(() => notify("Preview blocked — click the panel once, then try again."));
+
+    if (stageToggle && stageToggle.checked && backend) {
+      const request = { kind: "countdown", action: "start", categoryId, videoId: resolved.video.id, startOffset: resolved.startOffset };
+      backend.preview(request)
+        .then((result) => {
+          if (!result || !result.stageClients) {
+            notify("No stage screen is connected for the stage preview.");
+            return;
+          }
+          stagePreview = { categoryId, videoId: resolved.video.id };
+        })
+        .catch((err) => notify(err.message));
+    }
   }
 
   function onField(event) {

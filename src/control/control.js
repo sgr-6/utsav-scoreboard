@@ -14,6 +14,7 @@ import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
+import { sound } from "../fx/audio.js";
 
 export function createControl({ root, backend, onRequireReload }) {
   let view = null;
@@ -66,6 +67,7 @@ export function createControl({ root, backend, onRequireReload }) {
           <button class="btn" data-act="${ACTION.PREVIOUS}">Previous</button>
           <button class="btn btn-primary" data-act="${ACTION.NEXT}">Next</button>
           <button class="btn" data-act="${ACTION.REPLAY_INTRO}">Replay intro</button>
+          <button class="btn" data-act="${ACTION.REPLAY_COUNTDOWN}">Replay countdown</button>
           <button class="btn" data-act="${ACTION.SKIP}">Skip</button>
           <button class="btn" data-act="pause">Pause</button>
           <button class="btn btn-accent" data-act="${ACTION.REVEAL_NOW}">Reveal now</button>
@@ -77,6 +79,7 @@ export function createControl({ root, backend, onRequireReload }) {
           <button class="btn" data-act="${ACTION.SHOW_LEADERBOARD}">Leaderboard</button>
           <label class="force-toggle"><input type="checkbox" data-act="force" /> Force (ignore missing scores)</label>
         </section>
+        <div class="stage-alerts" hidden></div>
 
         <main class="panel-main">
           <section class="col-now">
@@ -137,8 +140,10 @@ export function createControl({ root, backend, onRequireReload }) {
                 <button class="btn btn-tiny" type="button" data-soundcheck="bang">Test bang</button>
                 <button class="btn btn-tiny" type="button" data-soundcheck="applause">Test applause</button>
                 <button class="btn btn-tiny" type="button" data-soundcheck="heartbeat">Test heartbeat</button>
+                <button class="btn btn-tiny" type="button" data-audio-enable>Enable audio</button>
+                <span class="stage-audio-state" data-state="unknown">Stage audio: not checked</span>
               </div>
-              <p class="sound-check-hint">Enable sound once on the stage screen. Tests play there only. Music is silent during performances, score appearances and the countdown film.</p>
+              <p class="sound-check-hint">Click Enable audio (and click the stage screen once if the browser asks). Tests play there only. Music is silent during performances, score appearances and the countdown film.</p>
             </div>
             <div class="export-row">
               <a class="btn btn-ghost" data-act="export" href="#">Export CSV</a>
@@ -389,6 +394,18 @@ export function createControl({ root, backend, onRequireReload }) {
   });
 
   root.querySelector(".sound-check-row").addEventListener("click", async (event) => {
+    const enable = event.target.closest("[data-audio-enable]");
+    if (enable) {
+      sound.init(); // unlocks previews on this laptop
+      try {
+        const result = await backend.soundCheck("bang");
+        if (!result || !result.stageClients) notify("No stage screen is connected to this server.");
+        else notify("Audio cue sent. If a stage still says it needs a click, click that screen once.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+      return;
+    }
     const button = event.target.closest("[data-soundcheck]");
     if (!button) return;
     try {
@@ -399,6 +416,34 @@ export function createControl({ root, backend, onRequireReload }) {
       notify(err.message);
     }
   });
+
+  /* ------------------------------------------------- stage warnings + audio */
+
+  const stageAlerts = root.querySelector(".stage-alerts");
+  const audioState = root.querySelector(".stage-audio-state");
+  let stageAlertTimer = null;
+
+  function paintStageAudio(unlocked) {
+    if (!audioState) return;
+    audioState.dataset.state = unlocked ? "ok" : "warn";
+    audioState.textContent = unlocked ? "Stage audio: ready" : "Stage audio: needs one click on the stage screen";
+  }
+
+  function showStageAlert(message) {
+    if (!stageAlerts) return;
+    stageAlerts.textContent = message;
+    stageAlerts.hidden = false;
+    clearTimeout(stageAlertTimer);
+    stageAlertTimer = setTimeout(() => { stageAlerts.hidden = true; }, 20000);
+  }
+
+  const offStageReport = typeof backend.onStageReport === "function"
+    ? backend.onStageReport((payload) => {
+        if (!payload) return;
+        if (payload.type === "audio") paintStageAudio(Boolean(payload.unlocked));
+        else if (payload.type === "warning" && payload.message) showStageAlert(payload.message);
+      })
+    : null;
 
   root.querySelector(".mode-select").addEventListener("change", (event) => {
     setBackendMode(event.target.value);
@@ -682,6 +727,7 @@ export function createControl({ root, backend, onRequireReload }) {
 
   const countdownVideoPanel = createCountdownVideoPanel({
     root,
+    backend,
     getView: () => view,
     getAudioManifest: () => manifest,
     pushAudioConfig,
@@ -796,6 +842,8 @@ export function createControl({ root, backend, onRequireReload }) {
     destroy() {
       cancelHold();
       clearTimeout(audioTimer);
+      clearTimeout(stageAlertTimer);
+      if (offStageReport) offStageReport();
       libraryPanel.destroy();
       countdownVideoPanel.destroy();
       if (scoreEntry) scoreEntry.destroy();

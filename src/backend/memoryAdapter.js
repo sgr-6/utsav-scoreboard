@@ -50,6 +50,8 @@ export function createMemoryAdapter() {
 
   const viewHandlers = new Set();
   const statusHandlers = new Set();
+  const previewHandlers = new Set();
+  const stageReportHandlers = new Set();
 
   const orderedEntries = () => [...state.entries].sort((a, b) => a.order - b.order);
   const activeEntry = () => state.entries.find((e) => e.id === state.showState.entryId) || null;
@@ -236,7 +238,12 @@ export function createMemoryAdapter() {
           state.showState.entryId = ctx.entries[nextIndex].id;
         }
       }
-      if (result.phase === PHASE.SCORE_COUNTDOWN) {
+      if (result.replayCountdown && result.phase === PHASE.SCORE_COUNTDOWN) {
+        state.showState.paused = false;
+        state.showState.countdownStartedAt = Date.now();
+        state.showState.countdownPausedAt = null;
+        state.showState.countdownToken = (state.showState.countdownToken || 0) + 1;
+      } else if (result.phase === PHASE.SCORE_COUNTDOWN) {
         if (ctx.phase !== PHASE.SCORE_COUNTDOWN) {
           state.showState.countdownStartedAt = Date.now();
           state.showState.countdownPausedAt = null;
@@ -410,12 +417,26 @@ export function createMemoryAdapter() {
       if (role !== "operator") return fail("Operator only.");
       return Promise.resolve({ ok: true, stageClients: 0 });
     },
-    preview: () => {
+    preview(payload) {
       if (role !== "operator") return fail("Operator only.");
+      const event = payload || {};
+      setTimeout(() => { for (const handler of previewHandlers) handler(event); }, 0);
       return Promise.resolve({ ok: true, stageClients: 0 });
     },
+    reportStage(payload) {
+      if (!payload || !["warning", "audio"].includes(payload.type)) return fail("Unknown stage report type.");
+      setTimeout(() => { for (const handler of stageReportHandlers) handler(payload); }, 0);
+      return Promise.resolve({ ok: true });
+    },
     onSoundCheck: () => () => {},
-    onPreview: () => () => {},
+    onPreview(handler) {
+      previewHandlers.add(handler);
+      return () => previewHandlers.delete(handler);
+    },
+    onStageReport(handler) {
+      stageReportHandlers.add(handler);
+      return () => stageReportHandlers.delete(handler);
+    },
 
     onView(handler) {
       viewHandlers.add(handler);

@@ -7,11 +7,8 @@ export function mountCountdown(container, options = {}) {
     onComplete = () => {},
     startedAt = Date.now(),
     durationMs = COUNTDOWN_DURATION_MS,
-    mode: requestedMode = "original",
   } = options;
   const videoSrc = COUNTDOWN_VIDEOS.find((video) => video.id === normalizeCountdownVideo(options.video)).src;
-  const mode = requestedMode === "heartbeat" || requestedMode === "video" ? requestedMode : "original";
-  const heartbeat = mode !== "original";
 
   container.innerHTML = `
     <div class="countdown-wrap">
@@ -37,15 +34,9 @@ export function mountCountdown(container, options = {}) {
 
   function applyVideoAudio() {
     if (!video) return;
-    video.dataset.audioMode = mode;
-    const allowed = mode !== "heartbeat" && !sound.muted;
+    const allowed = !sound.muted;
     video.muted = !allowed || sound.countdownVideoVolume <= 0;
     video.volume = allowed ? sound.countdownVideoVolume : 0;
-  }
-
-  function startHeartbeat() {
-    if (!heartbeat || paused || finished) return;
-    sound.startCountdownHeartbeat({ elapsedSec: elapsed() / 1000, durationSec: durationMs / 1000 });
   }
 
   function clearTimers() {
@@ -96,7 +87,7 @@ export function mountCountdown(container, options = {}) {
   }
 
   function startFallbackAudio() {
-    if (mode === "heartbeat" || paused || finished) return;
+    if (paused || finished) return;
     sound.startCountdownBgm({ sourceUrl: videoSrc, elapsedSec: elapsed() / 1000 });
   }
 
@@ -185,7 +176,6 @@ export function mountCountdown(container, options = {}) {
   } else {
     startFallback();
   }
-  startHeartbeat();
   scheduleSafety();
 
   return {
@@ -208,7 +198,6 @@ export function mountCountdown(container, options = {}) {
       paused = false;
       pausedAt = null;
       scheduleSafety();
-      startHeartbeat();
       if (fallbackActive) {
         startFallbackAudio();
         tickFallback();
@@ -218,7 +207,6 @@ export function mountCountdown(container, options = {}) {
     },
     retryPlayback() {
       if (finished || paused) return;
-      if (heartbeat && !sound.heartbeatSource && !sound.heartbeatSynthActive) startHeartbeat();
       if (!video || !fallbackActive) return;
       clearTimeout(tickTimer);
       tickTimer = null;

@@ -22,6 +22,8 @@ import { renderBackdrop, backdropKind, stageBorder } from "./backdrops.js";
 import { shouldPlayReveal, shouldPlayLeaderboard } from "./revealGuard.js";
 import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
 import { mountCountdown } from "../show/countdown.js";
+import { createCountdownFilm, preloadFilm } from "./countdownFilm.js";
+import { loadVideoManifest, resolveCountdownVideo, findCountdownVideo } from "../show/countdownVideoConfig.js";
 import { music } from "../fx/music.js";
 import { escapeHtml } from "../util/html.js";
 
@@ -58,7 +60,11 @@ function writeGuard(key, value) {
 export function createStage({ root, backend, fx, sound }) {
   let view = null;
   let manifest = null;
+  let videoManifest = null;
   let countdown = null;
+  let film = null;
+  let previewFilm = null;
+  const sentWarnings = new Set();
   let revealTimers = [];
   let revealRun = 0;
   let lbTimer = null;
@@ -75,7 +81,11 @@ export function createStage({ root, backend, fx, sound }) {
   scene.className = "stage-scene";
   const frame = document.createElement("div");
   frame.className = "stage-frame";
-  layers.append(scene, frame);
+  // The countdown film lives in its own persistent host above the scene so it can
+  // crossfade into the reveal without being torn down by the phase re-render.
+  const filmLayer = document.createElement("div");
+  filmLayer.className = "stage-film-host";
+  layers.append(scene, frame, filmLayer);
   root.appendChild(layers);
 
   /* ------------------------------------------------------------ sparkles */
@@ -157,6 +167,129 @@ export function createStage({ root, backend, fx, sound }) {
       settings: scene ? scene.settings : undefined,
       gain: scene ? scene.gain : undefined,
     });
+  }
+
+  /* ---------------------------------------------------- countdown film */
+
+  function filmForEntry(entry) {
+    if (!view || !entry || !videoManifest) return null;
+    return resolveCountdownVideo(videoManifest, view.config, entry.eventTypeId);
+  }
+
+  function reportStage(payload) {
+    if (!backend || typeof backend.reportStage !== "function") return;
+    Promise.resolve(backend.reportStage(payload)).catch(() => {});
+  }
+
+  function reportStageWarning(message) {
+    const text = String(message || "").slice(0, 240);
+    if (!text || sentWarnings.has(text)) return;
+    sentWarnings.add(text);
+    reportStage({ type: "warning", message: text });
+  }
+
+  /** Standard countdown for categories with no film, or when the film fails. */
+  function mountFallbackCountdown() {
+    if (!view || view.showState.phase !== PHASE.SCORE_COUNTDOWN || countdown) return;
+    const host = layers.querySelector(".countdown-host");
+    if (!host) return;
+    const resolved = filmForEntry(activeEntry());
+    countdown = mountCountdown(host, {
+      onComplete: () => {},
+      startedAt: view.showState.countdownStartedAt,
+      durationMs: resolved ? resolved.durationMs : undefined,
+      paused: Boolean(view.showState.paused),
+      pausedAt: view.showState.countdownPausedAt,
+      video: view.config.countdownVideo,
+    });
+    if (view.showState.paused) countdown.setPaused(true);
+  }
+
+  function stopCountdownPreview() {
+    if (!previewFilm) return;
+    try { previewFilm.video.pause(); } catch { /* ignore */ }
+    try {
+      previewFilm.video.removeAttribute("src");
+      previewFilm.video.load();
+    } catch { /* ignore */ }
+    previewFilm.layer.remove();
+    previewFilm = null;
+  }
+
+  function startCountdownPreview(categoryId, videoId, startOffset) {
+    if (!videoManifest || !view) return;
+    // Never disturb a live countdown with a preview.
+    if (view.showState.phase === PHASE.SCORE_COUNTDOWN) return;
+    const resolved = resolveCountdownVideo(videoManifest, view.config, categoryId);
+    const useResolved = resolved && (!videoId || resolved.video.id === videoId);
+    const source = useResolved
+      ? { path: resolved.video.path, mtimeMs: resolved.video.mtimeMs, offset: resolved.startOffset, volume: resolved.volume }
+      : (() => {
+          const video = findCountdownVideo(videoManifest, categoryId, videoId);
+          if (!video) return null;
+          return { path: video.path, mtimeMs: video.mtimeMs, offset: video.startOffset, volume: 1 };
+        })();
+    if (!source) return;
+    // One preview at a time on the projector: a countdown film replaces a music preview.
+    music.previewStop();
+    stopCountdownPreview();
+
+    const layer = document.createElement("div");
+    layer.className = "stage-film stage-film-preview";
+    const el = document.createElement("video");
+    el.className = "stage-film-video";
+    el.setAttribute("playsinline", "");
+    el.preload = "auto";
+    el.src = `${source.path}?v=${source.mtimeMs}`;
+    const offset = Number.isFinite(Number(startOffset)) ? Number(startOffset) : source.offset;
+    const level = Math.min(1, Math.max(0, (Number(source.volume) || 1) * (Number(sound.countdownVideoVolume) || 1)));
+    el.muted = Boolean(sound.muted) || level <= 0;
+    el.volume = el.muted ? 0 : level;
+    const seek = () => { try { el.currentTime = offset; } catch { /* ignore */ } };
+    if (el.readyState >= 1) seek();
+    else el.addEventListener("loadedmetadata", seek, { once: true });
+    el.addEventListener("ended", stopCountdownPreview);
+    layer.appendChild(el);
+    filmLayer.appendChild(layer);
+    el.play().catch(() => {});
+    previewFilm = { layer, video: el };
+  }
+
+  function startCountdown() {
+    stopCountdownPreview();
+    const resolved = filmForEntry(activeEntry());
+    if (!resolved) {
+      mountFallbackCountdown();
+      return;
+    }
+    film = createCountdownFilm(filmLayer, {
+      onFailure: (kind, error) => {
+        const detail = error && error.message ? ` ${error.message}` : "";
+        reportStageWarning(`Countdown film unavailable (${kind}).${detail} Standard countdown in use.`);
+      },
+      onAutoplayBlocked: () => reportStage({ type: "audio", unlocked: false }),
+      onAudioReady: () => reportStage({ type: "audio", unlocked: true }),
+    });
+    const skew = Number(view.serverTime) ? Date.now() - Number(view.serverTime) : 0;
+    const startedAt = (Number(view.showState.countdownStartedAt) || Date.now()) + skew;
+    const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + skew : null;
+    film
+      .start({ film: resolved, startedAt, paused: Boolean(view.showState.paused), pausedAt })
+      .then((ok) => {
+        if (ok) return;
+        if (film) {
+          film.destroy();
+          film = null;
+        }
+        mountFallbackCountdown();
+      })
+      .catch(() => {
+        if (film) {
+          film.destroy();
+          film = null;
+        }
+        mountFallbackCountdown();
+      });
   }
 
   function paintParticles(pack) {
@@ -655,19 +788,9 @@ export function createStage({ root, backend, fx, sound }) {
     }
 
     if (phase === PHASE.SCORE_COUNTDOWN) {
-      const host = layers.querySelector(".countdown-host");
-      if (host) {
-        // The server advances the show when the countdown finishes; the stage only plays it.
-        countdown = mountCountdown(host, {
-          onComplete: () => {},
-          startedAt: view.showState.countdownStartedAt,
-          paused: Boolean(view.showState.paused),
-          pausedAt: view.showState.countdownPausedAt,
-          video: view.config.countdownVideo,
-          mode: view.config.countdownMode,
-        });
-        if (view.showState.paused) countdown.setPaused(true);
-      }
+      // The server advances the show when the countdown finishes; the stage only plays it.
+      // A category with its own film plays that; otherwise the standard countdown runs.
+      startCountdown();
       return;
     }
 
@@ -692,11 +815,18 @@ export function createStage({ root, backend, fx, sound }) {
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
     layers.dataset.typography = view.config.stageTypography === "original" ? "original" : "cinematic";
 
+    // Warm the upcoming film's blob while the entry approaches the countdown.
+    if (entry && (phase === PHASE.INTRO || phase === PHASE.PERFORMANCE || phase === PHASE.JUDGING)) {
+      const upcoming = filmForEntry(entry);
+      if (upcoming) preloadFilm(upcoming).catch(() => {});
+    }
+
     const signature = {
       phase,
       entryId: entry ? entry.id : null,
       replayToken: view.showState.replayToken || 0,
       revealToken: view.showState.revealToken || 0,
+      countdownToken: view.showState.countdownToken || 0,
     };
     const { festName, occasion, primaryBrand, footer, themeNames } = view.config;
     const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames } });
@@ -705,13 +835,16 @@ export function createStage({ root, backend, fx, sound }) {
       signature.phase !== lastRendered.phase ||
       signature.entryId !== lastRendered.entryId ||
       signature.replayToken !== lastRendered.replayToken ||
-      signature.revealToken !== lastRendered.revealToken;
+      signature.revealToken !== lastRendered.revealToken ||
+      // A replay restarts the film on the same phase; the token makes it structural.
+      signature.countdownToken !== lastRendered.countdownToken;
     const contentChanged = content !== lastRendered.content;
 
     if (!structural && !contentChanged) {
       applySceneMusic(phase, pack);
       layers.classList.toggle("is-paused", Boolean(view.showState.paused));
       if (countdown) countdown.setPaused(Boolean(view.showState.paused));
+      if (film) film.setPaused(Boolean(view.showState.paused));
       return;
     }
 
@@ -719,7 +852,22 @@ export function createStage({ root, backend, fx, sound }) {
     if (!structural && phase === PHASE.SCORE_COUNTDOWN) {
       layers.classList.toggle("is-paused", Boolean(view.showState.paused));
       if (countdown) countdown.setPaused(Boolean(view.showState.paused));
+      if (film) film.setPaused(Boolean(view.showState.paused));
       return;
+    }
+
+    if (film) {
+      if (phase === PHASE.SCORE_REVEAL && lastRendered.phase === PHASE.SCORE_COUNTDOWN) {
+        // Crossfade the picture into the reveal and let the film's sound tail finish.
+        film.reveal();
+      } else if (phase === PHASE.JUDGING) {
+        // Abort fades out over 0.3 s before the judging screen shows.
+        film.abort();
+        film = null;
+      } else {
+        film.destroy();
+        film = null;
+      }
     }
 
     if (countdown) {
@@ -769,7 +917,8 @@ export function createStage({ root, backend, fx, sound }) {
     if (structural) onPhaseEntered(phase, pack);
     else {
       applySceneMusic(phase, pack);
-      if (phase === PHASE.SCORE_REVEAL || phase === PHASE.RESULT_HOLD) finishScoreReveal();      if (phase === PHASE.LEADERBOARD) runLeaderboard();
+      if (phase === PHASE.SCORE_REVEAL || phase === PHASE.RESULT_HOLD) finishScoreReveal();
+      if (phase === PHASE.LEADERBOARD) runLeaderboard();
     }
     bindOverride();
   }
@@ -833,6 +982,11 @@ export function createStage({ root, backend, fx, sound }) {
     render();
   });
 
+  loadVideoManifest().then((loaded) => {
+    videoManifest = loaded || null;
+    if (loaded && view) render();
+  });
+
   function playPreviewCue(themeId, trackId) {
     const theme = themeById(manifest, themeId);
     const track = theme && theme.tracks.find((item) => item.id === trackId);
@@ -843,12 +997,20 @@ export function createStage({ root, backend, fx, sound }) {
 
   // Library previews requested from a controller play here; the live show track fades
   // out and resumes afterwards. Only this stage surface receives these cues.
-  const offPreview = backend.onPreview?.(({ action, themeId, trackId } = {}) => {
+  const offPreview = backend.onPreview?.(({ kind = "music", action, themeId, trackId, categoryId, videoId, startOffset } = {}) => {
+    if (kind === "countdown") {
+      if (action === "stop") stopCountdownPreview();
+      else if (action === "start") startCountdownPreview(categoryId, videoId, startOffset);
+      return;
+    }
     if (action === "stop") {
       music.previewStop();
+      stopCountdownPreview();
       return;
     }
     if (action !== "start") return;
+    // Starting a music preview replaces any countdown preview on the projector.
+    stopCountdownPreview();
     // The rescan can land after the stage booted offline; retry once before dropping the cue.
     if (!manifest) {
       loadManifest({ force: true }).then((loaded) => {
@@ -870,6 +1032,8 @@ export function createStage({ root, backend, fx, sound }) {
     },
     retryMedia() {
       if (countdown) countdown.retryPlayback();
+      if (film) film.retryPlayback();
+      if (sound && sound.ctx && sound.ctx.state === "running") reportStage({ type: "audio", unlocked: true });
     },
     destroy() {
       window.removeEventListener("resize", onResize);
@@ -878,6 +1042,8 @@ export function createStage({ root, backend, fx, sound }) {
       clearRevealTimers();
       sound.stopApplause(0.2);
       if (countdown) countdown.destroy();
+      if (film) film.destroy();
+      stopCountdownPreview();
       if (offPreview) offPreview();
       music.dispose();
       layers.remove();

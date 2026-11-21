@@ -594,7 +594,7 @@ describe("show server totals", () => {
       const sent = await request("/api/preview", { action: "start", themeId: "folk", trackId: "folk-loop" });
       expect(sent).toMatchObject({ ok: true, action: "start", stageClients: 1 });
       const event = await reader.read();
-      expect(new TextDecoder().decode(event.value)).toContain('event: preview\ndata: {"action":"start","themeId":"folk","trackId":"folk-loop"}');
+      expect(new TextDecoder().decode(event.value)).toContain('event: preview\ndata: {"kind":"music","action":"start","themeId":"folk","trackId":"folk-loop"}');
     } finally {
       controller.abort();
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -679,4 +679,67 @@ describe("show server totals", () => {
       expect(reset.view.config.countdownVideo).toBe(expected);
     }
   );
+
+  it("replays the countdown with a fresh clock and no scoring changes", async () => {
+    await request("/api/action", { action: "START" });
+    await request("/api/action", { action: "NEXT" });
+    await request("/api/action", { action: "NEXT" });
+    for (const judgeId of ["j1", "j2", "j3"]) {
+      await request("/api/score", { entryId: "e1", judgeId, value: 80 });
+    }
+    const { view: countdown } = await request("/api/action", { action: "NEXT" });
+    expect(countdown.showState.phase).toBe("SCORE_COUNTDOWN");
+
+    const before = await request("/api/bootstrap");
+    const started = Date.now();
+    const { ok } = await request("/api/action", { action: "REPLAY_COUNTDOWN" });
+    expect(ok).toBe(true);
+    const after = await request("/api/bootstrap");
+    expect(after.showState.phase).toBe("SCORE_COUNTDOWN");
+    expect(after.showState.countdownToken).toBe((before.showState.countdownToken || 0) + 1);
+    expect(after.showState.countdownStartedAt).toBeGreaterThanOrEqual(started - 50);
+    expect(after.scores).toEqual(before.scores);
+    expect(after.revealedScores).toEqual(before.revealedScores);
+    expect(after.entries).toEqual(before.entries);
+
+    // Leave the countdown so its auto-advance timer cannot touch later tests.
+    await request("/api/action", { action: "REVEAL_NOW" });
+  });
+
+  it("accepts a countdown preview for the operator and validates the payload", async () => {
+    const ok = await request("/api/preview", {
+      kind: "countdown", action: "start", categoryId: "folk-dance", videoId: "countdown", startOffset: 3,
+    });
+    expect(ok).toMatchObject({ ok: true, action: "start" });
+    expect(ok.stageClients).toBe(0);
+
+    const missing = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ kind: "countdown", action: "start", categoryId: "folk-dance" }),
+    });
+    expect(missing.status).toBe(400);
+  });
+
+  it("restricts previews to the operator", async () => {
+    const response = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "music", action: "start", themeId: "folk", trackId: "t1" }),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("relays stage audio and warning reports without credentials or state changes", async () => {
+    const { state: before } = await request("/api/backup.json");
+    expect(await request("/api/stage-report", { type: "audio", unlocked: false }, false)).toEqual({ ok: true });
+    expect(await request("/api/stage-report", { type: "warning", message: "Countdown film unavailable (missing)." }, false)).toEqual({ ok: true });
+    const bad = await fetch(`${base}/api/stage-report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "bogus" }),
+    });
+    expect(bad.status).toBe(400);
+    expect((await request("/api/backup.json")).state).toEqual(before);
+  });
 });

@@ -26,6 +26,7 @@ export const ACTION = {
   PAUSE: "PAUSE",
   RESUME: "RESUME",
   REVEAL_NOW: "REVEAL_NOW",
+  REPLAY_COUNTDOWN: "REPLAY_COUNTDOWN",
   REOPEN_SCORING: "REOPEN_SCORING",
   RESET_ENTRY: "RESET_ENTRY",
   SHOW_LEADERBOARD: "SHOW_LEADERBOARD",
@@ -83,6 +84,8 @@ const TRANSITIONS = {
   [PHASE.SCORE_COUNTDOWN]: {
     [ACTION.NEXT]: () => go(PHASE.SCORE_REVEAL, { effects: ["publishReveal"] }),
     [ACTION.REVEAL_NOW]: () => go(PHASE.SCORE_REVEAL, { effects: ["publishReveal"] }),
+    // Restart the countdown from its first frame without unlocking scores.
+    [ACTION.REPLAY_COUNTDOWN]: () => go(PHASE.SCORE_COUNTDOWN, { replayCountdown: true }),
     [ACTION.PREVIOUS]: () => go(PHASE.JUDGING),
     [ACTION.REOPEN_SCORING]: () =>
       go(PHASE.JUDGING, { effects: ["retractReveal", "unlockScores"] }),

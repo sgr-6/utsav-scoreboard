@@ -121,13 +121,14 @@ describe("seven-second countdown", () => {
     expect(sound.startCountdownBgm).not.toHaveBeenCalled();
   });
 
-  it("does not retry muted when the film is already muted", async () => {
+  it("falls back to digits when playback keeps failing", async () => {
     const dom = fixture({ play: () => Promise.reject(new Error("decode failed")) });
-    mount(dom, { mode: "heartbeat" });
+    mount(dom);
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     expect(dom.video.muted).toBe(true);
-    expect(dom.video.play).toHaveBeenCalledTimes(1);
+    expect(dom.video.play).toHaveBeenCalledTimes(2);
     expect(dom.video.style.display).toBe("none");
+    expect(dom.digit.textContent).toBe("7");
   });
 
   it("uses the remaining digit on a media error after a late mount", () => {
@@ -212,26 +213,24 @@ describe("seven-second countdown", () => {
     expect(dom.digit.classList.add).toHaveBeenCalledWith("fallback-hidden");
   });
 
-  it.each(["original", "heartbeat", "video"])("preserves %s audio mode", (mode) => {
+  it("uses the film's own audio with no heartbeat layer", () => {
     const dom = fixture();
-    mount(dom, { mode });
-    expect(dom.video.dataset.audioMode).toBe(mode);
-    expect(dom.video.muted).toBe(mode === "heartbeat");
+    mount(dom);
+    expect(dom.video.muted).toBe(false);
     dom.emit("error");
-    if (mode === "heartbeat") expect(sound.startCountdownBgm).not.toHaveBeenCalled();
-    else expect(sound.startCountdownBgm).toHaveBeenCalledOnce();
-    if (mode === "original") expect(sound.startCountdownHeartbeat).not.toHaveBeenCalled();
-    else expect(sound.startCountdownHeartbeat).toHaveBeenCalledWith({ elapsedSec: 0, durationSec: 7 });
+    expect(sound.startCountdownBgm).toHaveBeenCalledOnce();
+    expect(sound.startCountdownHeartbeat).not.toHaveBeenCalled();
   });
 
   it("keeps mute and video volume working", () => {
     const dom = fixture();
     sound.countdownVideoVolume = 0.35;
-    mount(dom, { mode: "video" });
+    mount(dom);
     expect(dom.video.volume).toBe(0.35);
+    expect(dom.video.muted).toBe(false);
     sound.muted = true;
     const muted = fixture();
-    mount(muted, { mode: "video" });
+    mount(muted);
     expect(muted.video.volume).toBe(0);
     expect(muted.video.muted).toBe(true);
   });

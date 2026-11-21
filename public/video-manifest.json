@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-20T08:01:12.255Z",
+  "generatedAt": "2026-11-21T14:53:53.312Z",
   "defaults": {
     "startOffset": 3,
     "burstTime": 10,
     "countdownEnd": 10
   },
   "tools": {
-    "ffprobe": true
+    "ffprobe": false
   },
   "videos": [
     {
@@ -43,5 +43,7 @@
       "countdownEnd": 10
     }
   ],
-  "warnings": []
+  "warnings": [
+    "ffprobe is not on PATH: resolution is unknown and duration comes from the MP4 header. Set FFPROBE_PATH and run npm run video:scan again for full metadata."
+  ]
 }

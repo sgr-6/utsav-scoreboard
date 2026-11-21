@@ -38,25 +38,33 @@ function showAudioGate(show) {
   audioGate.hidden = !show;
 }
 
+// Tell the operator panel whether this stage screen can actually make sound.
+function reportStageAudio() {
+  if (document.body.dataset.route !== "/stage") return;
+  if (typeof backend.reportStage !== "function") return;
+  const unlocked = Boolean(sound.ctx && sound.ctx.state === "running");
+  Promise.resolve(backend.reportStage({ type: "audio", unlocked })).catch(() => {});
+}
+
+function unlockAudio() {
+  sound.init();
+  music.unlock();
+  surface?.retryMedia?.();
+  if (sound.ctx && sound.ctx.state === "running") reportStageAudio();
+  else if (sound.ctx && typeof sound.ctx.resume === "function") {
+    sound.ctx.resume().then(reportStageAudio).catch(() => {});
+  }
+}
+
 if (audioGate) {
   audioGate.addEventListener("click", () => {
-    sound.init();
-    music.unlock();
-    surface?.retryMedia?.();
+    unlockAudio();
     showAudioGate(false);
   });
 }
 
 // Browsers block audio until a gesture; arm the engine on the first one anywhere.
-window.addEventListener(
-  "pointerdown",
-  () => {
-    sound.init();
-    music.unlock();
-    surface?.retryMedia?.();
-  },
-  { once: true }
-);
+window.addEventListener("pointerdown", unlockAudio, { once: true });
 
 function mount(path) {
   if (surface) {
@@ -123,6 +131,8 @@ backend.onSoundCheck(({ cue } = {}) => {
       soundCheckStop = setTimeout(() => sound.stopCountdownHeartbeat(0.25), 3200);
     });
   }
+  // A sound check doubles as an audio-state probe for the operator panel.
+  setTimeout(reportStageAudio, 80);
 });
 
 backend.onStatus((status) => {

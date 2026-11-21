@@ -414,11 +414,13 @@ class SoundEffects {
 
   applyVideoVolume() {
     if (typeof document === "undefined") return;
+    // The fallback countdown film. Its own audio is the countdown sound; the master mute
+    // and the operator's video-sound level both apply, plus any per-film trim.
     for (const video of document.querySelectorAll(".countdown-video")) {
-      const mode = video.dataset.audioMode || "original";
-      const allowed = mode !== "heartbeat" && !this.muted;
-      video.muted = !allowed || this.countdownVideoVolume <= 0;
-      video.volume = allowed ? this.countdownVideoVolume : 0;
+      const trim = Number(video.dataset.volumeTrim);
+      const level = this.countdownVideoVolume * (Number.isFinite(trim) ? trim : 1);
+      video.muted = this.muted || level <= 0;
+      video.volume = this.muted ? 0 : Math.min(1, Math.max(0, level));
     }
   }
 

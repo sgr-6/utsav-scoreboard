@@ -514,7 +514,12 @@ function handleAction(body, actor) {
     }
   }
 
-  if (result.phase === PHASE.SCORE_COUNTDOWN) {
+  if (result.replayCountdown && result.phase === PHASE.SCORE_COUNTDOWN) {
+    state.showState.paused = false;
+    state.showState.countdownStartedAt = Date.now();
+    state.showState.countdownPausedAt = null;
+    state.showState.countdownToken = (state.showState.countdownToken || 0) + 1;
+  } else if (result.phase === PHASE.SCORE_COUNTDOWN) {
     if (before.phase !== PHASE.SCORE_COUNTDOWN) {
       state.showState.countdownStartedAt = Date.now();
       state.showState.countdownPausedAt = null;
@@ -1001,16 +1006,45 @@ const server = http.createServer(async (req, res) => {
       if (route === "/api/preview") {
         if (!session || session.role !== "operator") return send(res, 403, { error: "Operator PIN required." });
         const action = body.action === "stop" ? "stop" : "start";
+        const kind = body.kind === "countdown" ? "countdown" : "music";
         const themeId = typeof body.themeId === "string" ? body.themeId.slice(0, 60) : "";
         const trackId = typeof body.trackId === "string" ? body.trackId.slice(0, 60) : "";
-        if (action === "start" && (!themeId || !trackId)) return send(res, 400, { error: "themeId and trackId are required." });
+        const categoryId = typeof body.categoryId === "string" ? body.categoryId.slice(0, 60) : "";
+        const videoId = typeof body.videoId === "string" ? body.videoId.slice(0, 60) : "";
+        const startOffset = Number.isFinite(Number(body.startOffset))
+          ? Math.min(Math.max(Number(body.startOffset), 0), 600)
+          : undefined;
+        if (action === "start" && kind === "music" && (!themeId || !trackId)) {
+          return send(res, 400, { error: "themeId and trackId are required." });
+        }
+        if (action === "start" && kind === "countdown" && (!categoryId || !videoId)) {
+          return send(res, 400, { error: "categoryId and videoId are required." });
+        }
+        const payload = kind === "countdown"
+          ? { kind, action, categoryId, videoId, startOffset }
+          : { kind: "music", action, themeId, trackId };
         let stageClients = 0;
         for (const client of clients) {
           if (client.surface ? client.surface !== "stage" : client.role !== "stage") continue;
-          client.event("preview", { action, themeId, trackId });
+          client.event("preview", payload);
           stageClients += 1;
         }
         return send(res, 200, { ok: true, action, stageClients });
+      }
+
+      // Unauthenticated: the stage is anonymous by design. Reports are relayed to the
+      // operator control surface only (never shown on the projector).
+      if (route === "/api/stage-report") {
+        const type = body.type === "audio" ? "audio" : body.type === "warning" ? "warning" : "";
+        if (!type) return send(res, 400, { error: "Unknown stage report type." });
+        const payload = type === "audio"
+          ? { type, unlocked: Boolean(body.unlocked) }
+          : { type, message: String(body.message || "").slice(0, 240) };
+        for (const client of clients) {
+          if (!(client.surface === "control" || client.role === "operator")) continue;
+          client.event("stagereport", payload);
+        }
+        return send(res, 200, { ok: true });
       }
 
       if (route === "/api/action") {

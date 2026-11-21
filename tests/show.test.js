@@ -130,6 +130,21 @@ describe("show state machine", () => {
     expect(result.entryDelta).toBe(0);
   });
 
+  it("replays the countdown without unlocking scores", () => {
+    const result = resolve(PHASE.SCORE_COUNTDOWN, ACTION.REPLAY_COUNTDOWN, ctx({ phase: PHASE.SCORE_COUNTDOWN }));
+    expect(result.ok).toBe(true);
+    expect(result.phase).toBe(PHASE.SCORE_COUNTDOWN);
+    expect(result.replayCountdown).toBe(true);
+    expect(result.effects || []).not.toContain("unlockScores");
+    expect(result.effects || []).not.toContain("publishReveal");
+  });
+
+  it("refuses to replay the countdown outside the countdown", () => {
+    for (const phase of [PHASE.JUDGING, PHASE.SCORE_REVEAL, PHASE.INTRO]) {
+      expect(resolve(phase, ACTION.REPLAY_COUNTDOWN, ctx({ phase })).ok).toBe(false);
+    }
+  });
+
   it("reset entry clears scores and returns to intro", () => {
     const result = resolve(PHASE.SCORE_REVEAL, ACTION.RESET_ENTRY, ctx({ phase: PHASE.SCORE_REVEAL }));
     expect(result.phase).toBe(PHASE.INTRO);
