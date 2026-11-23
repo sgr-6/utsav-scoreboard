@@ -6,12 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { COUNTDOWN_DURATION_MS } from "../src/show/stateMachine.js";
+import { mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const retiredTypeIds = ["drama", "singing", "fashion-show"];
+const seedTypeIds = ["folk-dance", "classical-dance", "teachers-dance", "retro-metro-dance"];
 let directory;
 let server;
 let base;
 let token;
+let serverErrors;
 
 async function request(route, body, authenticated = true) {
   const response = await fetch(`${base}${route}`, {
@@ -26,18 +30,19 @@ async function request(route, body, authenticated = true) {
   return response.headers.get("content-type").includes("application/json") ? response.json() : response.text();
 }
 
-async function startServer() {
+async function startServer({ login = true } = {}) {
+  serverErrors = "";
   server = spawn(process.execPath, [path.join(directory, "sync-server.mjs")], {
+    cwd: directory,
     env: { ...process.env, PORT: "0", HOST: "127.0.0.1", SHOW_OPERATOR_PIN: "test-operator", SHOW_SCORER_PIN: "test-scorer" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const port = await new Promise((resolve, reject) => {
     let output = "";
-    let errors = "";
-    const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${errors}`)), 10000);
-    server.stderr.on("data", (chunk) => { errors += chunk; });
+    const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${serverErrors}`)), 10000);
+    server.stderr.on("data", (chunk) => { serverErrors += chunk; });
     server.once("error", (error) => { clearTimeout(timeout); reject(error); });
-    server.once("exit", (code) => { clearTimeout(timeout); reject(new Error(`Server exited ${code}: ${errors}`)); });
+    server.once("exit", (code) => { clearTimeout(timeout); reject(new Error(`Server exited ${code}: ${serverErrors}`)); });
     server.stdout.on("data", (chunk) => {
       output += chunk;
       const match = output.match(/TEST_PORT=(\d+)/);
@@ -45,7 +50,7 @@ async function startServer() {
     });
   });
   base = `http://127.0.0.1:${port}`;
-  token = (await request("/api/login", { pin: "test-operator" }, false)).token;
+  token = login ? (await request("/api/login", { pin: "test-operator" }, false)).token : undefined;
 }
 
 async function stopServer() {
@@ -72,12 +77,20 @@ beforeAll(async () => {
     revealToken: 7, revealedAt: "2026-11-17T10:00:00Z", revealedBy: "Operator",
   };
   saved.entries[0].teamName = "=SUM(1+1)";
-  saved.eventTypes.push({ id: "drama", label: "DRAMA", order: 9, enabled: true, stub: false, pack: { theme: "folk" } });
+  saved.eventTypes = saved.eventTypes.filter((type) => !["teachers-dance", "retro-metro-dance"].includes(type.id));
+  saved.eventTypes.push(...retiredTypeIds.map((id, index) => ({
+    id, label: id.toUpperCase(), order: 9 + index, enabled: true, stub: true, pack: { theme: "folk" },
+  })));
   await fs.writeFile(path.join(directory, "seed.json"), seedText);
   await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(saved));
+  // Static files and manifests are synthetic too; never inspect the live dist or runtime files.
+  await fs.mkdir(path.join(directory, "public"));
+  await fs.writeFile(path.join(directory, "public/video-manifest.json"), JSON.stringify({
+    videos: [{ id: "countdown", theme: "folk-dance", durationSec: 14, startOffset: 3, burstTime: 10, countdownEnd: 10 }],
+  }));
   const source = (await fs.readFile(path.join(root, "server/sync-server.mjs"), "utf8"))
     .replace(/from "(\.\.\/src\/[^\"]+)"/g, (_, relative) => `from "${pathToFileURL(path.resolve(root, "server", relative)).href}"`)
-    .replace('const ROOT = path.resolve(__dirname, "..");', `const ROOT = ${JSON.stringify(root)};`)
+    .replace('const ROOT = path.resolve(__dirname, "..");', `const ROOT = ${JSON.stringify(directory)};`)
     .replace("server.listen(PORT, HOST, () => {", 'server.listen(PORT, HOST, () => { console.log("TEST_PORT=" + server.address().port);');
   const script = path.join(directory, "sync-server.mjs");
   await fs.writeFile(script, source);
@@ -89,7 +102,136 @@ afterAll(async () => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
+describe("event type defaults", () => {
+  it("seeds the two new themes without adding or reclassifying the six entries", async () => {
+    const seed = JSON.parse(await fs.readFile(path.join(root, "server/seed.json"), "utf8"));
+    expect(seed.eventTypes.map((type) => type.id)).toEqual(seedTypeIds);
+    expect(seed.eventTypes.slice(2)).toEqual([
+      { id: "teachers-dance", label: "TEACHER'S DANCE", order: 3, enabled: true, stub: false, pack: { theme: "teachers" } },
+      { id: "retro-metro-dance", label: "RETRO METRO", order: 4, enabled: true, stub: false, pack: { theme: "retrometro" } },
+    ]);
+    expect(seed.entries.map((entry) => [entry.id, entry.eventTypeId])).toEqual([
+      ["e1", "folk-dance"], ["e2", "folk-dance"], ["e3", "classical-dance"],
+      ["e4", "classical-dance"], ["e5", "classical-dance"], ["e6", "classical-dance"],
+    ]);
+  });
+
+  it("preserves every saved choice, including new themes, and is idempotent and non-mutating", async () => {
+    const { eventTypes: seedTypes } = JSON.parse(await fs.readFile(path.join(root, "server/seed.json"), "utf8"));
+    const savedTypes = [...seedTypes].reverse().map((type, index) => ({
+      ...type, label: `Saved ${type.id}`, icon: "*", order: 20 + index, enabled: false, stub: true,
+      pack: { theme: "classical", audio: { track: `/custom/${type.id}.mp3`, volume: 0.4 }, palette: { primary: "#123456" } },
+    }));
+    const before = JSON.stringify({ savedTypes, seedTypes });
+    const merged = mergeEventTypeDefaults(savedTypes, seedTypes);
+    expect(JSON.stringify(merged)).toBe(JSON.stringify(savedTypes));
+    expect(JSON.stringify(mergeEventTypeDefaults(merged, seedTypes))).toBe(JSON.stringify(merged));
+    expect(JSON.stringify({ savedTypes, seedTypes })).toBe(before);
+    expect(merged[0]).toBe(savedTypes[0]);
+    expect(mergeEventTypeDefaults(undefined, seedTypes)).toEqual(seedTypes);
+  });
+
+  it("keeps existing audio defaults and saved pack references while appending missing types", () => {
+    const seedTypes = [
+      { id: "folk-dance", pack: { audio: { track: "/seed/folk.mp3" } } },
+      { id: "classical-dance", pack: { audio: { track: "/seed/classical.mp3" } } },
+      { id: "teachers-dance", pack: { theme: "teachers" } },
+    ];
+    const savedTypes = [
+      { id: "folk-dance", enabled: false, pack: { theme: "folk", audio: { volume: 0.25 } } },
+      { id: "classical-dance", pack: { $ref: "folk-dance", palette: { primary: "#abcdef" } } },
+    ];
+    const before = JSON.stringify({ savedTypes, seedTypes });
+    const merged = mergeEventTypeDefaults(savedTypes, seedTypes);
+    expect(merged[0]).toEqual({
+      ...savedTypes[0], pack: { ...savedTypes[0].pack, audio: { volume: 0.25, track: "/seed/folk.mp3" } },
+    });
+    expect(merged[1]).toBe(savedTypes[1]);
+    expect(merged[2]).toBe(seedTypes[2]);
+    expect(JSON.stringify({ savedTypes, seedTypes })).toBe(before);
+  });
+
+  it.each(retiredTypeIds)("removes only unused %s and preserves traditional/custom types and used stubs", (id) => {
+    const traditional = { id: "traditional-dance", enabled: false, pack: { $ref: "folk-dance" } };
+    const custom = { id: "custom-dance", label: "Custom", stub: true, pack: { theme: "folk" } };
+    const retired = { id, enabled: true, stub: false, pack: { $ref: "folk-dance" } };
+    const savedTypes = [traditional, retired, custom];
+    const entries = [{ id: "legacy-1", eventTypeId: id }, { id: "legacy-2", eventTypeId: id }];
+    const before = JSON.stringify({ savedTypes, entries });
+    expect(mergeEventTypeDefaults(savedTypes, [])).toEqual([traditional, custom]);
+    expect(mergeEventTypeDefaults(savedTypes, [], entries)).toEqual(savedTypes);
+    // An old seed must not resurrect an unused retired category either.
+    expect(mergeEventTypeDefaults([], [retired])).toEqual([]);
+    expect(mergeEventTypeDefaults([], [retired], entries)).toEqual([retired]);
+    expect(JSON.stringify({ savedTypes, entries })).toBe(before);
+  });
+});
+
 describe("show server totals", () => {
+  it.each([[null, 0], ["drama", 2], ["singing", 1], ["fashion-show", 2]])(
+    "reconciles saved categories with used legacy type %s (%i references) without changing show data or writing immediately",
+    async (usedTypeId, referenceCount) => {
+      const { state: baseline } = await request("/api/backup.json");
+      const saved = structuredClone(baseline);
+      saved.eventTypes = saved.eventTypes.filter((type) => !["teachers-dance", "retro-metro-dance"].includes(type.id));
+      saved.eventTypes[0] = {
+        ...saved.eventTypes[0], label: "Operator folk label", icon: "F", order: 21, enabled: false,
+        pack: { theme: "folk", audio: { track: "/custom/folk.mp3", volume: 0.3 }, palette: { primary: "#123456" } },
+      };
+      saved.eventTypes.push(...retiredTypeIds.map((id) => ({
+        id, label: id.toUpperCase(), order: 30, enabled: false, stub: true,
+        pack: { $ref: "folk-dance", palette: { primary: "#abcdef" } },
+      })));
+      const traditional = { id: "traditional-dance", label: "Traditional", order: 40, enabled: false, stub: false, pack: { theme: "folk" } };
+      const custom = { id: "custom-dance", label: "Custom", order: 41, enabled: true, stub: true, pack: { theme: "classical" } };
+      saved.eventTypes.push(traditional, custom);
+      for (let index = 0; index < referenceCount; index += 1) saved.entries[index + 1].eventTypeId = usedTypeId;
+      if (usedTypeId) saved.entries[5].eventTypeId = "traditional-dance";
+      saved.judges[2].label = "Guest Judge";
+      saved.config.themeNames = { folk: "Operator Folk" };
+      const savedText = JSON.stringify(saved);
+      await stopServer();
+      try {
+        await fs.writeFile(path.join(directory, ".show-data.json"), savedText);
+        await startServer({ login: false });
+        const snapshots = (await fs.readdir(path.join(directory, ".show-snapshots"))).sort();
+        const { state: migrated } = JSON.parse(await fs.readFile(path.join(directory, ".show-snapshots", snapshots.at(-1)), "utf8"));
+        expect(migrated.eventTypes.map((type) => type.id)).toEqual([
+          "folk-dance", "classical-dance", ...(usedTypeId ? [usedTypeId] : []),
+          "traditional-dance", "custom-dance", "teachers-dance", "retro-metro-dance",
+        ]);
+        expect(migrated.eventTypes[0]).toEqual(saved.eventTypes[0]);
+        expect(migrated.eventTypes.find((type) => type.id === "traditional-dance")).toEqual(traditional);
+        expect(migrated.eventTypes.find((type) => type.id === "custom-dance")).toEqual(custom);
+        const seed = JSON.parse(await fs.readFile(path.join(directory, "seed.json"), "utf8"));
+        expect(migrated.eventTypes.slice(-2)).toEqual(seed.eventTypes.slice(-2));
+        for (const key of ["entries", "scores", "revealedScores", "judges", "showState", "config", "auditLog"]) {
+          expect(JSON.stringify(migrated[key]), key).toBe(JSON.stringify(saved[key]));
+        }
+        expect(await fs.readFile(path.join(directory, ".show-data.json"), "utf8")).toBe(savedText);
+        expect(serverErrors).not.toContain("no longer configured");
+        if (usedTypeId) {
+          const retained = migrated.eventTypes.find((type) => type.id === usedTypeId);
+          expect(retained).toMatchObject({ enabled: false, stub: true, inheritsPack: "folk-dance", pack: { theme: "folk", palette: { primary: "#abcdef" } } });
+          expect(serverErrors).toContain(`Retaining legacy event type "${usedTypeId}": ${referenceCount} saved entr${referenceCount === 1 ? "y references" : "ies reference"} it.`);
+        } else {
+          expect(serverErrors).not.toContain("Retaining legacy event type");
+        }
+        // Authentication is a normal subsequent persistence, not part of startup migration.
+        token = (await request("/api/login", { pin: "test-operator" }, false)).token;
+        const { state: expectedSaved } = await request("/api/backup.json");
+        await expect.poll(async () => JSON.parse(await fs.readFile(path.join(directory, ".show-data.json"), "utf8")), {
+          timeout: 3000, interval: 50,
+        }).toEqual(expectedSaved);
+        expect(expectedSaved.eventTypes).toEqual(migrated.eventTypes);
+      } finally {
+        await stopServer();
+        await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(baseline));
+        await startServer();
+      }
+    }
+  );
+
   it.each([
     ["video-1", "video-1"],
     ["video-2", "video-2"],
@@ -322,7 +464,7 @@ describe("show server totals", () => {
   it("re-opens a score without a reason and records no reopen audit entry", async () => {
     await request("/api/action", { action: "REOPEN_SCORING" });
     const view = await request("/api/bootstrap");
-    expect(view.showState.phase).toBe("JUDGING");
+    expect(view.showState.phase).toBe("INTRO");
     const unlocked = await request("/api/unlock", { entryId: "e1", judgeId: "j1", reason: "ignored by an old client" });
     expect(unlocked.ok).toBe(true);
     const after = await request("/api/bootstrap");
@@ -501,9 +643,9 @@ describe("show server totals", () => {
     expect(denied.status).toBe(403);
   });
 
-  it("keeps only seed event types and merges theme names and the music library", async () => {
+  it("exposes the new seed event types and merges theme names and the music library", async () => {
     let view = await request("/api/bootstrap");
-    expect(view.eventTypes.map((type) => type.id)).toEqual(["folk-dance", "classical-dance"]);
+    expect(view.eventTypes.map((type) => type.id)).toEqual(seedTypeIds);
 
     await request("/api/config", { config: { themeNames: { semiclassical: "Edited Theme", "bad id!": "ignored" } } });
     await request("/api/config", {
@@ -614,8 +756,6 @@ describe("show server totals", () => {
     await request("/api/reset", { scope: "all" });
     await request("/api/config", { config: { countdownMode: "video", countdownVideo: "video-1" } });
     await request("/api/action", { action: "START" });
-    await request("/api/action", { action: "NEXT" });
-    await request("/api/action", { action: "NEXT" });
     const judging = await request("/api/bootstrap");
     const entryId = judging.showState.entryId;
     for (const judge of judging.judges) {
@@ -682,8 +822,6 @@ describe("show server totals", () => {
 
   it("replays the countdown with a fresh clock and no scoring changes", async () => {
     await request("/api/action", { action: "START" });
-    await request("/api/action", { action: "NEXT" });
-    await request("/api/action", { action: "NEXT" });
     for (const judgeId of ["j1", "j2", "j3"]) {
       await request("/api/score", { entryId: "e1", judgeId, value: 80 });
     }

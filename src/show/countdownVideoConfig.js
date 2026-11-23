@@ -4,13 +4,20 @@
  * per-category choice lives in config.countdownVideos and syncs over SSE.
  *
  * A category (event type) with no selected video keeps the standard seven-second
- * countdown. Cue times are on the video's own timeline: playback begins at
- * startOffset and the reveal fires at revealCue (the golden burst by default).
+ * countdown, except teachers-dance and retro-metro-dance, which default to the
+ * folk-dance countdown film. Cue times are on the video's own timeline: playback
+ * begins at startOffset and the reveal fires at revealCue (the golden burst by default).
  */
 
 import { COUNTDOWN_DURATION_MS } from "./stateMachine.js";
 
 export const VIDEO_CUE_DEFAULTS = { startOffset: 3, burstTime: 10, countdownEnd: 10 };
+
+// Direct manifest-theme aliases only; saved settings stay on the actual category.
+const VIDEO_THEME_ALIASES = new Map([
+  ["teachers-dance", "folk-dance"],
+  ["retro-metro-dance", "folk-dance"],
+]);
 
 const clamp = (value, min, max, fallback) => {
   const number = Number(value);
@@ -18,7 +25,8 @@ const clamp = (value, min, max, fallback) => {
 };
 
 export function videosForCategory(manifest, categoryId) {
-  return ((manifest && manifest.videos) || []).filter((video) => video.theme === categoryId);
+  const theme = VIDEO_THEME_ALIASES.get(categoryId) || categoryId;
+  return ((manifest && manifest.videos) || []).filter((video) => video.theme === theme);
 }
 
 export function findCountdownVideo(manifest, categoryId, videoId) {
@@ -35,9 +43,11 @@ export function videoCues(video) {
 
 /** Effective playback plan for a category, or null when it uses the standard countdown. */
 export function resolveCountdownVideo(manifest, config, categoryId) {
-  const setting = config && config.countdownVideos && config.countdownVideos[categoryId];
-  if (!setting || !setting.video) return null;
-  const video = findCountdownVideo(manifest, categoryId, setting.video);
+  const setting = (config && config.countdownVideos && config.countdownVideos[categoryId]) || {};
+  // Only an absent choice gets the default; explicit no-film or missing IDs stay meaningful.
+  const videoId = setting.video === undefined && VIDEO_THEME_ALIASES.has(categoryId) ? "countdown" : setting.video;
+  if (!videoId) return null;
+  const video = findCountdownVideo(manifest, categoryId, videoId);
   if (!video) return null;
   const cues = videoCues(video);
   const duration = Number(video.durationSec) > 0 ? Number(video.durationSec) : 0;

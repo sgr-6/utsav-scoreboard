@@ -1,0 +1,733 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { PHASE } from "../src/show/stateMachine.js";
+import { createStage, createStageTimeline } from "../src/stage/stage.js";
+import { renderCinematicIntro } from "../src/stage/cinematic.js";
+import { music } from "../src/fx/music.js";
+import { preloadFilm, createCountdownFilm } from "../src/stage/countdownFilm.js";
+import { STICKER_THEMES, loadStickerManifest, normalizeStickers, renderIntroStickers } from "../src/stage/stickers.js";
+
+vi.mock("../src/stage/stickers.js", async (importOriginal) => ({
+  ...await importOriginal(), loadStickerManifest: vi.fn(),
+}));
+
+vi.mock("../src/fx/music.js", () => ({ music: {
+  setScene: vi.fn(), resumeForApplause: vi.fn(), previewStop: vi.fn(), dispose: vi.fn(),
+} }));
+vi.mock("../src/show/musicLibrary.js", async (importOriginal) => ({
+  ...await importOriginal(), loadManifest: vi.fn(async () => null),
+}));
+vi.mock("../src/show/countdownVideoConfig.js", async (importOriginal) => ({
+  ...await importOriginal(), loadVideoManifest: vi.fn(async () => ({})),
+  resolveCountdownVideo: vi.fn(() => ({ video: { path: "/test-film.mp4", mtimeMs: 1 }, durationMs: 7000, startOffset: 0 })),
+}));
+vi.mock("../src/stage/countdownFilm.js", () => ({
+  preloadFilm: vi.fn(async () => "blob:test"),
+  createCountdownFilm: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn() })),
+}));
+
+// Focused stage-host double; no browser/server, external assets or DOM dependency.
+class Element {
+  constructor(className = "") {
+    this.className = className;
+    this.children = [];
+    this.dataset = {};
+    this.attributes = {};
+    this.lookup = {};
+    this.offsetWidth = 200;
+    this.offsetHeight = 100;
+    this.clientHeight = 400;
+    this.classes = new Set(className.split(" ").filter(Boolean));
+    this.classList = {
+      add: (...names) => names.forEach((name) => this.classes.add(name)),
+      remove: (...names) => names.forEach((name) => this.classes.delete(name)),
+      contains: (name) => this.classes.has(name),
+      toggle: (name, force) => { if (force ?? !this.classes.has(name)) this.classes.add(name); else this.classes.delete(name); },
+    };
+    const styles = new Map();
+    this.style = { setProperty: (key, value) => styles.set(key, value), getPropertyValue: (key) => styles.get(key) || "" };
+    this.animations = [];
+  }
+  append(...children) { this.children.push(...children); }
+  appendChild(child) { this.append(child); }
+  remove() { this.removed = true; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  removeAttribute() {}
+  addEventListener() {}
+  removeEventListener() {}
+  play() { return Promise.resolve(); }
+  pause() {}
+  load() {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 200, height: 100 }; }
+  animate() {
+    const animation = { playState: "running", pause: vi.fn(() => { animation.playState = "paused"; }), play: vi.fn(() => { animation.playState = "running"; }), cancel: vi.fn(() => { animation.playState = "idle"; }) };
+    this.animations.push(animation);
+    return animation;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    if (selector === ".lb-page.is-current") return (this.lookup[".lb-page"] || []).filter((node) => node.classes.has("is-current"));
+    if (selector === ".sr-card, .sr-total") return [...this.querySelectorAll(".sr-card"), ...this.querySelectorAll(".sr-total")];
+    if (this.lookup[selector]) return this.lookup[selector];
+    return this.children.flatMap((child) => child.querySelectorAll(selector));
+  }
+  get innerHTML() { return this.html || ""; }
+  set innerHTML(html) {
+    this.html = html;
+    this.lookup = {};
+    this.children = [];
+    if (html.includes('class="intro-sticker-stage"')) {
+      const host = new Element("intro-sticker-stage");
+      this.children.push(host);
+      this.lookup[".intro-sticker-stage"] = [host];
+      host.lookup[".intro-sticker"] = [...html.matchAll(/class="intro-sticker" data-slot="([^"]+)" style="([^"]+)"><div class="intro-sticker-pop"><img ([^>]+)\/>/g)].map((match) => {
+        const sticker = new Element("intro-sticker");
+        sticker.dataset.slot = match[1];
+        sticker.setAttribute("style", match[2]);
+        const pop = new Element("intro-sticker-pop");
+        const image = new Element();
+        for (const attribute of match[3].matchAll(/([\w-]+)="([^"]*)"/g)) image.setAttribute(attribute[1], attribute[2]);
+        pop.children.push(image);
+        pop.lookup["img"] = [image];
+        sticker.children.push(pop);
+        sticker.lookup[".intro-sticker-pop"] = [pop];
+        return sticker;
+      });
+      host.children.push(...host.lookup[".intro-sticker"]);
+    }
+    const valueNode = (value) => { const node = new Element(); node.dataset.final = value; node.textContent = "0"; return node; };
+    const cards = [...html.matchAll(/class="sr-judge">([^<]*)<\/div>\s*<div class="sr-value" data-final="([^"]+)"/g)].map((match) => {
+      const card = new Element("sr-card");
+      const judge = new Element(); judge.textContent = match[1];
+      card.lookup[".sr-judge"] = [judge];
+      card.lookup[".sr-value"] = [valueNode(match[2])];
+      return card;
+    });
+    if (html.includes('class="phase-reveal"')) {
+      const total = new Element("sr-total");
+      total.lookup[".sr-total-value"] = [valueNode(html.match(/class="sr-total-value" data-final="([^"]+)"/)[1])];
+      const big = new Element("sr-big");
+      big.lookup[".sr-big-value"] = [new Element()];
+      big.lookup[".sr-big-judge"] = [new Element()];
+      this.lookup[".sr-big"] = [big];
+      this.lookup[".sr-total"] = [total];
+      this.lookup[".sr-card"] = cards;
+      this.lookup["[data-final]"] = [...cards.map((card) => card.querySelector(".sr-value")), total.querySelector(".sr-total-value")];
+      this.lookup[".phase-reveal > .nameplate"] = [new Element()];
+    }
+    if (html.includes("countdown-host")) this.lookup[".countdown-host"] = [new Element()];
+  }
+}
+
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+let stage, scene, layers, sound, sources, stored, particles;
+const now = () => Date.now();
+const entry = { id: "e7", teamName: "Team <Seven>", college: "BGS & College", eventTypeId: "folk" };
+const stickerManifest = {
+  stickers: [
+    { file: "book.png", slot: "left-upper", size: 140, rotation: -8 },
+    { file: "globe.webp", slot: "left-lower", size: 160, rotation: -3 },
+    { file: "record.png", slot: "right-upper", size: 180, rotation: 3 },
+    { file: "cassette.webp", slot: "right-lower", size: 200, rotation: 8 },
+  ],
+};
+const stickerTypes = [
+  { theme: "teachers", id: "teachers-dance", label: "TEACHER'S DANCE", backdrop: "chalkboard", particleType: "chalk" },
+  { theme: "retrometro", id: "retro-metro-dance", label: "RETRO METRO", backdrop: "metro", particleType: "neon" },
+];
+function stickerView(type, phase = PHASE.INTRO, options) {
+  const next = view(phase, options);
+  next.entries = [{ ...entry, eventTypeId: type.id }];
+  next.eventTypes = [{ id: type.id, label: type.label, pack: { theme: type.theme } }];
+  return next;
+}
+function view(phase, { paused = false, auto = true, elapsed = 0, startedAt = 900000 } = {}) {
+  return {
+    serverTime: now(), config: {}, entries: [entry], eventTypes: [{ id: "folk", label: "Folk Dance", pack: { theme: "folk" } }], judges: [],
+    revealedScores: { e7: { revealedAt: new Date(now() - elapsed).toISOString(), scores: [80, 90, 100].map((value, i) => ({ label: `Judge ${i + 1}`, value })), total: 270 } },
+    showState: { phase, entryId: entry.id, revealToken: 1, paused,
+      autoShow: auto ? { step: phase === PHASE.SCORE_REVEAL ? 3 : 0, stepStartedAt: now() - elapsed, deadlineAt: now() - elapsed + 7000, pausedAt: paused ? now() : null, startedAt } : null },
+  };
+}
+function emit(next) { stage.render(next); }
+function setup(backend = {}) {
+  const root = new Element();
+  stage = createStage({ root, backend, fx: { particles }, sound });
+  layers = root.children[0];
+  scene = layers.children[0];
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1000000);
+  vi.clearAllMocks();
+  vi.mocked(loadStickerManifest).mockReset().mockResolvedValue(stickerManifest);
+  particles = { setPalette: vi.fn(), setPaused: vi.fn() };
+  sources = [];
+  stored = new Map();
+  vi.stubGlobal("sessionStorage", { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) });
+  vi.stubGlobal("window", { innerWidth: 1920, innerHeight: 1080, addEventListener: vi.fn(), removeEventListener: vi.fn(), matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal("document", { createElement: () => new Element(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("requestAnimationFrame", vi.fn());
+  const makeSource = () => {
+    const source = { buffer: { duration: 12 }, connect: vi.fn(), disconnect: vi.fn(), stop: vi.fn(), start: vi.fn(), onended: null };
+    sources.push(source);
+    return source;
+  };
+  sound = {
+    ctx: { get currentTime() { return now() / 1000; }, createBufferSource: makeSource },
+    bangVolume: 0.8, applauseVolume: 0.8, bangMuted: false, applauseMuted: false,
+    playCueTo: vi.fn(async (bus, name, options) => {
+      if (!options.isCurrent()) return null;
+      const source = makeSource();
+      source.start(sound.ctx.currentTime, options.offset);
+      return { source, gain: { disconnect: vi.fn() } };
+    }),
+    preloadCues: vi.fn(), stopApplause: vi.fn(), playBang: vi.fn(async () => {}), playApplause: vi.fn(), playThemeTransition: vi.fn(),
+  };
+});
+afterEach(() => {
+  stage?.destroy(); stage = null;
+  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+});
+
+describe("stage-only Auto Show", () => {
+  it("renders the escaped team name in a twelve-second cinematic intro without a college line", () => {
+    const html = renderCinematicIntro({ pack: { backdrop: { kind: "marigold" } }, label: "Folk Dance", config: { primaryBrand: "BGS" }, entry });
+    expect(html).toContain('data-intro-duration="12"');
+    expect(html).toContain('class="cinema-team">Team &lt;Seven&gt;');
+    expect(html).not.toContain("cinema-college");
+    expect(html).not.toContain("BGS &amp; College");
+    expect(html).toContain('class="cinema-header"');
+    expect(html).toContain('class="cinema-brand-logo" src="/assets/bgs/brand/bgs-sjb-emblem.webp"');
+    expect(html).toContain('class="cinema-brand-name">BGS</span>');
+    expect(html.match(/class="cinema-photo-tile"/g)).toHaveLength(24);
+  });
+
+  it("normalizes legacy phases and keeps non-cinematic intros free of the college line", async () => {
+    setup(); await flush();
+    const next = view("PERFORMANCE");
+    next.eventTypes[0].pack = { backdrop: { kind: "deco" } };
+    emit(next);
+    expect(layers.dataset.phase).toBe(PHASE.INTRO);
+    expect(scene.innerHTML).toContain("Team &lt;Seven&gt;");
+    expect(scene.innerHTML).not.toContain("np-college");
+  });
+
+  it("warms the active film and cues during standby, then intro", async () => {
+    setup(); await flush();
+    emit(view(PHASE.STANDBY));
+    expect(preloadFilm).toHaveBeenCalled();
+    expect(sound.preloadCues).toHaveBeenCalled();
+    emit(view(PHASE.INTRO));
+    expect(preloadFilm).toHaveBeenCalledTimes(2);
+  });
+
+  it("fits long reveal headings without changing the badge or portrait size", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL));
+    const plate = scene.querySelector(".phase-reveal > .nameplate");
+    Object.defineProperty(plate, "offsetHeight", { get: () => 350 * Number(plate.style.getPropertyValue("--reveal-name-fit") || 1) });
+    const next = view(PHASE.SCORE_REVEAL);
+    next.entries = [{ ...entry, teamName: "A long team name that needs another line" }];
+    emit(next);
+    expect(Number(plate.style.getPropertyValue("--reveal-name-fit"))).toBeLessThan(1);
+    expect(plate.offsetHeight).toBeLessThanOrEqual(300);
+    expect(layers.style.getPropertyValue("--stage-scale")).toBe("1.0000");
+  });
+
+  it("lands the total at 5.3s without awaiting any audio decode", async () => {
+    setup(); await flush();
+    sound.playCueTo.mockImplementation(() => new Promise(() => {}));
+    emit(view(PHASE.SCORE_REVEAL));
+    await vi.advanceTimersByTimeAsync(1850);
+    expect(scene.querySelector(".sr-big").classes.has("is-visible")).toBe(true);
+    await vi.advanceTimersByTimeAsync(3450);
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+    expect(scene.querySelector(".sr-total").querySelector(".sr-total-value").textContent).toBe("270");
+    expect(scene.querySelectorAll(".sr-card").every((card) => card.classes.has("is-revealed"))).toBe(true);
+    expect(layers.dataset.phase).toBe(PHASE.SCORE_REVEAL);
+  });
+
+  it("reserves no guard for a paused fresh reveal and resumes it even after a long pause", async () => {
+    setup(); await flush();
+    const next = view(PHASE.SCORE_REVEAL, { paused: true });
+    emit(next);
+    expect(stored.has("bgputsav.revealHit")).toBe(false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(sound.playCueTo).not.toHaveBeenCalled();
+    emit({ ...next, serverTime: now(), showState: { ...next.showState, paused: false, autoShow: { ...next.showState.autoShow, stepStartedAt: now(), deadlineAt: now() + 7000, pausedAt: null } } });
+    await flush();
+    expect(stored.has("bgputsav.revealHit")).toBe(true);
+    await vi.advanceTimersByTimeAsync(5300);
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("pauses slot timers, active recordings and Web Animation flights", async () => {
+    setup(); await flush();
+    const next = view(PHASE.SCORE_REVEAL);
+    emit(next);
+    await vi.advanceTimersByTimeAsync(2500);
+    const animation = scene.querySelector(".sr-big").querySelector(".sr-big-value").animations[0];
+    emit({ ...next, serverTime: now(), showState: { ...next.showState, paused: true, autoShow: { ...next.showState.autoShow, pausedAt: now() } } });
+    expect(animation.pause).toHaveBeenCalledOnce();
+    expect(sources[0].stop).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(false);
+    emit({ ...next, serverTime: now(), showState: { ...next.showState, autoShow: { ...next.showState.autoShow, stepStartedAt: now() - 2500, deadlineAt: now() + 4500 } } });
+    expect(animation.play).toHaveBeenCalledOnce();
+    expect(sources.at(-1).start.mock.calls[0][1]).toBeCloseTo(2.5);
+    await vi.advanceTimersByTimeAsync(2800);
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("keeps the supplied applause tail through the auto reveal into the next standby", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL));
+    await vi.advanceTimersByTimeAsync(5950);
+    const applause = sources.at(-1);
+    expect(music.resumeForApplause).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1050);
+    const calls = sound.playCueTo.mock.calls.length;
+    const nextStandby = view(PHASE.STANDBY, { auto: false });
+    nextStandby.showState.standbyMode = "between";
+    emit(nextStandby);
+    expect(applause.stop).not.toHaveBeenCalled();
+    expect(sound.playCueTo).toHaveBeenCalledTimes(calls);
+    expect(layers.dataset.phase).toBe(PHASE.STANDBY);
+    expect(scene.innerHTML).toContain("phase-standby");
+    expect(scene.innerHTML).not.toContain("Next up");
+    emit(view(PHASE.INTRO, { auto: false }));
+    expect(applause.stop).toHaveBeenCalled();
+  });
+
+  it("cancels the riser's future boom and all delayed cues on emergency standby", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL)); await flush();
+    const riser = sources[0];
+    await vi.advanceTimersByTimeAsync(500);
+    emit(view(PHASE.STANDBY, { auto: false }));
+    expect(riser.stop).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(sound.playCueTo).toHaveBeenCalledOnce();
+    expect(music.resumeForApplause).not.toHaveBeenCalled();
+  });
+
+  it("rejects a decode that resolves after emergency standby", async () => {
+    setup(); await flush();
+    let resolve, current;
+    sound.playCueTo.mockImplementation((bus, name, options) => { current = options.isCurrent; return new Promise((done) => { resolve = done; }); });
+    emit(view(PHASE.SCORE_REVEAL));
+    emit(view(PHASE.STANDBY, { auto: false }));
+    expect(current()).toBe(false);
+    resolve(null); await flush();
+    expect(sound.playBang).not.toHaveBeenCalled();
+    expect(sound.playApplause).not.toHaveBeenCalled();
+  });
+
+  it("cancels pending applause decode and never schedules uncancellable fallback claps", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL));
+    await vi.advanceTimersByTimeAsync(5300);
+    let complete, isCurrent;
+    sound.playCueTo.mockImplementation((bus, name, options) => {
+      isCurrent = options.isCurrent;
+      return new Promise((resolve) => { complete = resolve; });
+    });
+    await vi.advanceTimersByTimeAsync(650);
+    emit(view(PHASE.STANDBY, { auto: false }));
+    expect(isCurrent()).toBe(false);
+    complete(null); await flush();
+    expect(sound.playApplause).not.toHaveBeenCalled();
+    expect(music.resumeForApplause).not.toHaveBeenCalled();
+  });
+
+  it("skips uncancellable riser/applause fallbacks when recorded cues are missing", async () => {
+    setup(); await flush();
+    sound.playCueTo.mockResolvedValue(null);
+    emit(view(PHASE.SCORE_REVEAL));
+    await vi.advanceTimersByTimeAsync(5950);
+    expect(sound.playBang.mock.calls.every(([kind]) => kind !== "start")).toBe(true);
+    expect(sound.playApplause).not.toHaveBeenCalled();
+    expect(music.resumeForApplause).not.toHaveBeenCalled();
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("silently settles a reload rather than replaying one-shot hits", async () => {
+    setup(); await flush();
+    const next = view(PHASE.SCORE_REVEAL);
+    emit(next); await flush();
+    stage.destroy(); stage = null;
+    sound.playCueTo.mockClear();
+    setup(); emit(next); await flush();
+    expect(sound.playCueTo).not.toHaveBeenCalled();
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("does not let a stale film failure destroy a later countdown", async () => {
+    setup(); await flush();
+    let fail;
+    const old = { start: vi.fn(() => new Promise((done) => { fail = done; })), destroy: vi.fn(), setPaused: vi.fn() };
+    createCountdownFilm.mockReturnValueOnce(old);
+    emit(view(PHASE.SCORE_COUNTDOWN));
+    emit(view(PHASE.STANDBY, { auto: false }));
+    emit(view(PHASE.SCORE_COUNTDOWN, { startedAt: 900001 }));
+    const latest = createCountdownFilm.mock.results.at(-1).value;
+    fail(false); await flush();
+    expect(latest.destroy).not.toHaveBeenCalled();
+  });
+
+  it.each([[1920, 1080, "1.0000"], [1366, 768, "0.7111"]])("shares the 16:9 design scale at %sx%s", async (width, height, scale) => {
+    window.innerWidth = width; window.innerHeight = height;
+    setup(); await flush(); emit(view(PHASE.INTRO));
+    expect(layers.style.getPropertyValue("--stage-scale")).toBe(scale);
+    expect(scene.innerHTML).toContain('class="cinema-team"');
+  });
+
+  it("keeps a countdown preview on standby only and clears it when the show advances", async () => {
+    let cue;
+    setup({ onPreview: (handler) => { cue = handler; return () => {}; } });
+    await flush();
+    emit(view(PHASE.STANDBY));
+    const filmHost = layers.children[2];
+    expect(filmHost.className).toBe("stage-film-host");
+    cue({ kind: "countdown", action: "start", categoryId: "folk" });
+    expect(filmHost.children).toHaveLength(1);
+    expect(filmHost.children[0].className).toContain("stage-film-preview");
+
+    emit(view(PHASE.INTRO));
+    expect(filmHost.children[0].removed).toBe(true);
+
+    emit(view(PHASE.SCORE_REVEAL));
+    cue({ kind: "countdown", action: "start", categoryId: "folk" });
+    expect(filmHost.children.filter((child) => !child.removed)).toHaveLength(0);
+  });
+
+  it("preserves approved reveal geometry and leaves only four override screens", () => {
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    expect(css).toContain("padding: calc(128px * var(--stage-scale)) calc(160px * var(--stage-scale));");
+    expect(css).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);");
+    expect(css).toContain("gap: calc(96px * var(--stage-scale)); width: min(calc(1600px * var(--stage-scale)), 100%);");
+    expect(css).toContain("animation: totalSlam 0.5s");
+    expect(css).toContain(".stage-film-video { width: 100%; height: 100%; object-fit: contain; background: #000; transform: scale(0.92); }");
+    expect(css).toContain(".countdown-video { width: 100%; height: 100%; object-fit: contain; transform: scale(0.92); }");
+    const source = readFileSync(new URL("../src/stage/stage.js", import.meta.url), "utf8");
+    expect(source).toContain("const phases = [PHASE.STANDBY, PHASE.INTRO, PHASE.SCORE_COUNTDOWN, PHASE.SCORE_REVEAL];");
+    expect(source).not.toMatch(/PHASE\.(PERFORMANCE|JUDGING|RESULT_HOLD)/);
+    expect(css).not.toMatch(/PERFORMANCE|JUDGING|RESULT_HOLD|judging-guru|perf-frame/);
+  });
+});
+
+describe("persistent intro stickers", () => {
+  it("loads each supported manifest once and keeps the scene/frame/film/sticker hosts in order", async () => {
+    setup(); await flush();
+    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers"]);
+    const hosts = [...layers.children];
+    const stickers = hosts[3];
+    expect(stickers.attributes["aria-hidden"]).toBe("true");
+    expect(loadStickerManifest.mock.calls).toEqual(STICKER_THEMES.map((theme) => [theme]));
+    for (const type of stickerTypes) {
+      emit(stickerView(type));
+      emit(stickerView(type, PHASE.STANDBY));
+      emit(stickerView(type));
+    }
+    expect(loadStickerManifest).toHaveBeenCalledTimes(2);
+    hosts.forEach((host, index) => expect(layers.children[index]).toBe(host));
+  });
+
+  it.each(stickerTypes)("renders the correct $theme cast intro, four slots and particle palette", async (type) => {
+    setup(); await flush(); emit(stickerView(type));
+    const stickers = layers.children[3];
+    expect(stickers.classList.contains("is-active")).toBe(true);
+    expect(stickers.children).toHaveLength(1);
+    expect(stickers.querySelectorAll(".intro-sticker").map((node) => node.dataset.slot)).toEqual(stickerManifest.stickers.map((item) => item.slot));
+    expect(stickers.querySelectorAll("img").map((node) => node.attributes.src)).toEqual(stickerManifest.stickers.map((item) => `/assets/themes/${type.theme}/stickers/${item.file}`));
+    for (const image of stickers.querySelectorAll("img")) {
+      expect(image.attributes).toMatchObject({ alt: "", "aria-hidden": "true", draggable: "false" });
+    }
+    expect(scene.innerHTML).toContain('class="phase-intro cinematic-intro cast-intro"');
+    expect(scene.innerHTML).toContain('data-intro-duration="12"');
+    expect(scene.innerHTML).toContain(`/assets/themes/${type.theme}/cast/${type.theme}-cast-01.webp`);
+    if (type.theme === "teachers") {
+      expect(scene.innerHTML).toContain('aria-label="TEACHER&#39;S"');
+      expect(scene.innerHTML).toContain('class="cinema-title-word">Dance</span>');
+    } else {
+      expect(scene.innerHTML).toContain('class="cinema-title-dance cinema-title-full"');
+      expect(scene.innerHTML).toContain('class="cinema-title-word">RETRO METRO</span>');
+      expect(scene.innerHTML).not.toContain('class="cinema-title-word">Dance</span>');
+    }
+    expect(scene.innerHTML).toContain('class="cinema-team">Team &lt;Seven&gt;');
+    expect(scene.innerHTML).not.toMatch(/cinema-college|np-college|BGS &amp; College/);
+    expect(layers.dataset.backdrop).toBe(type.backdrop);
+    expect(particles.setPalette).toHaveBeenLastCalledWith(expect.any(Array), expect.any(Number), type.particleType);
+  });
+
+  it.each(stickerTypes)("preserves $theme sticker child identity and content through ordinary SSE/text/config updates", async (type) => {
+    setup(); await flush();
+    const intro = stickerView(type);
+    emit(intro);
+    const stickers = layers.children[3];
+    const host = stickers.children[0];
+    const nodes = stickers.querySelectorAll(".intro-sticker");
+    const images = stickers.querySelectorAll("img");
+    const html = stickers.innerHTML;
+    const updates = [
+      { ...intro, serverTime: now() + 100, revealedScores: {} },
+      { ...intro, entries: [{ ...intro.entries[0], teamName: "Updated <Team>", college: "Different College" }] },
+      { ...intro, config: { primaryBrand: "Updated & Brand", festName: "Updated Fest", stageTypography: "original" } },
+      { ...intro, eventTypes: [{ ...intro.eventTypes[0], label: "Updated Theme" }] },
+    ];
+    for (const next of updates) {
+      emit(next);
+      expect(stickers.children[0]).toBe(host);
+      expect(stickers.innerHTML).toBe(html);
+      nodes.forEach((node, index) => expect(stickers.querySelectorAll(".intro-sticker")[index]).toBe(node));
+      images.forEach((image, index) => expect(stickers.querySelectorAll("img")[index]).toBe(image));
+    }
+    expect(sound.playThemeTransition).toHaveBeenCalledOnce();
+    expect(particles.setPalette).toHaveBeenCalledOnce();
+    expect(loadStickerManifest).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(stickerTypes)("rebuilds $theme stickers only when the replay token changes", async (type) => {
+    setup(); await flush();
+    const intro = stickerView(type);
+    emit(intro);
+    const stickers = layers.children[3];
+    const host = stickers.children[0];
+    const image = stickers.querySelector("img");
+    const html = stickers.innerHTML;
+    const replay = { ...intro, showState: { ...intro.showState, replayToken: 1 } };
+    emit(replay);
+    expect(stickers.children[0]).not.toBe(host);
+    expect(stickers.querySelector("img")).not.toBe(image);
+    expect(stickers.innerHTML).toBe(html);
+    const replayHost = stickers.children[0];
+    emit({ ...replay, serverTime: now() + 200 });
+    expect(stickers.children[0]).toBe(replayHost);
+    expect(sound.playThemeTransition).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(stickerTypes)("retains $theme nodes for the fade-out and restarts on returning to INTRO", async (type) => {
+    setup(); await flush();
+    const intro = stickerView(type);
+    emit(intro);
+    const stickers = layers.children[3];
+    const host = stickers.children[0];
+    const html = stickers.innerHTML;
+    for (const phase of [PHASE.SCORE_COUNTDOWN, PHASE.SCORE_REVEAL, PHASE.STANDBY]) {
+      emit(stickerView(type, phase));
+      expect(stickers.classList.contains("is-active")).toBe(false);
+      expect(stickers.children[0]).toBe(host);
+      expect(stickers.innerHTML).toBe(html);
+    }
+    emit(intro);
+    expect(stickers.classList.contains("is-active")).toBe(true);
+    expect(stickers.children[0]).not.toBe(host);
+    expect(stickers.innerHTML).toBe(html);
+    expect(loadStickerManifest).toHaveBeenCalledTimes(2);
+  });
+
+  it("rebuilds on entry or theme changes even without a new replay token", async () => {
+    setup(); await flush();
+    const intro = stickerView(stickerTypes[0]);
+    emit(intro);
+    const stickers = layers.children[3];
+    const first = stickers.children[0];
+    emit({ ...intro, entries: [{ ...intro.entries[0], id: "e8" }], showState: { ...intro.showState, entryId: "e8" } });
+    expect(stickers.children[0]).not.toBe(first);
+    const second = stickers.children[0];
+    const nextType = stickerView(stickerTypes[1]);
+    emit({ ...nextType, entries: [{ ...nextType.entries[0], id: "e8" }], showState: { ...nextType.showState, entryId: "e8" } });
+    expect(stickers.children[0]).not.toBe(second);
+    expect(stickers.innerHTML).toContain("/assets/themes/retrometro/stickers/");
+    expect(stickers.innerHTML).not.toContain("/assets/themes/teachers/stickers/");
+  });
+
+  it.each(stickerTypes)("renders no images for an empty $theme manifest", async (type) => {
+    vi.mocked(loadStickerManifest).mockResolvedValue({ stickers: [] });
+    setup(); await flush(); emit(stickerView(type));
+    const stickers = layers.children[3];
+    expect(stickers.classList.contains("is-active")).toBe(true);
+    expect(stickers.innerHTML).toBe("");
+    expect(stickers.children).toHaveLength(0);
+    expect(stickers.querySelectorAll("img")).toHaveLength(0);
+    expect(scene.innerHTML).not.toMatch(/class="intro-sticker/);
+  });
+
+  it("does not activate stickers for a dance-photo theme or a missing active entry", async () => {
+    setup(); await flush();
+    emit(view(PHASE.INTRO));
+    const stickers = layers.children[3];
+    expect(stickers.classList.contains("is-active")).toBe(false);
+    expect(stickers.innerHTML).toBe("");
+    const next = stickerView(stickerTypes[0]);
+    emit({ ...next, entries: [] });
+    expect(stickers.classList.contains("is-active")).toBe(false);
+    expect(stickers.querySelectorAll("img")).toHaveLength(0);
+  });
+
+  it("fills an already-rendered intro when its manifest arrives without replaying the scene", async () => {
+    let complete;
+    vi.mocked(loadStickerManifest).mockImplementation((theme) => theme === "teachers"
+      ? new Promise((resolve) => { complete = resolve; })
+      : Promise.resolve({ stickers: [] }));
+    setup(); await flush(); emit(stickerView(stickerTypes[0]));
+    const stickers = layers.children[3];
+    const html = scene.innerHTML;
+    expect(stickers.innerHTML).toBe("");
+    complete(stickerManifest); await flush();
+    expect(stickers.querySelectorAll("img")).toHaveLength(4);
+    expect(stickers.classList.contains("is-active")).toBe(true);
+    expect(scene.innerHTML).toBe(html);
+    expect(sound.playThemeTransition).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a manifest that arrives off-phase inactive until the next intro", async () => {
+    let complete;
+    vi.mocked(loadStickerManifest).mockImplementation((theme) => theme === "teachers"
+      ? new Promise((resolve) => { complete = resolve; })
+      : Promise.resolve({ stickers: [] }));
+    setup(); await flush(); emit(stickerView(stickerTypes[0]));
+    emit(stickerView(stickerTypes[0], PHASE.STANDBY));
+    const stickers = layers.children[3];
+    complete(stickerManifest); await flush();
+    expect(stickers.innerHTML).toBe("");
+    expect(stickers.classList.contains("is-active")).toBe(false);
+    emit(stickerView(stickerTypes[0]));
+    expect(stickers.querySelectorAll("img")).toHaveLength(4);
+    expect(stickers.classList.contains("is-active")).toBe(true);
+  });
+
+  it("ignores late manifest completions after the stage is destroyed", async () => {
+    const completions = [];
+    vi.mocked(loadStickerManifest).mockImplementation(() => new Promise((resolve) => { completions.push(resolve); }));
+    setup(); await flush(); emit(stickerView(stickerTypes[0]));
+    const stickers = layers.children[3];
+    const setHtml = vi.spyOn(stickers, "innerHTML", "set");
+    const toggle = vi.spyOn(stickers.classList, "toggle");
+    stage.destroy(); stage = null;
+    completions.forEach((resolve) => resolve(stickerManifest));
+    await flush();
+    expect(layers.removed).toBe(true);
+    expect(setHtml).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalled();
+    expect(stickers.querySelectorAll("img")).toHaveLength(0);
+    setHtml.mockRestore(); toggle.mockRestore();
+  });
+
+  it("forwards show-state and Auto Show pauses to particles without replacing sticker nodes", async () => {
+    setup(); await flush();
+    const intro = stickerView(stickerTypes[0]);
+    emit(intro);
+    const host = layers.children[3].children[0];
+    expect(particles.setPaused).toHaveBeenLastCalledWith(false);
+    const states = [
+      { ...intro.showState, paused: true },
+      { ...intro.showState, paused: false, autoShow: { ...intro.showState.autoShow, pausedAt: now() } },
+      { ...intro.showState, paused: false, autoShow: { ...intro.showState.autoShow, pausedAt: null } },
+    ];
+    for (const state of states) {
+      emit({ ...intro, showState: state });
+      const paused = Boolean(state.paused || state.autoShow.pausedAt != null);
+      expect(particles.setPaused).toHaveBeenLastCalledWith(paused);
+      expect(layers.classList.contains("is-paused")).toBe(paused);
+      expect(layers.children[3].children[0]).toBe(host);
+    }
+  });
+
+  it("uses CSS opacity/visibility fading and pauses decorative sticker animation", () => {
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.intro-stickers \{[^}]*opacity: 0;[^}]*visibility: hidden;[^}]*transition: opacity \.35s ease, visibility 0s \.35s;/);
+    expect(css).toMatch(/\.intro-stickers\.is-active \{[^}]*opacity: 1;[^}]*visibility: visible;/);
+    expect(css).toContain(":is(.is-tab-hidden, .is-paused) .intro-stickers * { animation-play-state: paused !important; }");
+  });
+});
+
+describe("intro sticker manifests", () => {
+  it("accepts only one sticker in each of the four slots and clamps finite sizes/rotations", () => {
+    const normalized = normalizeStickers({ stickers: [
+      { file: "bad.svg", slot: "left-upper" },
+      { file: "first.PNG", slot: "left-upper", size: 1, rotation: -20 },
+      { file: "duplicate.webp", slot: "left-upper", size: 180, rotation: 2 },
+      { file: "second.webp", slot: "left-lower", size: 400, rotation: 20 },
+      { file: "third.png", slot: "right-upper", size: "175", rotation: "4" },
+      { file: "fourth.webp", slot: "right-lower", size: Infinity, rotation: "invalid" },
+      { file: "extra.png", slot: "center" },
+      null,
+    ] });
+    expect(normalized).toEqual([
+      { file: "first.PNG", slot: "left-upper", size: 140, rotation: -8 },
+      { file: "second.webp", slot: "left-lower", size: 200, rotation: 8 },
+      { file: "third.png", slot: "right-upper", size: 175, rotation: 4 },
+      { file: "fourth.webp", slot: "right-lower", size: 180, rotation: 0 },
+    ]);
+  });
+
+  it.each(["../book.png", "dir/book.png", "dir\\book.png", "/book.webp", "https://example.test/book.png", "//example.test/book.png", "book.svg", "book.gif", "book.png?x=1", "book.webp#x", "book%2epng", "book name.png", 'book".png'])
+    ("rejects non-local or unsafe sticker filename %s", (file) => {
+      const manifest = { stickers: [{ file, slot: "left-upper" }] };
+      expect(normalizeStickers(manifest)).toEqual([]);
+      expect(renderIntroStickers("teachers", manifest)).toBe("");
+    });
+
+  it.each([null, undefined, {}, { stickers: {} }, { stickers: [] }])("tolerates an empty or malformed manifest %j", (manifest) => {
+    expect(normalizeStickers(manifest)).toEqual([]);
+    expect(renderIntroStickers("retrometro", manifest)).toBe("");
+  });
+
+  it("renders local decorative images at the normalized sizes and staggered rotations", () => {
+    const html = renderIntroStickers("teachers", stickerManifest);
+    expect(html.match(/<img\b/g)).toHaveLength(4);
+    stickerManifest.stickers.forEach((item, index) => {
+      expect(html).toContain(`data-slot="${item.slot}"`);
+      expect(html).toContain(`--sticker-size:${item.size}px;--sticker-rotation:${item.rotation}deg;--sticker-delay:${(.3 + index * .18).toFixed(2)}s`);
+      expect(html).toContain(`src="/assets/themes/teachers/stickers/${item.file}" alt="" aria-hidden="true" draggable="false"`);
+    });
+    expect(renderIntroStickers("folk", stickerManifest)).toBe("");
+  });
+
+  it.each(STICKER_THEMES)("loads %s JSON from the same origin without network caching", async (theme) => {
+    const actual = await vi.importActual("../src/stage/stickers.js");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue(stickerManifest) });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await actual.loadStickerManifest(theme)).toBe(stickerManifest);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/assets/themes/${theme}/stickers/stickers.json`, { cache: "no-store" });
+  });
+
+  it("does not fetch unsupported themes and falls back to empty stickers on HTTP/network/JSON failures", async () => {
+    const actual = await vi.importActual("../src/stage/stickers.js");
+    const json = vi.fn();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, json })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockRejectedValue(new Error("invalid JSON")) });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await actual.loadStickerManifest("../teachers")).toEqual({ stickers: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) expect(await actual.loadStickerManifest("teachers")).toEqual({ stickers: [] });
+    expect(json).not.toHaveBeenCalled();
+  });
+});
+
+describe("local presentation clock", () => {
+  it("preserves time remaining through pause and cancels pending slots", async () => {
+    const callback = vi.fn();
+    const clock = createStageTimeline();
+    clock.at(1850, callback);
+    await vi.advanceTimersByTimeAsync(500);
+    clock.setPaused(true);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(callback).not.toHaveBeenCalled();
+    clock.setPaused(false);
+    await vi.advanceTimersByTimeAsync(1349);
+    expect(callback).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callback).toHaveBeenCalledOnce();
+    clock.at(5300, callback); clock.cancel();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(callback).toHaveBeenCalledOnce();
+  });
+
+});

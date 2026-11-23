@@ -6,14 +6,20 @@ from it. No internet is used.
 ## 1. Put audio files in the theme folders
 
 ```
-themewise audio/
-  semiclassical/   ← Semi Classical Dance theme
+../themewise audio/
+  semiclassical/   ← Semi Classical Dance (classical-dance) theme
   folk/            ← Folk Dance theme
-  standby/         ← STANDBY and leaderboard music (royal loop)
+  standby/         ← STANDBY music (royal loop)
+  teachers/        ← TEACHER'S DANCE; empty until owner supplies tracks
+  retrometro/      ← RETRO METRO; empty until owner supplies tracks
 ```
 
+The scanner's default source is the **sibling** `themewise audio/` directory, not a folder
+inside this project. `SHOW_AUDIO_DIR` can override it. Files are copied into local public
+assets by the scanner; the browser never reads the source folder or a remote URL.
+
 - The **folder** decides the theme. Any `.ogg`, `.m4a`, `.mp3` or `.wav` is picked up; more than
-  one file per folder is fine.
+  one file per folder is fine. The owner can add 3–4 approved instrumental tracks to each new folder.
 - The folder names, theme ids and the event-type → theme mapping live in
   `audio-themes.json`. `standby` uses `"kind": "standby"`.
 - Rescan after adding or renaming files:
@@ -44,22 +50,32 @@ audio” gate; control previews ask you to press Preview/Play).
 
 | Phase | Music |
 | --- | --- |
-| STANDBY, LEADERBOARD | Standby theme (royal loop) |
-| INTRO, JUDGING | The selected team's theme track |
-| PERFORMANCE | Silent |
-| SCORE_COUNTDOWN (`original`) | Theme track ducked to 25% under the countdown |
-| SCORE_COUNTDOWN (`heartbeat` / `video`) | Silent |
-| SCORE_REVEAL, RESULT_HOLD | Silent until the applause cue starts, then the theme returns |
+| STANDBY | Standby theme (royal loop) |
+| INTRO | The selected team's theme track; royal-loop fallback for empty teachers/retrometro folders |
+| SCORE_COUNTDOWN | Theme music is silent; the selected countdown film carries its own audio |
+| SCORE_REVEAL | Silent until the applause cue actually starts, then the theme returns |
 
-Music volume and mute are in `/control` → Audio. Judging after a replay continues the same
-track instead of restarting it.
+The live flow is STANDBY → INTRO → SCORE_COUNTDOWN → SCORE_REVEAL → **Go to Standby**.
+Scores can be entered in STANDBY/INTRO before Auto Show. PERFORMANCE/JUDGING are retired
+saved-phase aliases of INTRO, and RESULT_HOLD is an alias of SCORE_REVEAL. Older instructions
+about a silent PERFORMANCE phase or `original`-mode 25% ducking are historical, not live
+controls; `countdownMode` is removed during configuration normalization. This theme addition
+preserves that source behavior rather than restoring the old modes.
+
+Both new categories default to the same folk countdown film, from 3 s to the 10 s reveal cue
+(seven seconds). Explicit per-category film/cue/volume choices or no-film choices remain respected.
+
+Music volume and mute are in `/control` → Audio. Ordinary INTRO updates and replay of the same
+track do not restart the music.
 
 ## 4. Saving, sync, and failures
 
 - Track choices, trim, loop settings and theme names are saved in the show data and survive a
   server restart. Two control devices can edit different themes without erasing each other;
   every change reaches the stage live.
-- If the manifest is missing: `/control` warns and the stage plays the legacy royal loop.
+- If the manifest is missing: `/control` warns and the stage uses the pack's local fallback.
+- Empty `teachers`/`retrometro` folders produce the existing missing-track warning, not an error;
+  both packs use `/assets/audio/royal_loop.ogg` until approved tracks are scanned and selected.
 - If the selected track disappears after a rescan: the theme default is used and the panel names
   the missing track.
 - If a file cannot be decoded: the mp3 sibling is tried, then the current loop keeps playing.

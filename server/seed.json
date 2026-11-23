@@ -43,6 +43,22 @@
       "enabled": true,
       "stub": false,
       "pack": { "theme": "classical" }
+    },
+    {
+      "id": "teachers-dance",
+      "label": "TEACHER'S DANCE",
+      "order": 3,
+      "enabled": true,
+      "stub": false,
+      "pack": { "theme": "teachers" }
+    },
+    {
+      "id": "retro-metro-dance",
+      "label": "RETRO METRO",
+      "order": 4,
+      "enabled": true,
+      "stub": false,
+      "pack": { "theme": "retrometro" }
     }
   ],
 

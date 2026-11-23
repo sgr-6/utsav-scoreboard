@@ -6,7 +6,7 @@
  */
 
 import { formatScore } from "../show/scoring.js";
-import { PHASE } from "../show/stateMachine.js";
+import { isScoreEntryOpen } from "../show/stateMachine.js";
 
 export function createScoreEntry({ container, backend, getRole, large = false }) {
   let view = null;
@@ -38,7 +38,7 @@ export function createScoreEntry({ container, backend, getRole, large = false })
     const judges = view.judges || [];
     const scale = (view.config && view.config.scoreScale) || { min: 0, max: 100, decimals: 0 };
     const isOperator = getRole() === "operator";
-    const canScore = Boolean(view.showState && view.showState.phase === PHASE.JUDGING);
+    const canScore = Boolean(view.showState && isScoreEntryOpen(view.showState) && !view.revealedScores?.[id]);
 
     container.innerHTML = `
       <div class="se-grid ${large ? "se-grid-large" : ""}">
@@ -69,10 +69,10 @@ export function createScoreEntry({ container, backend, getRole, large = false })
                     submitted
                       ? isOperator
                         ? `<button type="button" class="btn btn-ghost" data-act="reopen"
-                            ${canScore ? "" : `disabled title="Re-open a score while the entry is in judging."`}>Re-open</button>`
+                            ${canScore ? "" : `disabled title="Return to Standby and re-open scoring before editing."`}>Re-open</button>`
                         : ""
                       : `<button type="button" class="btn btn-primary" data-act="save"
-                          ${canScore ? "" : `disabled title="Score entry opens during judging."`}>Enter</button>`
+                          ${canScore ? "" : `disabled title="Enter scores in Standby or Team intro, before starting Auto Show."`}>Enter</button>`
                   }
                 </div>
               </div>`;
@@ -86,7 +86,7 @@ export function createScoreEntry({ container, backend, getRole, large = false })
             ? `<span class="se-ready">All judges in</span>`
             : canScore
               ? `<span class="se-waiting">Waiting</span>`
-              : `<span class="se-waiting">Score entry opens during judging</span>`
+              : `<span class="se-waiting">Return to Standby before editing scores</span>`
         }
       </div>`;
 

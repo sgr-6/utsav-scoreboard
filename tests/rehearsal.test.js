@@ -11,8 +11,6 @@ describe("rehearsal backend", () => {
   async function revealCurrentEntry() {
     await backend.login("0000");
     await backend.action("START");
-    await backend.action("NEXT");
-    await backend.action("NEXT");
     await flush();
     const entryId = view.showState.entryId;
     for (const judge of view.judges) {
@@ -57,14 +55,6 @@ describe("rehearsal backend", () => {
     await flush();
     expect(view.showState.phase).toBe("INTRO");
 
-    await backend.action("NEXT");
-    await flush();
-    expect(view.showState.phase).toBe("PERFORMANCE");
-
-    await backend.action("NEXT");
-    await flush();
-    expect(view.showState.phase).toBe("JUDGING");
-
     await expect(backend.action("NEXT")).rejects.toThrow(/judge scores/i);
 
     const entryId = view.showState.entryId;
@@ -91,15 +81,13 @@ describe("rehearsal backend", () => {
     expect(view.leaderboard[0].total).toBe(246);
     expect(view.leaderboard[0].label).toBe("246");
 
-    await expect(backend.submitScore({ entryId, judgeId: "j1", value: 90 })).rejects.toThrow(/judging/i);
+    await expect(backend.submitScore({ entryId, judgeId: "j1", value: 90 })).rejects.toThrow(/Standby or Team intro/i);
   });
 
   it.each(["video-1", "video-2"])("pauses and resumes %s without resetting the seven-second clock", async (countdownVideo) => {
     await backend.login("0000");
     await backend.updateConfig({ countdownMode: "video", countdownVideo });
     await backend.action("START");
-    await backend.action("NEXT");
-    await backend.action("NEXT");
     await flush();
     const entryId = view.showState.entryId;
     for (const judge of view.judges) {
@@ -136,8 +124,6 @@ describe("rehearsal backend", () => {
   it("validates score range and re-opens a score without a reason or audit entry", async () => {
     await backend.login("0000");
     await backend.action("START");
-    await backend.action("NEXT");
-    await backend.action("NEXT");
     await flush();
 
     const entryId = view.showState.entryId;
@@ -151,25 +137,19 @@ describe("rehearsal backend", () => {
     expect(view.auditLog.some((item) => item.action === "score.reopened")).toBe(false);
   });
 
-  it("only accepts scores for the entry on stage while judging", async () => {
+  it("accepts scores in standby and intro only for the selected entry", async () => {
     await backend.login("0000");
-    await backend.action("START");
     await flush();
-
     const entryId = view.showState.entryId;
-    await expect(backend.submitScore({ entryId, judgeId: "j1", value: 70 })).rejects.toThrow(/judging/i);
-
-    await backend.action("NEXT");
-    await flush();
-    await expect(backend.submitScore({ entryId, judgeId: "j1", value: 70 })).rejects.toThrow(/judging/i);
-
-    await backend.action("NEXT");
-    await flush();
+    expect(view.showState.phase).toBe("STANDBY");
     await backend.submitScore({ entryId, judgeId: "j1", value: 70 });
-
+    await backend.action("START");
+    await backend.submitScore({ entryId, judgeId: "j2", value: 80 });
     const other = view.entries.find((e) => e.id !== entryId);
     expect(other).toBeTruthy();
     await expect(backend.submitScore({ entryId: other.id, judgeId: "j1", value: 70 })).rejects.toThrow(/currently on stage/i);
+    await backend.action("NEXT", { force: true });
+    await expect(backend.submitScore({ entryId, judgeId: "j3", value: 90 })).rejects.toThrow(/before Auto Show/i);
   });
 
   it("keeps show control on the operator code", async () => {
@@ -182,8 +162,6 @@ describe("rehearsal backend", () => {
   it("drops scores for judge slots that no longer exist", async () => {
     await backend.login("0000");
     await backend.action("START");
-    await backend.action("NEXT");
-    await backend.action("NEXT");
     await flush();
 
     const entryId = view.showState.entryId;
@@ -341,8 +319,6 @@ describe("rehearsal backend", () => {
       await backend.login("0000");
       await backend.updateConfig({ countdownMode: "video", countdownVideo: initialVideo });
       await backend.action("START");
-      await backend.action("NEXT");
-      await backend.action("NEXT");
       await flush();
       const entryId = view.showState.entryId;
       for (const judge of view.judges) {
@@ -415,8 +391,6 @@ describe("rehearsal backend", () => {
   it("keeps scores and the audit log away from the stage view", async () => {
     await backend.login("0000");
     await backend.action("START");
-    await backend.action("NEXT");
-    await backend.action("NEXT");
     await flush();
     await backend.submitScore({ entryId: view.showState.entryId, judgeId: "j1", value: 77 });
     await flush();

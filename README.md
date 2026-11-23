@@ -24,7 +24,7 @@ From the project root, with dependencies installed:
 npm run show
 ```
 
-This builds `dist/` and starts the show server on port 8787 by default.
+This rebuilds `dist/` only when it is missing or older than the source, then starts the show server on port 8787 by default.
 
 | Surface | Address |
 | --- | --- |

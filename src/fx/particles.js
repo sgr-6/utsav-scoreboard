@@ -28,6 +28,8 @@ export class ParticleBackground {
     this.particles = [];
     this.animId = null;
     this.isRunning = false;
+    this.paused = false;
+    this.type = "glitter";
     this.width = 0;
     this.height = 0;
     this.density = Number.isFinite(options.density) ? Math.min(Math.max(options.density, 0), 2) : 1;
@@ -50,9 +52,10 @@ export class ParticleBackground {
     this.initParticles();
   }
 
-  setPalette(colors, density) {
+  setPalette(colors, density, type = "glitter") {
     if (Array.isArray(colors) && colors.length) this.colors = colors.map(toRgb);
     if (Number.isFinite(density)) this.density = Math.min(Math.max(density, 0), 2);
+    this.type = type;
     this.initParticles();
     if (!this.isRunning) this.renderStaticFrame();
   }
@@ -85,12 +88,12 @@ export class ParticleBackground {
       this.particles.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
-        radius: Math.random() * 2 + 1,
-        vx: (Math.random() - 0.5) * 0.4,
-        vy: -0.2 - Math.random() * 0.4, // Gentle upward drift
-        baseAlpha: 0.2 + Math.random() * 0.6,
+        radius: this.type === "chalk" ? Math.random() + 0.5 : Math.random() * 2 + 1,
+        vx: (Math.random() - 0.5) * (this.type === "chalk" ? 0.08 : 0.4),
+        vy: this.type === "chalk" ? -0.04 - Math.random() * 0.08 : -0.2 - Math.random() * 0.4,
+        baseAlpha: this.type === "chalk" ? 0.14 + Math.random() * 0.2 : 0.2 + Math.random() * 0.6,
         alphaPhase: Math.random() * Math.PI * 2,
-        twinkleSpeed: 0.02 + Math.random() * 0.03,
+        twinkleSpeed: this.type === "chalk" ? 0.004 : 0.02 + Math.random() * 0.03,
         color,
       });
     }
@@ -104,8 +107,14 @@ export class ParticleBackground {
     }
   }
 
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) this.stop();
+    else this.start();
+  }
+
   start() {
-    if (this.isRunning) return;
+    if (this.isRunning || this.paused || document.hidden) return;
     if (this.reducedMotion) {
       // Just render a static frame if reduced motion is requested
       this.renderStaticFrame();
@@ -125,10 +134,23 @@ export class ParticleBackground {
 
   renderStaticFrame() {
     this.ctx.clearRect(0, 0, this.width, this.height);
-    for (const p of this.particles) {
+    for (const p of this.particles) this.drawParticle(p, p.baseAlpha);
+  }
+
+  drawParticle(p, alpha) {
+    this.ctx.fillStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${alpha})`;
+    if (this.type === "neon") {
+      this.ctx.fillRect(p.x - p.radius, p.y - .6, p.radius * 2, 1.2);
+      this.ctx.fillRect(p.x - .6, p.y - p.radius, 1.2, p.radius * 2);
+      return;
+    }
+    this.ctx.beginPath();
+    this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    this.ctx.fill();
+    if (p.radius > 1.8 && this.type !== "chalk") {
       this.ctx.beginPath();
-      this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      this.ctx.fillStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${p.baseAlpha})`;
+      this.ctx.arc(p.x, p.y, p.radius * 2.2, 0, Math.PI * 2);
+      this.ctx.fillStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${alpha * 0.25})`;
       this.ctx.fill();
     }
   }
@@ -155,19 +177,7 @@ export class ParticleBackground {
       p.alphaPhase += p.twinkleSpeed;
       const currentAlpha = Math.max(0.1, p.baseAlpha + Math.sin(p.alphaPhase) * 0.3);
 
-      // Render dot with soft glow
-      this.ctx.beginPath();
-      this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      this.ctx.fillStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${currentAlpha})`;
-      this.ctx.fill();
-
-      // Soft glow center
-      if (p.radius > 1.8) {
-        this.ctx.beginPath();
-        this.ctx.arc(p.x, p.y, p.radius * 2.2, 0, Math.PI * 2);
-        this.ctx.fillStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${currentAlpha * 0.25})`;
-        this.ctx.fill();
-      }
+      this.drawParticle(p, currentAlpha);
     }
 
     this.animId = requestAnimationFrame(this.animate);

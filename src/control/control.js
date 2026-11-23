@@ -3,7 +3,8 @@
  * every judge's score (judges do not use the app; the operator collects them verbally).
  */
 
-import { PHASE, ACTION, resolve } from "../show/stateMachine.js";
+import { PHASE, ACTION, resolve, normalizePhase } from "../show/stateMachine.js";
+import { countdownDurationMs, loadVideoManifest } from "../show/countdownVideoConfig.js";
 import { formatScore } from "../show/scoring.js";
 import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
@@ -20,6 +21,9 @@ export function createControl({ root, backend, onRequireReload }) {
   let view = null;
   let scoreEntry = null;
   let networkInfo = null;
+  let videoManifest = null;
+  let connectionStatus = backend.getStatus();
+  loadVideoManifest().then((loaded) => { videoManifest = loaded; if (view && !body.hidden) paint(); });
 
   root.innerHTML = `
     <div class="panel">
@@ -63,22 +67,31 @@ export function createControl({ root, backend, onRequireReload }) {
         </section>
 
         <section class="transport">
-          <button class="btn btn-primary" data-act="${ACTION.START}">Start show</button>
+          <button class="btn btn-primary" data-act="${ACTION.RUN_AUTO}">Run Auto Show · 30 seconds</button>
+          <button class="btn" data-act="pause">Pause</button>
+          <button class="btn" data-act="${ACTION.REPLAY_SHOW}">Replay this team</button>
+          <button class="btn btn-danger" data-act="${ACTION.BACK_TO_STANDBY}">Go to Standby</button>
+          <span class="auto-show-status" aria-live="polite"></span>
+        </section>
+        <p class="sound-check-hint">Confirm all scores, then run once: Standby 1s → Team intro 5s → countdown 7s → reveal 9s. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. Enable stage audio before the show.</p>
+        <details class="manual-controls">
+          <summary>Manual controls</summary>
+          <section class="transport">
+          <button class="btn" data-act="${ACTION.START}">Team intro</button>
           <button class="btn" data-act="${ACTION.PREVIOUS}">Previous</button>
           <button class="btn btn-primary" data-act="${ACTION.NEXT}">Next</button>
           <button class="btn" data-act="${ACTION.REPLAY_INTRO}">Replay intro</button>
           <button class="btn" data-act="${ACTION.REPLAY_COUNTDOWN}">Replay countdown</button>
           <button class="btn" data-act="${ACTION.SKIP}">Skip</button>
-          <button class="btn" data-act="pause">Pause</button>
-          <button class="btn btn-accent" data-act="${ACTION.REVEAL_NOW}">Reveal now</button>
+          <button class="btn btn-accent" data-act="${ACTION.REVEAL_NOW}">Reveal scores</button>
           <button class="btn" data-act="${ACTION.REOPEN_SCORING}">Re-open scoring</button>
           <button class="btn btn-danger btn-hold" type="button" data-hold="${ACTION.RESET_ENTRY}" title="Press and hold for 1.5 s">
             <span class="hold-fill" aria-hidden="true"></span>
             <span class="hold-label">Hold to reset entry</span>
           </button>
-          <button class="btn" data-act="${ACTION.SHOW_LEADERBOARD}">Leaderboard</button>
-          <label class="force-toggle"><input type="checkbox" data-act="force" /> Force (ignore missing scores)</label>
-        </section>
+          <label class="force-toggle"><input type="checkbox" data-act="force" /> Force manual reveal (ignore missing scores)</label>
+          </section>
+        </details>
         <div class="stage-alerts" hidden></div>
 
         <main class="panel-main">
@@ -143,7 +156,7 @@ export function createControl({ root, backend, onRequireReload }) {
                 <button class="btn btn-tiny" type="button" data-audio-enable>Enable audio</button>
                 <span class="stage-audio-state" data-state="unknown">Stage audio: not checked</span>
               </div>
-              <p class="sound-check-hint">Click Enable audio (and click the stage screen once if the browser asks). Tests play there only. Music is silent during performances, score appearances and the countdown film.</p>
+              <p class="sound-check-hint">Click Enable audio (and click the stage screen once if the browser asks). Tests play there only. Music is silent during score appearances and the countdown transition.</p>
             </div>
             <div class="export-row">
               <a class="btn btn-ghost" data-act="export" href="#">Export CSV</a>
@@ -276,10 +289,14 @@ export function createControl({ root, backend, onRequireReload }) {
   }
 
   async function act(action, opts = {}) {
+    const button = root.querySelector(`[data-act="${action}"]`);
+    if (button) button.disabled = true;
     try {
       await backend.action(action, opts);
     } catch (err) {
       notify(err.message);
+    } finally {
+      if (view) paint();
     }
   }
 
@@ -380,6 +397,7 @@ export function createControl({ root, backend, onRequireReload }) {
       return;
     }
 
+    if (!Object.values(ACTION).includes(action)) return;
     const force = root.querySelector('[data-act="force"]').checked;
     await act(action, { force });
   });
@@ -745,7 +763,12 @@ export function createControl({ root, backend, onRequireReload }) {
 
     root.querySelector(".head-fest").textContent = view.config.festName || "";
     root.querySelector(".head-brand").textContent = view.config.primaryBrand || "";
-    root.querySelector(".phase-badge").textContent = show.phase.replace(/_/g, " ");
+    const phase = normalizePhase(show.phase);
+    const phaseLabels = { STANDBY: "Standby", INTRO: "Team intro", SCORE_COUNTDOWN: "Score reveal · transition", SCORE_REVEAL: "Score reveal" };
+    root.querySelector(".phase-badge").textContent = phaseLabels[phase] || phase;
+    root.querySelector(".auto-show-status").textContent = show.autoShow
+      ? `Auto Show ${show.paused ? "paused" : "running"} · step ${show.autoShow.step + 1}/4`
+      : "Manual / ready";
     root.querySelector(".paused-badge").hidden = !show.paused;
     root.querySelector('[data-act="pause"]').textContent = show.paused ? "Resume" : "Pause";
 
@@ -753,6 +776,11 @@ export function createControl({ root, backend, onRequireReload }) {
     const index = entries.findIndex((e) => e.id === show.entryId);
     const actionContext = {
       paused: show.paused,
+      autoShow: show.autoShow,
+      standbyMode: show.standbyMode,
+      hasEntry: Boolean(entry),
+      hasPublishedReveal: Boolean(view.revealedScores?.[show.entryId]),
+      countdownDurationMs: countdownDurationMs(videoManifest, view.config, entry?.eventTypeId),
       force: root.querySelector('[data-act="force"]').checked,
       filledCount: summary ? summary.filledCount : 0,
       judgeCount: summary ? summary.judgeCount : (view.judges || []).length,
@@ -776,21 +804,15 @@ export function createControl({ root, backend, onRequireReload }) {
     }
     const nextButton = root.querySelector('[data-act="NEXT"]');
     const startButton = root.querySelector('[data-act="START"]');
-    if (show.phase === PHASE.LEADERBOARD) {
-      nextButton.textContent = actionContext.hasNextEntry ? "Next team" : "Close leaderboard";
-      startButton.textContent = "Start show";
-    } else if (show.phase === PHASE.SCORE_REVEAL || show.phase === PHASE.RESULT_HOLD) {
-      nextButton.textContent = actionContext.hasNextEntry ? "Next team" : "Final standby";
-      startButton.textContent = "Start show";
-    } else if (show.phase === PHASE.STANDBY) {
-      const label = show.standbyMode === "final"
-        ? "View standings"
-        : actionContext.hasNextEntry ? "Start next team" : "Start show";
-      nextButton.textContent = label;
-      startButton.textContent = label;
-    } else {
-      nextButton.textContent = "Next";
-      startButton.textContent = "Start show";
+    nextButton.textContent = show.autoShow ? "Skip current step"
+      : phase === PHASE.SCORE_REVEAL ? "Score stays up"
+      : phase === PHASE.INTRO ? "Reveal scores"
+      : "Team intro";
+    startButton.textContent = show.standbyMode === "final" ? "Show complete" : "Team intro";
+    const runButton = root.querySelector('[data-act="RUN_AUTO"]');
+    if (connectionStatus !== "online") {
+      runButton.disabled = true;
+      runButton.title = "Wait for the show server connection before starting.";
     }
 
     root.querySelector(".now-card").innerHTML = entry
@@ -810,6 +832,9 @@ export function createControl({ root, backend, onRequireReload }) {
     paintAudio();
     libraryPanel.paint();
     countdownVideoPanel.paint();
+    for (const button of root.querySelectorAll('.order-tools button, [data-entry="new"], .entry-form button[type="submit"], [data-entry="delete"], [data-act="reset-all"], .config-form button[type="submit"]')) {
+      button.disabled = Boolean(show.autoShow);
+    }
 
     if (scoreEntry) scoreEntry.update(view);
   }
@@ -824,6 +849,8 @@ export function createControl({ root, backend, onRequireReload }) {
   }
 
   backend.onStatus((status) => {
+    connectionStatus = status;
+    if (view && !body.hidden) paint();
     const dot = root.querySelector(".conn-dot");
     const label = root.querySelector(".conn-label");
     if (!dot) return;

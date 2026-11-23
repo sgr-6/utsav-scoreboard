@@ -1,12 +1,14 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-21T14:53:52.464Z",
+  "generatedAt": "2026-11-23T02:55:31.661Z",
   "source": "themewise audio",
   "targetLoudnessLufs": -16,
   "defaultThemeId": "semiclassical",
   "eventTypeThemes": {
     "classical-dance": "semiclassical",
-    "folk-dance": "folk"
+    "folk-dance": "folk",
+    "teachers-dance": "teachers",
+    "retro-metro-dance": "retrometro"
   },
   "tools": {
     "ffprobe": false,
@@ -163,9 +165,29 @@
           "name": "Royal Loop"
         }
       ]
+    },
+    {
+      "id": "teachers",
+      "folder": "teachers",
+      "name": "TEACHER'S DANCE",
+      "order": 4,
+      "kind": "theme",
+      "defaultTrackId": null,
+      "tracks": []
+    },
+    {
+      "id": "retrometro",
+      "folder": "retrometro",
+      "name": "RETRO METRO",
+      "order": 5,
+      "kind": "theme",
+      "defaultTrackId": null,
+      "tracks": []
     }
   ],
   "warnings": [
-    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again."
+    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again.",
+    "Theme \"teachers\": no supported audio (.ogg, .m4a, .mp3, .wav).",
+    "Theme \"retrometro\": no supported audio (.ogg, .m4a, .mp3, .wav)."
   ]
 }

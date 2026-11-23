@@ -9,7 +9,6 @@
  */
 
 import { createLocalAdapter } from "./localAdapter.js";
-import { createMemoryAdapter } from "./memoryAdapter.js";
 
 const MODE_KEY = "bgputsav.backend";
 const DEFAULT_MODE = "local";
@@ -44,6 +43,10 @@ export function setBackendMode(mode) {
   }
 }
 
-export function createBackend(mode = getBackendMode()) {
-  return mode === "rehearsal" ? createMemoryAdapter() : createLocalAdapter();
+export async function createBackend(mode = getBackendMode()) {
+  if (mode === "rehearsal") {
+    const { createMemoryAdapter } = await import("./memoryAdapter.js");
+    return createMemoryAdapter();
+  }
+  return createLocalAdapter();
 }

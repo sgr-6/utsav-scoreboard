@@ -39,7 +39,7 @@ describe("connection loss", () => {
     expect(adapter.getStatus()).toBe("offline");
     expect(adapter.getLastView()).toEqual(intro);
 
-    stream.emit("state", { showState: { phase: "JUDGING" }, config: {} });
+    stream.emit("state", { showState: { phase: "SCORE_COUNTDOWN" }, config: {} });
     expect(adapter.getStatus()).toBe("online");
     stream.onerror();
     expect(adapter.getStatus()).toBe("reconnecting");

@@ -20,8 +20,3 @@ export function shouldPlayReveal({ key, storedKey, revealedAt, now }) {
   if (revealedAt && now - revealedAt > REVEAL_MAX_AGE_MS) return false;
   return storedKey !== key;
 }
-
-/** Leaderboard rows re-fire only when the standings data itself changed. */
-export function shouldPlayLeaderboard({ key, storedKey }) {
-  return storedKey !== key;
-}

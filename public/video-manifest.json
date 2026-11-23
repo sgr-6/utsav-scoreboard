@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-21T17:02:04.392Z",
+  "generatedAt": "2026-11-23T02:55:31.973Z",
   "defaults": {
     "startOffset": 3,
     "burstTime": 10,
@@ -20,8 +20,8 @@
       "width": 1920,
       "height": 1080,
       "fps": null,
-      "size": 23936901,
-      "mtimeMs": 1795279527484.614,
+      "size": 23820433,
+      "mtimeMs": 1795343710925.9934,
       "startOffset": 3,
       "burstTime": 10,
       "countdownEnd": 10
@@ -36,8 +36,8 @@
       "width": 1920,
       "height": 1080,
       "fps": null,
-      "size": 21518673,
-      "mtimeMs": 1795279527424.0571,
+      "size": 21402263,
+      "mtimeMs": 1795343710958.0916,
       "startOffset": 3,
       "burstTime": 10,
       "countdownEnd": 10

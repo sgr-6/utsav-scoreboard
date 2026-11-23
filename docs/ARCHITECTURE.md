@@ -69,7 +69,7 @@ validation and view shaping; do not duplicate scoring or totals in a surface.
   loudness gain (`targetLoudnessLufs - measured + trim`), loops seamlessly or schedules a
   crossfade inside the loop region, and keeps the phase rules: INTRO/JUDGING play the team
   theme, PERFORMANCE and score appearances are silent, `original` countdown ducks to 25%,
-  applause restores the track, STANDBY/LEADERBOARD always use the standby theme.
+  applause restores the track, STANDBY always uses the standby theme.
 - The operator preview uses the same track files on `/control`; when "Also play preview on
   stage" is checked, `/api/preview` sends a stage-only SSE cue. The stage fades its show track
   out, loops the preview, then resumes the show track on stop.

@@ -1,7 +1,17 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sound } from "../src/fx/audio.js";
 import { music } from "../src/fx/music.js";
 import { mountCountdown } from "../src/show/countdown.js";
+import { resolvePack } from "../src/theme/eventTypeRegistry.js";
+import { resolveActiveTrack, themeIdForEventType } from "../src/show/musicLibrary.js";
+import { PHASE } from "../src/show/stateMachine.js";
+
+const scannedAudioManifest = JSON.parse(readFileSync(new URL("../public/audio-manifest.json", import.meta.url), "utf8"));
+const newMusicThemes = [
+  ["teachers-dance", "teachers"],
+  ["retro-metro-dance", "retrometro"],
+];
 
 class FakeParam {
   constructor(value = 0) { this.value = value; this.events = []; }
@@ -399,8 +409,93 @@ describe("stage music choreography", () => {
     vi.useRealTimers();
   });
 
+  it.each(newMusicThemes)("falls back to a playable royal pack loop when %s has no tracks", async (eventTypeId, themeId) => {
+    const pack = resolvePack({ id: eventTypeId, pack: { theme: themeId } });
+    const mappedTheme = themeIdForEventType(scannedAudioManifest, eventTypeId);
+    const config = { musicLibrary: { themes: { [themeId]: { activeTrackId: "missing", tracks: {} } } } };
+    const track = resolveActiveTrack(scannedAudioManifest, config, mappedTheme);
+    expect(mappedTheme).toBe(themeId);
+    expect(track).toBeNull();
+    expect(pack.audio.track).toBe(royal);
+
+    music.buffer = null;
+    music.bufferUrl = null;
+    music.setScene(PHASE.INTRO, track ? track.path : pack.audio.track);
+    await music.play();
+    expect(music.track).toBe(royal);
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.source.loop).toBe(true);
+    expect(music.source.playbackRate.value).toBe(1);
+    expect(music.source.started).toEqual([0]);
+    expect(music.targetLevel()).toBe(1);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(royal, { cache: "force-cache" });
+  });
+
+  it.each(newMusicThemes)("keeps %s on the current phase rules and waits for actual applause", async (eventTypeId, themeId) => {
+    const pack = resolvePack({ id: eventTypeId, pack: { theme: themeId } });
+    music.setScene(PHASE.INTRO, pack.audio.track);
+    await music.play();
+    expect(music.targetLevel()).toBe(1);
+    const intro = music.source;
+
+    // Removed phases remain saved-state aliases, not new live show phases.
+    expect(PHASE.PERFORMANCE).toBeUndefined();
+    expect(PHASE.JUDGING).toBeUndefined();
+    for (const legacy of ["JUDGING", "PERFORMANCE"]) {
+      music.setScene(legacy, pack.audio.track);
+      expect(music.phase).toBe(PHASE.INTRO);
+      expect(music.source).toBe(intro);
+      expect(music.targetLevel()).toBe(1);
+    }
+
+    music.setScene(PHASE.SCORE_COUNTDOWN, pack.audio.track);
+    expect(music.targetLevel()).toBe(0);
+    music.resumeForApplause();
+    expect(music.targetLevel()).toBe(0);
+    music.setScene(PHASE.SCORE_REVEAL, pack.audio.track, { newReveal: true });
+    expect(music.targetLevel()).toBe(0);
+
+    let complete;
+    vi.spyOn(sound, "loadCue").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    Object.assign(sound, { muted: false, applauseMuted: false, applauseBus: null, activeApplause: null });
+    const onStarted = vi.fn(() => {
+      expect(sound.activeApplause.source.started).toEqual([0]);
+      music.resumeForApplause();
+    });
+    sound.playApplause({ onStarted });
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(music.targetLevel()).toBe(0);
+    complete(new FakeBuffer(10));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onStarted).toHaveBeenCalledOnce();
+    expect(music.targetLevel()).toBe(1);
+    expect(music.track).toBe(royal);
+    sound.stopApplause(0);
+
+    music.setScene(PHASE.STANDBY, pack.audio.track);
+    await vi.advanceTimersByTimeAsync(1600);
+    await music.play();
+    expect(music.track).toBe(royal);
+    expect(music.bufferUrl).toBe(royal);
+    expect(music.targetLevel()).toBe(1);
+    expect(music.applauseStarted).toBe(false);
+  });
+
+  it.each(newMusicThemes)("retains the engine's 25 percent ducked gain ceiling for %s", async (eventTypeId, themeId) => {
+    const pack = resolvePack({ id: eventTypeId, pack: { theme: themeId } });
+    music.setScene(PHASE.INTRO, pack.audio.track);
+    await music.play();
+    // Current countdown films are silent; this covers the retained gain rule only.
+    music.ducked = true;
+    expect(music.targetLevel()).toBe(0.25);
+    music.setVolume(0.1);
+    expect(music.targetLevel()).toBe(0.1);
+    music.setMuted(true);
+    expect(music.targetLevel()).toBe(0);
+  });
+
   it("fades to silence for score reveals and returns only when applause starts", async () => {
-    music.setScene("JUDGING", royal);
+    music.setScene("INTRO", royal);
     await music.play();
     music.setScene("SCORE_REVEAL", royal, { newReveal: true });
     expect(music.targetLevel()).toBe(0);
@@ -462,8 +557,6 @@ describe("stage music choreography", () => {
     expect(music.bufferUrl).toBe(royal);
     expect(music.source).not.toBe(themed);
     expect(fetch).toHaveBeenCalledWith(royal, { cache: "force-cache" });
-    music.setScene("LEADERBOARD", classical);
-    expect(music.track).toBe(royal);
   });
 
   it("uses the folk loop only for INTRO and the default elsewhere", async () => {
@@ -473,15 +566,15 @@ describe("stage music choreography", () => {
     expect(music.track).toBe(folk);
     expect(music.source.playbackRate.value).toBe(1);
     const intro = music.source;
-    music.setScene("PERFORMANCE", folk);
+    music.setScene("SCORE_COUNTDOWN", folk);
     expect(music.track).toBe(royal);
     expect(music.targetLevel()).toBe(0);
     expect(intro.stopped[0]).toBeCloseTo(1.55);
-    music.setScene("JUDGING", folk);
+    music.setScene("STANDBY", folk);
     await music.play();
     expect(music.bufferUrl).toBe(royal);
     expect(music.targetLevel()).toBe(1);
-    for (const phase of ["SCORE_COUNTDOWN", "SCORE_REVEAL", "RESULT_HOLD", "STANDBY", "LEADERBOARD"]) {
+    for (const phase of ["SCORE_COUNTDOWN", "SCORE_REVEAL", "STANDBY"]) {
       music.setScene(phase, folk);
       expect(music.track).toBe(royal);
     }
@@ -494,12 +587,12 @@ describe("stage music choreography", () => {
     await vi.advanceTimersByTimeAsync(1600);
     await music.play();
     expect(music.bufferUrl).toBe(folk);
-    music.setScene("JUDGING", folk);
+    music.setScene("STANDBY", folk);
     expect(music.track).toBe(royal);
     await vi.advanceTimersByTimeAsync(1600);
     await music.play();
     expect(music.bufferUrl).toBe(royal);
-    music.setScene("JUDGING", classical);
+    music.setScene("INTRO", classical);
     expect(music.track).toBe(classical);
   });
 
@@ -515,7 +608,7 @@ describe("stage music choreography", () => {
     music.setScene("INTRO", folk);
     await Promise.resolve();
     await Promise.resolve();
-    music.setScene("JUDGING", folk);
+    music.setScene("STANDBY", folk);
     complete(oldBuffer);
     await music.play();
     expect(music.bufferUrl).toBe(royal);
@@ -552,18 +645,18 @@ describe("stage music choreography", () => {
     expect(music.bufferUrl).toBe(royal);
   });
 
-  it("preserves the existing performance and countdown music rules", async () => {
-    music.setScene("PERFORMANCE", royal);
+  it("keeps countdown and reveal music silent before applause", async () => {
+    music.setScene("SCORE_COUNTDOWN", royal);
     await music.play();
     expect(music.targetLevel()).toBe(0);
-    music.setScene("SCORE_COUNTDOWN", royal);
+    music.setScene("SCORE_REVEAL", royal);
     expect(music.targetLevel()).toBe(0);
-    music.setScene("JUDGING", royal);
+    music.setScene("INTRO", royal);
     expect(music.targetLevel()).toBeGreaterThan(0);
   });
 
   it("ignores an applause handoff after leaving the score screen", async () => {
-    music.setScene("PERFORMANCE", royal);
+    music.setScene("SCORE_COUNTDOWN", royal);
     await music.play();
     music.resumeForApplause();
     expect(music.targetLevel()).toBe(0);
@@ -586,7 +679,7 @@ describe("stage music choreography", () => {
 
   it("schedules an overlapping source for crossfade loops", async () => {
     const track = "/audio/themes/semiclassical/classical_loop.ogg";
-    music.setScene("JUDGING", track, {
+    music.setScene("INTRO", track, {
       settings: { name: "Classical", trimDb: 0, loopMode: "crossfade", crossfadeSec: 2, loopStartSec: 2, loopEndSec: 12 },
     });
     await music.play();

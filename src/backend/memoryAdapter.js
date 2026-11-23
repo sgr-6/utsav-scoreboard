@@ -7,7 +7,8 @@
  */
 
 import seed from "../../server/seed.json";
-import { resolve, PHASE, ACTION } from "../show/stateMachine.js";
+import { resolve, PHASE, ACTION, isScoreEntryOpen } from "../show/stateMachine.js";
+import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../show/audioConfig.js";
@@ -103,6 +104,7 @@ export function createMemoryAdapter() {
         summary: entry
           ? summarizeEntry({ judges: state.judges, scores: state.scores[entry.id] || {}, scale: state.config.scoreScale })
           : null,
+        revealedScores: state.revealedScores,
         serverTime: Date.now(),
       };
     }
@@ -137,6 +139,10 @@ export function createMemoryAdapter() {
       phase: state.showState.phase,
       paused: state.showState.paused,
       standbyMode: state.showState.standbyMode,
+      autoShow: state.showState.autoShow,
+      hasEntry: Boolean(entry),
+      hasPublishedReveal: Boolean(state.revealedScores[state.showState.entryId]),
+      countdownDurationMs: activeCountdownDurationMs(),
       filledCount: summary.filledCount,
       judgeCount: summary.judgeCount,
       allSlotsFilled: summary.allSlotsFilled,
@@ -153,6 +159,7 @@ export function createMemoryAdapter() {
       if (effect === "lockScores") Object.values(state.scores[entryId] || {}).forEach((r) => { r.locked = true; });
       if (effect === "unlockScores") Object.values(state.scores[entryId] || {}).forEach((r) => { r.locked = false; });
       if (effect === "retractReveal") delete state.revealedScores[entryId];
+      if (effect === "replayReveal") state.showState.revealToken = (state.showState.revealToken || 0) + 1;
       if (effect === "publishReveal") {
         const summary = summarizeEntry({ judges: state.judges, scores: state.scores[entryId] || {}, scale: state.config.scoreScale });
         if (summary.total === null) continue;
@@ -178,22 +185,40 @@ export function createMemoryAdapter() {
     const entry = activeEntry();
     return countdownDurationMs(videoManifest, state.config, entry ? entry.eventTypeId : null);
   }
-  function scheduleAuto(delayMs = activeCountdownDurationMs()) {
+  function scheduleAuto() {
     clearTimeout(autoTimer);
+    const delay = showAdvanceDelay(state.showState, activeCountdownDurationMs());
+    if (delay === null) return;
     autoTimer = setTimeout(() => {
-      if (state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
-      if (state.showState.paused) {
-        scheduleAuto(2000);
-        return;
+      if (state.showState.paused) return;
+      if (!state.showState.autoShow && state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
+      applyAction(ACTION.NEXT, {}, true);
+    }, delay);
+  }
+
+  function applyAction(name, opts = {}, automatic = false) {
+    const ctx = context();
+    const result = resolve(ctx.phase, name, { ...ctx, force: Boolean(opts.force) });
+    if (!result.ok) return fail(result.reason);
+    const before = { ...state.showState };
+    applyEffects(result.effects || [], state.showState.entryId);
+    state.showState.phase = result.phase;
+    if (result.standbyMode !== undefined) state.showState.standbyMode = result.standbyMode;
+    if (result.paused !== undefined) state.showState.paused = result.paused;
+    if (result.replay) state.showState.replayToken = (state.showState.replayToken || 0) + 1;
+    if (result.entryDelta) {
+      const nextIndex = Math.min(Math.max(ctx.index + result.entryDelta, 0), ctx.entries.length - 1);
+      if (ctx.entries[nextIndex]) {
+        state.showState.index = nextIndex;
+        state.showState.entryId = ctx.entries[nextIndex].id;
       }
-      const result = resolve(PHASE.SCORE_COUNTDOWN, ACTION.NEXT, context());
-      if (!result.ok) return;
-      applyEffects(result.effects || [], state.showState.entryId);
-      state.showState.phase = result.phase;
-      state.showState.countdownStartedAt = null;
-      state.showState.countdownPausedAt = null;
-      broadcast();
-    }, delayMs);
+    }
+    const clockTime = automatic && before.autoShow ? before.autoShow.deadlineAt : Date.now();
+    updateShowClock(state.showState, before, result, name, clockTime, ctx.countdownDurationMs);
+    scheduleAuto();
+    audit("Rehearsal", `show.${name.toLowerCase()}`, state.showState.entryId);
+    broadcast();
+    return Promise.resolve({ ok: true, showState: state.showState });
   }
 
   return {
@@ -202,7 +227,7 @@ export function createMemoryAdapter() {
     connect() {
       broadcast();
     },
-    disconnect() {},
+    disconnect() { clearTimeout(autoTimer); },
 
     async login(pin) {
       const found = Object.entries(REHEARSAL_PINS).find(([, value]) => value === String(pin).trim());
@@ -222,51 +247,7 @@ export function createMemoryAdapter() {
       if (!Object.values(ACTION).includes(name)) return fail(`Unknown action "${name}".`);
       if (role !== "operator") return fail("Rehearsal mode: sign in with the operator code to drive the show.");
 
-      const ctx = context();
-      const result = resolve(ctx.phase, name, { ...ctx, force: Boolean(opts.force) });
-      if (!result.ok) return fail(result.reason);
-
-      applyEffects(result.effects || [], state.showState.entryId);
-      state.showState.phase = result.phase;
-      if (result.standbyMode !== undefined) state.showState.standbyMode = result.standbyMode;
-      if (result.paused !== undefined) state.showState.paused = result.paused;
-      if (result.replay) state.showState.replayToken = (state.showState.replayToken || 0) + 1;
-      if (result.entryDelta) {
-        const nextIndex = Math.min(Math.max(ctx.index + result.entryDelta, 0), ctx.entries.length - 1);
-        if (ctx.entries[nextIndex]) {
-          state.showState.index = nextIndex;
-          state.showState.entryId = ctx.entries[nextIndex].id;
-        }
-      }
-      if (result.replayCountdown && result.phase === PHASE.SCORE_COUNTDOWN) {
-        state.showState.paused = false;
-        state.showState.countdownStartedAt = Date.now();
-        state.showState.countdownPausedAt = null;
-        state.showState.countdownToken = (state.showState.countdownToken || 0) + 1;
-      } else if (result.phase === PHASE.SCORE_COUNTDOWN) {
-        if (ctx.phase !== PHASE.SCORE_COUNTDOWN) {
-          state.showState.countdownStartedAt = Date.now();
-          state.showState.countdownPausedAt = null;
-        } else if (state.showState.paused && !ctx.paused && state.showState.countdownStartedAt) {
-          state.showState.countdownPausedAt = Date.now();
-        } else if (!state.showState.paused && ctx.paused && state.showState.countdownPausedAt) {
-          state.showState.countdownStartedAt += Date.now() - state.showState.countdownPausedAt;
-          state.showState.countdownPausedAt = null;
-        }
-      } else {
-        state.showState.countdownStartedAt = null;
-        state.showState.countdownPausedAt = null;
-      }
-
-      if (result.phase === PHASE.SCORE_COUNTDOWN && !state.showState.paused) {
-        const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-        scheduleAuto(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
-      } else {
-        clearTimeout(autoTimer);
-      }
-      audit("Rehearsal", `show.${name.toLowerCase()}`, state.showState.entryId);
-      broadcast();
-      return Promise.resolve({ ok: true, showState: state.showState });
+      return applyAction(name, opts);
     },
 
     submitScore({ entryId, judgeId, value }) {
@@ -274,7 +255,8 @@ export function createMemoryAdapter() {
       const entry = state.entries.find((e) => e.id === entryId);
       if (!entry) return fail("Unknown entry.");
       if (!state.judges.some((j) => j.id === judgeId)) return fail("Unknown judge slot.");
-      if (state.showState.phase !== PHASE.JUDGING) return fail("Scores can only be entered while the entry is in judging.");
+      if (!isScoreEntryOpen(state.showState)) return fail("Scores can only be entered in Standby or Team intro before Auto Show starts.");
+      if (state.revealedScores[entryId]) return fail("Re-open scoring before changing a published result.");
       if (entryId !== state.showState.entryId) return fail("Only the entry currently on stage can be scored.");
 
       const parsed = parseScore(value, state.config.scoreScale);
@@ -291,7 +273,8 @@ export function createMemoryAdapter() {
 
     reopenScore({ entryId, judgeId }) {
       if (role !== "operator") return fail("Operator only.");
-      if (state.showState.phase !== PHASE.JUDGING) return fail("Scores can only be re-opened while the entry is in judging.");
+      if (!isScoreEntryOpen(state.showState)) return fail("Scores can only be re-opened in Standby or Team intro before Auto Show starts.");
+      if (state.revealedScores[entryId]) return fail("Re-open scoring before changing a published result.");
       if (entryId !== state.showState.entryId) return fail("Only the current entry's scores can be re-opened.");
       const record = (state.scores[entryId] || {})[judgeId];
       if (!record) return fail("No such score.");
@@ -303,6 +286,7 @@ export function createMemoryAdapter() {
 
     updateEntries(payload) {
       if (role !== "operator") return fail("Operator only.");
+      if (state.showState.autoShow) return fail("Return to Standby before changing the running order.");
       if (payload.op === "reorder") {
         payload.ids.forEach((id, i) => {
           const entry = state.entries.find((e) => e.id === id);
@@ -328,9 +312,13 @@ export function createMemoryAdapter() {
           const entries = orderedEntries();
           state.showState.entryId = entry.id;
           state.showState.index = entries.findIndex((e) => e.id === entry.id);
-          state.showState.phase = PHASE.INTRO;
-          state.showState.replayToken = (state.showState.replayToken || 0) + 1;
+          state.showState.phase = PHASE.STANDBY;
+          state.showState.standbyMode = "between";
           state.showState.paused = false;
+          state.showState.countdownStartedAt = null;
+          state.showState.countdownPausedAt = null;
+          state.showState.countdownDurationMs = null;
+          scheduleAuto();
         }
       } else if (payload.op === "delete") {
         state.entries = state.entries.filter((e) => e.id !== payload.id);
@@ -344,6 +332,9 @@ export function createMemoryAdapter() {
 
     updateConfig(patch) {
       if (role !== "operator") return fail("Operator only.");
+      if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "countdownVideos"].some((key) => Object.hasOwn(patch, key))) {
+        return fail("Return to Standby before changing scoring or countdown settings.");
+      }
       if (Object.hasOwn(patch || {}, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
         return fail('Stage typography must be "cinematic" or "original".');
       }
@@ -400,6 +391,8 @@ export function createMemoryAdapter() {
 
     resetShow(scope) {
       if (role !== "operator") return fail("Operator only.");
+      if (state.showState.autoShow) return fail("Return to Standby before resetting the show.");
+      clearTimeout(autoTimer);
       if (scope === "all") state = seedState();
       else {
         state.showState = clone(seed).showState;

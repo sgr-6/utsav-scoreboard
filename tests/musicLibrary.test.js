@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMusicLibraryPanel } from "../src/control/musicLibraryPanel.js";
+import { escapeHtml } from "../src/util/html.js";
 import {
   normalizeThemeNames,
   normalizeTrackSettings,
@@ -107,5 +110,141 @@ describe("music library settings", () => {
     expect(trackGain(manifest, { loudnessLufs: null }, settings)).toBe(1);
     expect(trackGain(manifest, { loudnessLufs: -26 }, settings)).toBeCloseTo(10 ** 0.5, 3);
     expect(trackGain(manifest, { loudnessLufs: -26 }, { trimDb: -6 })).toBeCloseTo(10 ** 0.2, 3);
+  });
+});
+
+const audioThemes = JSON.parse(readFileSync(new URL("../audio-themes.json", import.meta.url), "utf8"));
+const scannedManifest = JSON.parse(readFileSync(new URL("../public/audio-manifest.json", import.meta.url), "utf8"));
+const newThemes = [
+  ["teachers-dance", "teachers", "TEACHER'S DANCE"],
+  ["retro-metro-dance", "retrometro", "RETRO METRO"],
+];
+
+function withTestTracks(themeId) {
+  return {
+    ...scannedManifest,
+    themes: scannedManifest.themes.map((theme) => theme.id === themeId ? {
+      ...theme,
+      defaultTrackId: "first",
+      tracks: [
+        { id: "first", fileName: "first.ogg", name: "First", path: `/audio/themes/${themeId}/first.ogg` },
+        { id: "alternate", fileName: "alternate.ogg", name: "Alternate", path: `/audio/themes/${themeId}/alternate.ogg` },
+      ],
+    } : theme),
+  };
+}
+
+function panelHarness(eventTypeId, libraryManifest = scannedManifest) {
+  const elements = new Map();
+  const root = {
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, {
+        innerHTML: "", textContent: "", hidden: true, checked: false, value: "",
+        duration: 0, currentTime: 0,
+        addEventListener: vi.fn(), querySelectorAll: () => [],
+      });
+      return elements.get(selector);
+    },
+  };
+  const view = {
+    entries: [{ id: "entry", eventTypeId }],
+    showState: { phase: "INTRO", entryId: "entry" },
+    config: { musicLibrary: { themes: {} } },
+  };
+  const pushAudioConfig = vi.fn();
+  const notify = vi.fn();
+  vi.stubGlobal("document", { activeElement: null });
+  const panel = createMusicLibraryPanel({
+    root, backend: {}, getView: () => view, getManifest: () => libraryManifest,
+    notify, pushAudioConfig, reloadManifest: vi.fn(),
+  });
+  panel.paint();
+  return { elements, view, pushAudioConfig, notify };
+}
+
+describe("teachers and retro metro music themes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(newThemes)("maps %s to its scanned theme and editable display label", (eventTypeId, themeId, name) => {
+    expect(audioThemes.eventTypeThemes[eventTypeId]).toBe(themeId);
+    expect(audioThemes.themes.find((theme) => theme.id === themeId)).toMatchObject({
+      folder: themeId, name, kind: "theme",
+    });
+    expect(scannedManifest.eventTypeThemes[eventTypeId]).toBe(themeId);
+    expect(scannedManifest.themes.find((theme) => theme.id === themeId)).toMatchObject({
+      folder: themeId, name, kind: "theme",
+    });
+    expect(themeIdForEventType(scannedManifest, eventTypeId)).toBe(themeId);
+    expect(displayThemeName(scannedManifest, {}, themeId)).toBe(name);
+    expect(eventTypeDisplayName(scannedManifest, {}, { id: eventTypeId, label: "Seed label" })).toBe(name);
+    const config = { themeNames: { [themeId]: "Edited name" } };
+    expect(eventTypeDisplayName(scannedManifest, config, { id: eventTypeId })).toBe("Edited name");
+  });
+
+  it.each(newThemes)("returns no active track for empty %s rather than borrowing another theme", (eventTypeId, themeId) => {
+    const theme = scannedManifest.themes.find((item) => item.id === themeId);
+    expect(theme.tracks).toEqual([]);
+    expect(theme.defaultTrackId).toBeNull();
+    expect(resolveActiveTrack(scannedManifest, {}, themeId)).toBeNull();
+    const config = { musicLibrary: { themes: { [themeId]: { activeTrackId: "missing", tracks: {} } } } };
+    expect(resolveActiveTrack(scannedManifest, config, themeIdForEventType(scannedManifest, eventTypeId))).toBeNull();
+    expect(resolveActiveTrack(null, config, themeId)).toBeNull();
+  });
+
+  it.each(newThemes)("selects and retains per-theme track settings for %s when tracks arrive", (eventTypeId, themeId) => {
+    const populated = withTestTracks(themeId);
+    const config = { musicLibrary: normalizeMusicLibrary({ themes: {
+      [themeId]: { activeTrackId: "alternate", tracks: { alternate: { trimDb: -3, loopMode: "seamless" } } },
+    } }) };
+    const active = resolveActiveTrack(populated, config, themeIdForEventType(populated, eventTypeId));
+    expect(active.id).toBe("alternate");
+    expect(resolveTrackSettings(config, themeId, active)).toMatchObject({ name: "Alternate", trimDb: -3, loopMode: "seamless" });
+    config.musicLibrary.themes[themeId].activeTrackId = "missing";
+    expect(resolveActiveTrack(populated, config, themeId).id).toBe("first");
+    const noDefault = {
+      ...populated,
+      themes: populated.themes.map((theme) => theme.id === themeId ? { ...theme, defaultTrackId: "missing" } : theme),
+    };
+    expect(resolveActiveTrack(noDefault, config, themeId).id).toBe("first");
+  });
+
+  it.each(newThemes)("shows scanner and no-track fallback warnings for %s in the existing panel", (eventTypeId, themeId, name) => {
+    const { elements, notify } = panelHarness(eventTypeId);
+    const warning = scannedManifest.warnings.find((message) => message.startsWith(`Theme "${themeId}": no supported audio`));
+    expect(warning).toBeTruthy();
+    expect(elements.get(".library-warnings").hidden).toBe(false);
+    expect(elements.get(".library-warnings").innerHTML).toContain(escapeHtml(warning));
+    expect(elements.get(".library-warnings").innerHTML).toContain(escapeHtml(`Theme "${name}" has no usable tracks. The global default is used instead.`));
+    expect(elements.get(".library-themes").innerHTML).toContain(`data-theme="${themeId}"`);
+    expect(elements.get(".library-themes").innerHTML).toContain(`value="${escapeHtml(name)}"`);
+    expect(elements.get(".library-themes").innerHTML).toContain("0 tracks");
+    expect(elements.get(".library-now").textContent).toBe(`Stage: ${name} · global default`);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it.each(newThemes)("persists an operator selection for %s through the existing panel", (eventTypeId, themeId, name) => {
+    const { elements, view, pushAudioConfig } = panelHarness(eventTypeId, withTestTracks(themeId));
+    const change = elements.get(".library-themes").addEventListener.mock.calls.find(([event]) => event === "change")[1];
+    const row = { dataset: { theme: themeId, track: "alternate" } };
+    change({ target: { type: "radio", closest: (selector) => selector === ".lib-track" ? row : null } });
+    expect(view.config.musicLibrary.themes[themeId].activeTrackId).toBe("alternate");
+    expect(pushAudioConfig).toHaveBeenCalledExactlyOnceWith({
+      musicLibrary: { themes: { [themeId]: { activeTrackId: "alternate", tracks: {} } } },
+    });
+    expect(elements.get(".library-now").textContent).toBe(`Stage: ${name} · Alternate`);
+  });
+
+  it("retains semiclassical, folk and standby defaults", () => {
+    expect(scannedManifest.defaultThemeId).toBe("semiclassical");
+    expect(themeIdForEventType(scannedManifest, "classical-dance")).toBe("semiclassical");
+    expect(themeIdForEventType(scannedManifest, "folk-dance")).toBe("folk");
+    expect(resolveActiveTrack(scannedManifest, {}, "semiclassical").id).toBe("classical-loop");
+    expect(resolveActiveTrack(scannedManifest, {}, "folk").id).toBe("folk-loop");
+    const standby = scannedManifest.themes.find((theme) => theme.kind === "standby");
+    expect(standby.id).toBe("standby");
+    expect(resolveActiveTrack(scannedManifest, {}, standby.id).id).toBe("royal-loop");
   });
 });

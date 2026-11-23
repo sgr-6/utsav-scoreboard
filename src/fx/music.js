@@ -1,5 +1,6 @@
 import { sound } from "./audio.js";
 import { TRACK_DEFAULTS, normalizeTrackSettings } from "../show/musicLibrary.js";
+import { normalizePhase } from "../show/stateMachine.js";
 
 const DUCKED_LEVEL = 0.25;
 const FADE_SEC = 1.5;
@@ -360,7 +361,7 @@ class StageMusic {
   }
 
   resumeForApplause() {
-    if (this.phase !== "SCORE_REVEAL" && this.phase !== "RESULT_HOLD") return;
+    if (this.phase !== "SCORE_REVEAL") return;
     this.applauseStarted = true;
     this.silent = false;
     if (this.source) this.applyLevel(FADE_SEC);
@@ -368,15 +369,16 @@ class StageMusic {
   }
 
   setScene(phase, track, { newReveal = false, gain, settings } = {}) {
+    phase = normalizePhase(phase);
     const wasDucked = this.ducked;
     const wasSilent = this.silent;
     const wasPhase = this.phase;
     this.phase = phase;
     if (phase !== wasPhase || newReveal) this.applauseStarted = false;
-    const reveal = phase === "SCORE_REVEAL" || phase === "RESULT_HOLD";
+    const reveal = phase === "SCORE_REVEAL";
     // The countdown film carries its own audio; theme music stays silent under it.
     this.ducked = false;
-    this.silent = phase === "PERFORMANCE" || phase === "SCORE_COUNTDOWN" || (reveal && !this.applauseStarted);
+    this.silent = phase === "SCORE_COUNTDOWN" || (reveal && !this.applauseStarted);
     if (Number.isFinite(Number(gain)) && Number(gain) > 0) {
       this.trackGainValue = Number(gain);
       if (this.trackGainNode) this.trackGainNode.gain.value = this.trackGainValue;
@@ -391,7 +393,7 @@ class StageMusic {
     }
     const legacyTheme = track && track.startsWith("/assets/audio/") && !track.endsWith("royal_loop.ogg");
     const legacyFolk = track === "/assets/audio/folk_loop.mp3";
-    if (legacyTheme && (phase === "STANDBY" || phase === "LEADERBOARD" || (legacyFolk && phase !== "INTRO"))) {
+    if (legacyTheme && (phase === "STANDBY" || (legacyFolk && phase !== "INTRO"))) {
       track = DEFAULT_TRACK;
     }
     const trackChanged = Boolean(track && track !== this.track);
@@ -403,11 +405,6 @@ class StageMusic {
     if (phase === "STANDBY" && wasPhase !== phase) {
       if (!this.unlocked) return;
       this.restart(FADE_SEC);
-      return;
-    }
-    if (phase === "PERFORMANCE") {
-      if (this.source) this.stop(FADE_SEC);
-      else this.applyLevel(FADE_SEC);
       return;
     }
     if (!this.unlocked) return;

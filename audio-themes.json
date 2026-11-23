@@ -5,7 +5,9 @@
   "defaultThemeId": "semiclassical",
   "eventTypeThemes": {
     "classical-dance": "semiclassical",
-    "folk-dance": "folk"
+    "folk-dance": "folk",
+    "teachers-dance": "teachers",
+    "retro-metro-dance": "retrometro"
   },
   "themes": [
     {
@@ -31,6 +33,20 @@
       "order": 3,
       "kind": "standby",
       "defaultTrackId": "royal-loop"
+    },
+    {
+      "id": "teachers",
+      "folder": "teachers",
+      "name": "TEACHER'S DANCE",
+      "order": 4,
+      "kind": "theme"
+    },
+    {
+      "id": "retrometro",
+      "folder": "retrometro",
+      "name": "RETRO METRO",
+      "order": 5,
+      "kind": "theme"
     }
   ]
 }

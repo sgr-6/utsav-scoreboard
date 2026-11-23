@@ -10,12 +10,6 @@ class SoundEffects {
   constructor() {
     this.ctx = null;
     this.muted = false;
-    this.bgmGain = null;
-    this.bgmInterval = null;
-    this.bgmIsPlaying = false;
-    this.bgmAudio = null;
-    this.bgmFadeInterval = null;
-    this.audioSourceUrl = "/assets/audio.mpeg";
 
     // Dedicated Countdown BGM
     this.countdownAudio = null;
@@ -629,22 +623,6 @@ class SoundEffects {
     if (this.ctx && this.ctx.state === "suspended") {
       this.ctx.resume();
     }
-    // Preload audio.mpeg track for the starting part
-    if (typeof window !== "undefined" && typeof Audio !== "undefined" && !this.bgmAudio) {
-      try {
-        this.bgmAudio = new Audio(this.audioSourceUrl);
-        this.bgmAudio.loop = true;
-        this.bgmAudio.preload = "auto";
-        this.bgmAudio.volume = this.muted ? 0 : 0.75;
-        this.bgmAudio.addEventListener("error", () => {
-          if (this.bgmAudio && this.bgmAudio.src.endsWith(".mpeg")) {
-            this.bgmAudio.src = "/assets/audio.mp3";
-          }
-        }, { once: true });
-      } catch (err) {
-        console.warn("HTML5 Audio preload warning:", err);
-      }
-    }
     // Preload countdown music BGM
     if (typeof window !== "undefined" && typeof Audio !== "undefined" && !this.countdownAudio) {
       try {
@@ -967,235 +945,14 @@ class SoundEffects {
     osc.stop(this.ctx.currentTime + 0.3);
   }
 
-  /**
-   * Continuous Soft Ceremonial Music (BGM)
-   * Plays the official audio.mpeg track for the starting part
-   * (from when "OPEN STAGE CURTAIN" is clicked through all opening slides
-   * up to the end of the opening sequence).
-   */
-  startCeremonyBgm() {
-    if (this.bgmIsPlaying) return;
-    this.bgmIsPlaying = true;
-    this.init();
-
-    if (this.bgmFadeInterval) {
-      clearInterval(this.bgmFadeInterval);
-      this.bgmFadeInterval = null;
-    }
-
-    const targetVolume = this.muted ? 0 : 0.75;
-
-    // 1. Primary: HTML5 Audio playing Audio.mpeg with smooth fade-in
-    if (typeof window !== "undefined" && typeof Audio !== "undefined") {
-      try {
-        if (!this.bgmAudio) {
-          this.bgmAudio = new Audio(this.audioSourceUrl);
-          this.bgmAudio.loop = true;
-          this.bgmAudio.preload = "auto";
-        }
-
-        this.bgmAudio.muted = this.muted;
-        this.bgmAudio.volume = 0;
-        this.bgmAudio.currentTime = 0;
-
-        const playPromise = this.bgmAudio.play();
-        if (playPromise !== undefined) {
-          playPromise
-            .then(() => {
-              if (!this.bgmIsPlaying) {
-                try {
-                  this.bgmAudio.pause();
-                  this.bgmAudio.currentTime = 0;
-                } catch {}
-                return;
-              }
-              // Smooth fade-in over ~1.2s
-              let cur = 0;
-              const step = 0.05;
-              this.bgmFadeInterval = setInterval(() => {
-                if (!this.bgmIsPlaying || !this.bgmAudio) {
-                  clearInterval(this.bgmFadeInterval);
-                  this.bgmFadeInterval = null;
-                  return;
-                }
-                cur = Math.min(targetVolume, cur + step);
-                this.bgmAudio.volume = cur;
-                if (cur >= targetVolume) {
-                  clearInterval(this.bgmFadeInterval);
-                  this.bgmFadeInterval = null;
-                }
-              }, 60);
-            })
-            .catch((err) => {
-              console.warn("Audio.mpeg play blocked or failed; falling back to Web Audio pad:", err);
-              this.startSynthCeremonyBgm();
-            });
-        }
-      } catch (err) {
-        console.warn("HTML5 Audio instantiation error, falling back:", err);
-        this.startSynthCeremonyBgm();
-      }
-    } else {
-      this.startSynthCeremonyBgm();
-    }
-  }
-
-  stopCeremonyBgm(fadeSec = 1.2) {
-    if (!this.bgmIsPlaying) return;
-    this.bgmIsPlaying = false;
-
-    if (this.bgmFadeInterval) {
-      clearInterval(this.bgmFadeInterval);
-      this.bgmFadeInterval = null;
-    }
-
-    // Stop synth pad if active
-    this.stopSynthCeremonyBgm(fadeSec);
-
-    // Smooth fade out of HTML5 Audio track
-    if (this.bgmAudio) {
-      const startVol = this.bgmAudio.volume;
-      const steps = 15;
-      const stepTime = Math.max(20, (fadeSec * 1000) / steps);
-      let stepCount = 0;
-
-      this.bgmFadeInterval = setInterval(() => {
-        stepCount++;
-        if (!this.bgmAudio) {
-          clearInterval(this.bgmFadeInterval);
-          this.bgmFadeInterval = null;
-          return;
-        }
-        const newVol = Math.max(0, startVol * (1 - stepCount / steps));
-        this.bgmAudio.volume = newVol;
-
-        if (stepCount >= steps || newVol <= 0.01) {
-          clearInterval(this.bgmFadeInterval);
-          this.bgmFadeInterval = null;
-          try {
-            this.bgmAudio.pause();
-            this.bgmAudio.currentTime = 0;
-          } catch {}
-        }
-      }, stepTime);
-    }
-  }
-
-  startSynthCeremonyBgm() {
-    if (!this.ctx) return;
-    if (this.bgmGain) return; // already active
-
-    this.bgmGain = this.ctx.createGain();
-    const targetVol = this.muted ? 0.0001 : 0.16;
-    this.bgmGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
-    this.bgmGain.gain.exponentialRampToValueAtTime(targetVol, this.ctx.currentTime + 1.5);
-    this.bgmGain.connect(this.ctx.destination);
-
-    // Warm, majestic chords: Cmaj (C3-G3-C4-E4), Gmaj (G2-D3-G3-B3), Amin (A2-E3-A3-C4), Fmaj (F2-C3-F3-A3)
-    const chords = [
-      { base: 130.81, notes: [130.81, 196.0, 261.63, 329.63, 523.25] },
-      { base: 98.0, notes: [98.0, 146.83, 196.0, 246.94, 392.0] },
-      { base: 110.0, notes: [110.0, 164.81, 220.0, 261.63, 440.0] },
-      { base: 87.31, notes: [87.31, 130.81, 174.61, 220.0, 349.23] },
-    ];
-
-    let chordIdx = 0;
-
-    const playChordBar = () => {
-      if (!this.bgmIsPlaying || !this.ctx || !this.bgmGain) return;
-      const t = this.ctx.currentTime;
-      const chord = chords[chordIdx % chords.length];
-      chordIdx++;
-
-      // Warm analog sustained pad with gentle overlap
-      chord.notes.forEach((freq, idx) => {
-        const osc = this.ctx.createOscillator();
-        const padGain = this.ctx.createGain();
-
-        osc.type = idx % 2 === 0 ? "sine" : "triangle";
-        osc.frequency.setValueAtTime(freq, t);
-
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = "lowpass";
-        filter.frequency.setValueAtTime(420 + idx * 75, t);
-
-        padGain.gain.setValueAtTime(0.001, t);
-        padGain.gain.linearRampToValueAtTime(0.08 / (idx + 1), t + 1.0);
-        padGain.gain.exponentialRampToValueAtTime(0.0001, t + 4.8);
-
-        osc.connect(filter);
-        filter.connect(padGain);
-        padGain.connect(this.bgmGain);
-
-        osc.start(t);
-        osc.stop(t + 4.9);
-      });
-
-      // Soft harmonic chime bells
-      chord.notes.slice(1).forEach((freq, idx) => {
-        const chimeTime = t + 0.45 + idx * 0.45;
-        const osc = this.ctx.createOscillator();
-        const chimeGain = this.ctx.createGain();
-
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq * 2, chimeTime);
-
-        chimeGain.gain.setValueAtTime(0.001, chimeTime);
-        chimeGain.gain.linearRampToValueAtTime(0.035, chimeTime + 0.06);
-        chimeGain.gain.exponentialRampToValueAtTime(0.0001, chimeTime + 1.4);
-
-        osc.connect(chimeGain);
-        chimeGain.connect(this.bgmGain);
-
-        osc.start(chimeTime);
-        osc.stop(chimeTime + 1.5);
-      });
-    };
-
-    // Play first chord immediately, then loop seamlessly every 4.2 seconds
-    playChordBar();
-    this.bgmInterval = setInterval(playChordBar, 4200);
-  }
-
-  stopSynthCeremonyBgm(fadeSec = 1.2) {
-    if (this.bgmInterval) {
-      clearInterval(this.bgmInterval);
-      this.bgmInterval = null;
-    }
-
-    if (this.bgmGain && this.ctx) {
-      try {
-        const cur = Math.max(0.0001, this.bgmGain.gain.value);
-        this.bgmGain.gain.setValueAtTime(cur, this.ctx.currentTime);
-        this.bgmGain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + fadeSec);
-        setTimeout(() => {
-          if (!this.bgmIsPlaying && this.bgmGain) {
-            try {
-              this.bgmGain.disconnect();
-            } catch {}
-            this.bgmGain = null;
-          }
-        }, fadeSec * 1000 + 100);
-      } catch {}
-    }
-  }
-
   toggleMute() {
     this.muted = !this.muted;
-    if (this.bgmAudio) {
-      this.bgmAudio.muted = this.muted;
-      this.bgmAudio.volume = this.muted ? 0 : 0.75;
-    }
     if (this.countdownAudio) {
       this.countdownAudio.muted = this.muted;
       this.countdownAudio.volume = this.muted ? 0 : 0.85;
     }
     if (typeof document !== "undefined") {
       this.applyVideoVolume();
-    }
-    if (this.bgmGain && this.ctx) {
-      const vol = this.muted ? 0.0001 : 0.16;
-      this.bgmGain.gain.setValueAtTime(vol, this.ctx.currentTime);
     }
     if (this.countdownSynthGain && this.ctx) {
       const vol = this.muted ? 0.0001 : 0.22;

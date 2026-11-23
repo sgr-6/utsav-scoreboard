@@ -1,23 +1,22 @@
-/**
- * Show state machine (pure). The backend is the single authority: it validates
- * every transition here before broadcasting, so /stage can never be pushed into
- * a phase the operator did not request.
- */
-
 export const PHASE = {
   STANDBY: "STANDBY",
   INTRO: "INTRO",
-  PERFORMANCE: "PERFORMANCE",
-  JUDGING: "JUDGING",
   SCORE_COUNTDOWN: "SCORE_COUNTDOWN",
   SCORE_REVEAL: "SCORE_REVEAL",
-  RESULT_HOLD: "RESULT_HOLD",
-  LEADERBOARD: "LEADERBOARD",
 };
 
 export const COUNTDOWN_DURATION_MS = 7000;
+export const AUTO_SHOW_STEPS = [
+  { phase: PHASE.STANDBY, durationMs: 1000 },
+  { phase: PHASE.INTRO, durationMs: 12000 },
+  { phase: PHASE.SCORE_COUNTDOWN, durationMs: COUNTDOWN_DURATION_MS },
+  { phase: PHASE.SCORE_REVEAL, durationMs: 10000 },
+];
+export const AUTO_SHOW_DURATION_MS = AUTO_SHOW_STEPS.reduce((sum, step) => sum + step.durationMs, 0);
 
 export const ACTION = {
+  RUN_AUTO: "RUN_AUTO",
+  BACK_TO_STANDBY: "BACK_TO_STANDBY",
   START: "START",
   NEXT: "NEXT",
   PREVIOUS: "PREVIOUS",
@@ -27,166 +26,148 @@ export const ACTION = {
   RESUME: "RESUME",
   REVEAL_NOW: "REVEAL_NOW",
   REPLAY_COUNTDOWN: "REPLAY_COUNTDOWN",
+  REPLAY_SHOW: "REPLAY_SHOW",
   REOPEN_SCORING: "REOPEN_SCORING",
   RESET_ENTRY: "RESET_ENTRY",
-  SHOW_LEADERBOARD: "SHOW_LEADERBOARD",
-  HIDE_LEADERBOARD: "HIDE_LEADERBOARD",
 };
 
-export const ENTRY_PHASES = [
-  PHASE.INTRO,
-  PHASE.PERFORMANCE,
-  PHASE.JUDGING,
-  PHASE.SCORE_COUNTDOWN,
-  PHASE.SCORE_REVEAL,
-];
+export const ENTRY_PHASES = [PHASE.INTRO, PHASE.SCORE_COUNTDOWN, PHASE.SCORE_REVEAL];
+
+// Saved phases must remain operable without resetting the owner's show data.
+export function normalizePhase(phase) {
+  if (phase === "PERFORMANCE" || phase === "JUDGING") return PHASE.INTRO;
+  if (phase === "RESULT_HOLD") return PHASE.SCORE_REVEAL;
+  if (phase === "LEADERBOARD") return PHASE.STANDBY;
+  return phase;
+}
+
+export function isScoreEntryOpen(showState) {
+  return !showState.autoShow && [PHASE.STANDBY, PHASE.INTRO].includes(normalizePhase(showState.phase));
+}
 
 const go = (phase, extra = {}) => ({ ok: true, phase, entryDelta: 0, effects: [], ...extra });
 const reject = (reason) => ({ ok: false, reason });
+const reopen = () => go(PHASE.INTRO, { effects: ["retractReveal", "unlockScores"] });
 
-/**
- * Context supplied by the caller (server or memory adapter):
- * { allSlotsFilled, filledCount, judgeCount, force, hasPreviousEntry, hasNextEntry }
- */
 const TRANSITIONS = {
   [PHASE.STANDBY]: {
     [ACTION.START]: (ctx) => leaveStandby(ctx),
     [ACTION.NEXT]: (ctx) => leaveStandby(ctx),
-    [ACTION.SHOW_LEADERBOARD]: () => go(PHASE.LEADERBOARD, { standbyMode: null }),
+    [ACTION.REOPEN_SCORING]: () => reopen(),
     [ACTION.PREVIOUS]: () => reject("Nothing before the start of the show."),
   },
-
   [PHASE.INTRO]: {
-    [ACTION.NEXT]: () => go(PHASE.PERFORMANCE),
-    [ACTION.PREVIOUS]: (ctx) =>
-      ctx.hasPreviousEntry ? go(PHASE.INTRO, { entryDelta: -1 }) : go(PHASE.STANDBY, { standbyMode: "opening" }),
-    [ACTION.SKIP]: (ctx) => skipForward(ctx),
-    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["clearScores"] }),
-    [ACTION.SHOW_LEADERBOARD]: () => go(PHASE.LEADERBOARD),
-  },
-
-  [PHASE.PERFORMANCE]: {
-    [ACTION.NEXT]: () => go(PHASE.JUDGING),
-    [ACTION.PREVIOUS]: () => go(PHASE.INTRO),
-    [ACTION.SKIP]: (ctx) => skipForward(ctx),
-    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["clearScores"] }),
-    [ACTION.SHOW_LEADERBOARD]: () => go(PHASE.LEADERBOARD),
-  },
-
-  [PHASE.JUDGING]: {
     [ACTION.NEXT]: (ctx) => beginReveal(ctx),
     [ACTION.REVEAL_NOW]: (ctx) => beginReveal(ctx),
-    [ACTION.PREVIOUS]: () => go(PHASE.PERFORMANCE),
+    [ACTION.PREVIOUS]: (ctx) => ctx.hasPreviousEntry
+      ? go(PHASE.INTRO, { entryDelta: -1 })
+      : go(PHASE.STANDBY, { standbyMode: "opening" }),
     [ACTION.SKIP]: (ctx) => skipForward(ctx),
-    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["clearScores"] }),
+    [ACTION.REOPEN_SCORING]: () => reopen(),
+    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["retractReveal", "clearScores"] }),
   },
-
   [PHASE.SCORE_COUNTDOWN]: {
     [ACTION.NEXT]: () => go(PHASE.SCORE_REVEAL, { effects: ["publishReveal"] }),
     [ACTION.REVEAL_NOW]: () => go(PHASE.SCORE_REVEAL, { effects: ["publishReveal"] }),
-    // Restart the countdown from its first frame without unlocking scores.
     [ACTION.REPLAY_COUNTDOWN]: () => go(PHASE.SCORE_COUNTDOWN, { replayCountdown: true }),
-    [ACTION.PREVIOUS]: () => go(PHASE.JUDGING),
-    [ACTION.REOPEN_SCORING]: () =>
-      go(PHASE.JUDGING, { effects: ["retractReveal", "unlockScores"] }),
+    [ACTION.PREVIOUS]: () => reopen(),
+    [ACTION.REOPEN_SCORING]: () => reopen(),
     [ACTION.SKIP]: (ctx) => skipForward(ctx),
-    [ACTION.RESET_ENTRY]: () =>
-      go(PHASE.INTRO, { replay: true, effects: ["retractReveal", "clearScores"] }),
+    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["retractReveal", "clearScores"] }),
   },
-
   [PHASE.SCORE_REVEAL]: {
-    [ACTION.NEXT]: (ctx) => afterReveal(ctx),
+    [ACTION.NEXT]: () => reject("The score stays on screen. Use Go to Standby for the next team."),
     [ACTION.PREVIOUS]: () => go(PHASE.SCORE_COUNTDOWN),
-    [ACTION.REOPEN_SCORING]: () =>
-      go(PHASE.JUDGING, { effects: ["retractReveal", "unlockScores"] }),
+    [ACTION.REOPEN_SCORING]: () => reopen(),
     [ACTION.SKIP]: (ctx) => skipForward(ctx),
-    [ACTION.RESET_ENTRY]: () =>
-      go(PHASE.INTRO, { replay: true, effects: ["retractReveal", "clearScores"] }),
-    [ACTION.SHOW_LEADERBOARD]: () => go(PHASE.LEADERBOARD),
+    [ACTION.RESET_ENTRY]: () => go(PHASE.INTRO, { replay: true, effects: ["retractReveal", "clearScores"] }),
   },
-
-  [PHASE.LEADERBOARD]: {
-    [ACTION.NEXT]: (ctx) =>
-      ctx.hasNextEntry
-        ? go(PHASE.INTRO, { entryDelta: 1, standbyMode: null })
-        : go(PHASE.STANDBY, { standbyMode: "final" }),
-    [ACTION.HIDE_LEADERBOARD]: (ctx) =>
-      go(PHASE.STANDBY, { standbyMode: ctx.standbyMode === "final" ? "final" : "opening" }),
-    [ACTION.PREVIOUS]: () => go(PHASE.SCORE_REVEAL),
-  },
-};
-
-const GLOBAL_TRANSITIONS = {
-  [ACTION.PAUSE]: (ctx) =>
-    ctx.paused ? reject("Show is already paused.") : go(ctx.phase, { paused: true }),
-  [ACTION.RESUME]: (ctx) =>
-    ctx.paused ? go(ctx.phase, { paused: false }) : reject("Show is not paused."),
-  [ACTION.REPLAY_INTRO]: () => go(PHASE.INTRO, { replay: true }),
 };
 
 function leaveStandby(ctx) {
-  if (ctx.standbyMode === "final") return go(PHASE.LEADERBOARD, { standbyMode: null });
+  if (ctx.standbyMode === "final") return reject("The show is complete.");
+  if (!ctx.hasEntry) return reject("Select a team first.");
   return go(PHASE.INTRO, { standbyMode: null });
 }
 
 function beginReveal(ctx) {
-  if (!ctx.filledCount) {
-    return reject("No judge scores entered. Enter at least one score, or use Skip to move on.");
-  }
+  if (!ctx.filledCount) return reject("No judge scores entered. Enter scores first, or use Skip to move on.");
   if (!ctx.allSlotsFilled && !ctx.force) {
-    return reject(
-      `Only ${ctx.filledCount} of ${ctx.judgeCount} judge scores entered. Use Force reveal to continue anyway.`
-    );
+    return reject(`Only ${ctx.filledCount} of ${ctx.judgeCount} judge scores entered. Use Force reveal to continue anyway.`);
   }
   return go(PHASE.SCORE_COUNTDOWN, { effects: ["lockScores"] });
 }
 
-/** Leaving a published reveal goes straight to the Swamiji standby, never a second score screen. */
-function afterReveal(ctx) {
-  return ctx.hasNextEntry
-    ? go(PHASE.STANDBY, { entryDelta: 1, standbyMode: "between" })
-    : go(PHASE.STANDBY, { standbyMode: "final" });
-}
-
-/** Skipping always lands on the next entry's intro, or the leaderboard when none is left. */
 function skipForward(ctx) {
   return ctx.hasNextEntry
     ? go(PHASE.INTRO, { entryDelta: 1 })
-    : go(PHASE.LEADERBOARD, { effects: ["retractReveal"] });
+    : go(PHASE.STANDBY, { standbyMode: "final" });
 }
 
 export function resolve(phase, action, ctx = {}) {
   const context = {
-    phase,
-    paused: false,
-    force: false,
-    standbyMode: null,
-    allSlotsFilled: false,
-    filledCount: 0,
-    judgeCount: 0,
-    hasPreviousEntry: false,
-    hasNextEntry: false,
+    phase: normalizePhase(phase), paused: false, force: false, standbyMode: null,
+    allSlotsFilled: false, filledCount: 0, judgeCount: 0, hasEntry: true,
+    hasPreviousEntry: false, hasNextEntry: false, hasPublishedReveal: false,
+    autoShow: null, countdownDurationMs: COUNTDOWN_DURATION_MS,
     ...ctx,
   };
+  context.phase = normalizePhase(phase);
 
-  const global = GLOBAL_TRANSITIONS[action];
-  if (global) return global(context);
+  if (action === ACTION.BACK_TO_STANDBY) {
+    if (context.phase === PHASE.SCORE_REVEAL && context.hasPublishedReveal) {
+      return go(PHASE.STANDBY, {
+        stopAuto: true, paused: false,
+        entryDelta: context.hasNextEntry ? 1 : 0,
+        standbyMode: context.hasNextEntry ? "between" : "final",
+      });
+    }
+    return go(PHASE.STANDBY, {
+      stopAuto: true, paused: false, standbyMode: context.standbyMode || "opening",
+      effects: context.hasPublishedReveal ? [] : ["unlockScores"],
+    });
+  }
+  if (action === ACTION.PAUSE) return context.paused
+    ? reject("Show is already paused.") : go(context.phase, { paused: true });
+  if (action === ACTION.RESUME) return context.paused
+    ? go(context.phase, { paused: false }) : reject("Show is not paused.");
 
-  // RESULT_HOLD is a legacy phase that may still be saved in live show data; it now
-  // behaves exactly like the reveal so an operator can move on with a single press.
-  const table = TRANSITIONS[phase === PHASE.RESULT_HOLD ? PHASE.SCORE_REVEAL : phase];
+  if (context.autoShow) {
+    if (action !== ACTION.NEXT) return reject("Auto Show is running. Pause it or return to Standby first.");
+    if (context.paused) return reject("Resume Auto Show before skipping a step.");
+    const nextStep = context.autoShow.step + 1;
+    if (nextStep >= AUTO_SHOW_STEPS.length) return go(PHASE.SCORE_REVEAL, { stopAuto: true });
+    const next = AUTO_SHOW_STEPS[nextStep];
+    const effects = next.phase !== PHASE.SCORE_REVEAL
+      ? []
+      : [context.hasPublishedReveal ? "replayReveal" : "publishReveal"];
+    return go(next.phase, { autoStep: nextStep, effects });
+  }
+
+  if (action === ACTION.RUN_AUTO) {
+    if (context.phase !== PHASE.STANDBY) return reject("Return to Standby before starting Auto Show.");
+    if (!context.hasEntry) return reject("Select a team first.");
+    if (!context.allSlotsFilled || !context.judgeCount) return reject("Enter and confirm all judge scores before starting Auto Show.");
+    if (context.hasPublishedReveal) return reject("This team's result is already published. Re-open scoring before running it again.");
+    if (context.countdownDurationMs !== COUNTDOWN_DURATION_MS) return reject("Auto Show requires a seven-second countdown transition. Adjust the selected video's start and reveal cue first.");
+    return go(PHASE.STANDBY, { startAuto: true, paused: false, standbyMode: null, effects: ["lockScores"] });
+  }
+  if (action === ACTION.REPLAY_INTRO) return go(PHASE.INTRO, { replay: true });
+  if (action === ACTION.REPLAY_SHOW) {
+    if (context.phase !== PHASE.SCORE_REVEAL) return reject("Replay is available on the score screen.");
+    if (!context.hasEntry) return reject("No team is on the score screen.");
+    return go(PHASE.INTRO, { replay: true, startAutoFrom: 1, paused: false });
+  }
+  const table = TRANSITIONS[context.phase];
   if (!table) return reject(`Unknown phase "${phase}".`);
-
   const handler = table[action];
-  if (!handler) return reject(`"${action}" is not available during ${phase}.`);
-
-  return handler(context);
+  return handler ? handler(context) : reject(`"${action}" is not available during ${context.phase}.`);
 }
 
 export function isEntryPhase(phase) {
-  return ENTRY_PHASES.includes(phase);
+  return ENTRY_PHASES.includes(normalizePhase(phase));
 }
 
 export function isRevealedPhase(phase) {
-  return phase === PHASE.SCORE_REVEAL || phase === PHASE.RESULT_HOLD;
+  return normalizePhase(phase) === PHASE.SCORE_REVEAL;
 }

@@ -6,8 +6,24 @@ const ASSETS = {
   classical: "/assets/bgs/dancers/semiclassical-duo-v1.webp",
 };
 
+const INTRO_SECONDS = 12;
+const CAST_SCENES = {
+  chalkboard: [
+    "/assets/themes/teachers/cast/teachers-cast-01.webp",
+  ],
+  metro: [
+    "/assets/themes/retrometro/cast/retrometro-cast-01.webp",
+    "/assets/themes/retrometro/cast/retrometro-cast-02.webp",
+    "/assets/themes/retrometro/cast/retrometro-cast-03.webp",
+  ],
+};
+
 export function cinematicAsset(pack) {
   return ASSETS[pack?.backdrop?.kind] || null;
+}
+
+export function cinematicCast(pack) {
+  return CAST_SCENES[pack?.backdrop?.kind] || [];
 }
 
 function mandala() {
@@ -43,32 +59,49 @@ export function renderCinematicScenery(pack) {
   </div>`;
 }
 
-export function renderCinematicIntro({ pack, label, config = {} }) {
-  const asset = cinematicAsset(pack);
-  const heading = String(label || "Dance").replace(/\s*dance\s*$/i, "").trim();
-  const letters = Array.from(heading).map((char, i) => `<span aria-hidden="true" style="--letter-delay:${(.8 + i * .055).toFixed(3)}s">${char === " " ? "&nbsp;" : escapeHtml(char)}</span>`).join("");
-  const tiles = Array.from({ length: 24 }, (_, i) => {
-    const x = i % 6, y = Math.floor(i / 6);
-    return `<i class="cinema-photo-tile" style="--tile-x:${x};--tile-y:${y};--tile-bx:${x * 20}%;--tile-by:${y * 100 / 3}%;--tile-delay:${(.12 + x * .12 + y * .085).toFixed(3)}s"></i>`;
-  }).join("");
-  return `<div class="phase-intro cinematic-intro" data-intro-duration="6">
-    <header class="cinema-header">
-      ${escapeHtml([config.occasion, config.festName].filter(Boolean).join(" & "))}
-    </header>
-    <div class="cinema-composition">
-      <div class="cinema-performers" aria-hidden="true" style="--cinema-photo:url('${asset}')">
+function performers(asset, tiles, extraStyle = "") {
+  return `<div class="cinema-performers" aria-hidden="true" style="--cinema-photo:url('${asset}')${extraStyle}">
         <div class="cinema-photo-arrival">
           <img class="cinema-photo-solid" src="${asset}" alt="" draggable="false" fetchpriority="high" />
           <div class="cinema-photo-tiles">${tiles}</div>
           <div class="cinema-photo-light"></div>
         </div>
-      </div>
+      </div>`;
+}
+
+export function renderCinematicIntro({ pack, label, config = {}, entry = {} }) {
+  const asset = cinematicAsset(pack);
+  const cast = cinematicCast(pack);
+  const hasDance = /\bdance\s*$/i.test(label || "Dance");
+  const heading = hasDance ? String(label || "Dance").replace(/\s*dance\s*$/i, "").trim() : "";
+  const word = hasDance ? "Dance" : String(label || "Dance");
+  const letters = Array.from(heading).map((char, i) => `<span aria-hidden="true" style="--letter-delay:${(.8 + i * .055).toFixed(3)}s">${char === " " ? "&nbsp;" : escapeHtml(char)}</span>`).join("");
+  const tiles = Array.from({ length: 24 }, (_, i) => {
+    const x = i % 6, y = Math.floor(i / 6);
+    return `<i class="cinema-photo-tile" style="--tile-x:${x};--tile-y:${y};--tile-bx:${x * 20}%;--tile-by:${y * 100 / 3}%;--tile-delay:${(.12 + x * .12 + y * .085).toFixed(3)}s"></i>`;
+  }).join("");
+  const castMarkup = cast.length
+    ? `<div class="cinema-cast" data-count="${cast.length}">${cast.map((src, index) => performers(src, tiles, `;--scene-delay:${(index * INTRO_SECONDS / cast.length).toFixed(3)}s`)).join("")}</div>`
+    : asset ? performers(asset, tiles) : "";
+  const introClass = cast.length ? " cast-intro" : asset ? "" : " theme-intro";
+  return `<div class="phase-intro cinematic-intro${introClass}" data-intro-duration="${INTRO_SECONDS}">
+    <header class="cinema-header">
+      ${escapeHtml([config.occasion, config.festName].filter(Boolean).join(" & "))}
+    </header>
+    <div class="cinema-composition">
+      ${castMarkup}
       <div class="cinema-title ${heading.length > 10 ? "cinema-title-long" : ""}">
-        <h1 class="cinema-title-category" aria-label="${escapeHtml(heading)}">${letters}</h1>
-        <div class="cinema-title-dance"><span class="cinema-title-word">Dance</span></div>
+        ${hasDance ? `<h1 class="cinema-title-category" aria-label="${escapeHtml(heading)}">${letters}</h1>
+        <div class="cinema-title-dance"><span class="cinema-title-word">Dance</span></div>` : `<h1 class="cinema-title-dance cinema-title-full"><span class="cinema-title-word">${escapeHtml(word)}</span></h1>`}
         <div class="cinema-title-rule" aria-hidden="true"><span></span><i></i><span></span></div>
       </div>
+      ${entry.teamName ? `<div class="cinema-entry"><div class="cinema-entry-text">
+        <h2 class="cinema-team">${escapeHtml(entry.teamName)}</h2>
+      </div></div>` : ""}
     </div>
-    <div class="cinema-brand">${escapeHtml(config.primaryBrand || "")}</div>
+    <div class="cinema-brand">
+      <img class="cinema-brand-logo" src="/assets/bgs/brand/bgs-sjb-emblem.webp" alt="" draggable="false" />
+      ${config.primaryBrand ? `<span class="cinema-brand-name">${escapeHtml(config.primaryBrand)}</span>` : ""}
+    </div>
   </div>`;
 }

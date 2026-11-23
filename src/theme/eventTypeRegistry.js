@@ -10,7 +10,7 @@
  * fields on top, so a whole new theme is added by data alone.
  */
 
-export const BACKDROP_KINDS = ["marigold", "temple", "rangoli", "deco", "classical", "spotlight"];
+export const BACKDROP_KINDS = ["marigold", "temple", "rangoli", "deco", "classical", "chalkboard", "metro", "spotlight"];
 
 const DEFAULT_PACK = {
   palette: {
@@ -106,6 +106,46 @@ export const THEME_PACKS = {
       speed: 0.85,
     },
   },
+  teachers: {
+    palette: {
+      primary: "#E8B84A",
+      secondary: "#2E5A4C",
+      accent: "#E8B84A",
+      glow: "rgba(242, 239, 230, 0.18)",
+      ink: "#F2EFE6",
+      deep: "#1F3B33",
+    },
+    backdrop: { kind: "chalkboard", layers: 4, speed: 0.6 },
+    motion: { intro: "chalkRise", easing: "cubic-bezier(0.16, 1, 0.3, 1)", staggerMs: 180 },
+    particles: { type: "chalk", density: 0.45, colors: ["#F2EFE6", "#F2EFE6"] },
+    glitter: 0.4,
+    typography: { title: "Bevan", subtitle: "Bevan" },
+    audio: { track: "/assets/audio/royal_loop.ogg" },
+    border: {
+      metal: { light: "#fff7d6", mid: "#f7d774", dark: "#c58f1c" },
+      chrome: "#eaf4ff", motif: "filigree", intensity: 0.8, speed: 1,
+    },
+  },
+  retrometro: {
+    palette: {
+      primary: "#B6FF3B",
+      secondary: "#2F6BFF",
+      accent: "#B6FF3B",
+      glow: "rgba(47, 107, 255, 0.35)",
+      ink: "#D9DCE1",
+      deep: "#0B0B0F",
+    },
+    backdrop: { kind: "metro", layers: 4, speed: 1 },
+    motion: { intro: "metroSlide", easing: "cubic-bezier(0.22, 1, 0.36, 1)", staggerMs: 110 },
+    particles: { type: "neon", density: 0.6, colors: ["#B6FF3B", "#2F6BFF"] },
+    glitter: 0.75,
+    typography: { title: "Audiowide", subtitle: "Bevan" },
+    audio: { track: "/assets/audio/royal_loop.ogg" },
+    border: {
+      metal: { light: "#fff7d6", mid: "#f7d774", dark: "#c58f1c" },
+      chrome: "#eaf4ff", motif: "filigree", intensity: 0.8, speed: 1,
+    },
+  },
 };
 
 function mergePack(base, overrides) {
@@ -148,6 +188,17 @@ export function mergeAudioTrackDefaults(savedTypes = [], seedTypes = []) {
     if (!seedTrack) return type;
     return { ...type, pack: { ...(type.pack || {}), audio: { ...((type.pack || {}).audio || {}), track: seedTrack } } };
   });
+}
+
+/** Add missing seed types, preserving saved choices and any legacy type still used by an entry. */
+export function mergeEventTypeDefaults(savedTypes = [], seedTypes = [], entries = []) {
+  const retired = new Set(["drama", "singing", "fashion-show"]);
+  const used = new Set(entries.map((entry) => entry.eventTypeId));
+  const saved = mergeAudioTrackDefaults(savedTypes, seedTypes)
+    .filter((type) => !retired.has(type.id) || used.has(type.id));
+  const known = new Set(saved.map((type) => type.id));
+  const missing = seedTypes.filter((type) => !known.has(type.id) && (!retired.has(type.id) || used.has(type.id)));
+  return [...saved, ...missing];
 }
 
 /** Writes the pack onto a container as CSS custom properties; all stage CSS reads these. */

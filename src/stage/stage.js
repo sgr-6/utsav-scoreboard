@@ -7,7 +7,7 @@
  * the server publishes a reveal.
  */
 
-import { PHASE } from "../show/stateMachine.js";
+import { PHASE, normalizePhase } from "../show/stateMachine.js";
 import { packFor, applyPackVars } from "../theme/eventTypeRegistry.js";
 import {
   loadManifest,
@@ -19,8 +19,9 @@ import {
   trackGain,
 } from "../show/musicLibrary.js";
 import { renderBackdrop, backdropKind, stageBorder } from "./backdrops.js";
-import { shouldPlayReveal, shouldPlayLeaderboard } from "./revealGuard.js";
+import { shouldPlayReveal } from "./revealGuard.js";
 import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
+import { STICKER_THEMES, loadStickerManifest, renderIntroStickers } from "./stickers.js";
 import { mountCountdown } from "../show/countdown.js";
 import { createCountdownFilm, preloadFilm } from "./countdownFilm.js";
 import { loadVideoManifest, resolveCountdownVideo, findCountdownVideo } from "../show/countdownVideoConfig.js";
@@ -30,16 +31,13 @@ import { escapeHtml } from "../util/html.js";
 /* The reveal hit may fire exactly once per published reveal; these guards survive a
    stage reload so reconnects, REVEAL_NOW, or re-renders never replay the bang. */
 const REVEAL_GUARD_KEY = "bgputsav.revealHit";
-const LEADERBOARD_GUARD_KEY = "bgputsav.leaderboardHit";
 // The supplied reveal riser is 1.8 s plus a 50 ms gap, so the first boom lands at 1.85 s.
 const REVEAL_RISER_MS = 1850;
-// Each judge's score lands at full size first, holds long enough to be read from the
-// back of the hall, then flies into its card in the right-hand stack.
-const REVEAL_HOLD_MS = 950;
-const REVEAL_FLY_MS = 620;
-const LEADERBOARD_STEP_MS = 450;
-const LEADERBOARD_PAGE_SIZE = 6;
-const LEADERBOARD_PAGE_MS = 9000;
+// Fixed visual slots leave a readable total hold without waiting for sound decoding.
+const REVEAL_HOLD_MS = 650;
+const REVEAL_FLY_MS = 400;
+const REVEAL_TOTAL_MS = 5300;
+const CUE_MAX_DELAY_MS = 200;
 
 function readGuard(key) {
   try {
@@ -57,6 +55,62 @@ function writeGuard(key, value) {
   }
 }
 
+/** Local presentation clock only: callbacks must never advance backend phases. */
+export function createStageTimeline({ elapsedMs = 0, paused = false } = {}) {
+  let offset = Math.max(0, elapsedMs);
+  let startedAt = Date.now();
+  let stopped = false;
+  const slots = new Set();
+  const animations = new Set();
+  const elapsed = () => offset + (paused ? 0 : Date.now() - startedAt);
+  const arm = (slot) => {
+    if (paused || stopped || slot.done) return;
+    slot.timer = setTimeout(() => {
+      slot.timer = null;
+      if (paused || stopped || slot.done) return;
+      slot.done = true;
+      slot.callback();
+    }, Math.max(0, slot.at - elapsed()));
+  };
+  return {
+    elapsed,
+    at(at, callback) {
+      const slot = { at, callback, done: false, timer: null };
+      slots.add(slot);
+      arm(slot);
+    },
+    track(animation) {
+      animations.add(animation);
+      if (paused) animation.pause();
+      return animation;
+    },
+    setPaused(next, syncedElapsed) {
+      const value = Boolean(next);
+      if (value === paused || stopped) return;
+      offset = Number.isFinite(syncedElapsed) ? Math.max(0, syncedElapsed) : elapsed();
+      startedAt = Date.now();
+      paused = value;
+      for (const slot of slots) {
+        clearTimeout(slot.timer);
+        slot.timer = null;
+        arm(slot);
+      }
+      for (const animation of animations) {
+        if (animation.playState === "finished" || animation.playState === "idle") continue;
+        if (paused) animation.pause();
+        else animation.play();
+      }
+    },
+    cancel() {
+      stopped = true;
+      for (const slot of slots) clearTimeout(slot.timer);
+      for (const animation of animations) animation.cancel();
+      slots.clear();
+      animations.clear();
+    },
+  };
+}
+
 export function createStage({ root, backend, fx, sound }) {
   let view = null;
   let manifest = null;
@@ -64,14 +118,23 @@ export function createStage({ root, backend, fx, sound }) {
   let countdown = null;
   let film = null;
   let previewFilm = null;
+  let previewTimer = null;
   const sentWarnings = new Set();
-  let revealTimers = [];
+  let timeline = null;
   let revealRun = 0;
-  let lbTimer = null;
+  let pendingReveal = null;
+  let serverSkew = 0;
+  let cuesPaused = false;
+  let cueEpoch = 0;
+  const activeCues = new Set();
   let overrideOpen = false;
   let lastRendered = { phase: null, entryId: null, replayToken: -1, revealToken: -1, content: "" };
   let lastFrameKey = "";
   let scaleFrame = null;
+  let destroyed = false;
+  const stickerManifests = {};
+  let lastStickerKey = "";
+  let lastStickerContent = "";
 
   const layers = document.createElement("div");
   layers.className = "stage-root";
@@ -85,7 +148,10 @@ export function createStage({ root, backend, fx, sound }) {
   // crossfade into the reveal without being torn down by the phase re-render.
   const filmLayer = document.createElement("div");
   filmLayer.className = "stage-film-host";
-  layers.append(scene, frame, filmLayer);
+  const stickerLayer = document.createElement("div");
+  stickerLayer.className = "intro-stickers";
+  stickerLayer.setAttribute("aria-hidden", "true");
+  layers.append(scene, frame, filmLayer, stickerLayer);
   root.appendChild(layers);
 
   /* ------------------------------------------------------------ sparkles */
@@ -99,7 +165,6 @@ export function createStage({ root, backend, fx, sound }) {
   const GURU_GLINTS = [[-7, 22, 10], [107, 22, 12], [-7, 78, 8], [107, 78, 11], [50, -9, 7], [50, 109, 9]];
   const JAI_GLINTS = [[-1, 50, 8], [101, 50, 11], [50, -35, 6], [50, 135, 7]];
   const CARD_GLINTS = [[2, 3, 9], [98, 3, 7], [2, 97, 8], [98, 97, 11]];
-  const ROW_GLINTS = [[1, 14, 7], [99, 14, 9], [1, 86, 8], [99, 86, 7]];
 
   /* ------------------------------------------------------- projector fit */
 
@@ -114,7 +179,7 @@ export function createStage({ root, backend, fx, sound }) {
     scaleFrame = requestAnimationFrame(() => {
       applyScale();
       fitCinemaTitle();
-      fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
+      fitRevealNameplate();
     });
   };
   window.addEventListener("resize", onResize);
@@ -122,7 +187,7 @@ export function createStage({ root, backend, fx, sound }) {
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
       fitCinemaTitle();
-      fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
+      fitRevealNameplate();
     });
   }
 
@@ -150,7 +215,7 @@ export function createStage({ root, backend, fx, sound }) {
   /** Library-resolved music for a phase: team theme, or the standby theme off-stage. */
   function sceneTrack(phase) {
     if (!manifest || !view) return null;
-    const offStage = phase === PHASE.STANDBY || phase === PHASE.LEADERBOARD;
+    const offStage = phase === PHASE.STANDBY;
     const entry = activeEntry();
     const themeId = offStage
       ? standbyThemeId()
@@ -200,16 +265,20 @@ export function createStage({ root, backend, fx, sound }) {
     const resolved = filmForEntry(activeEntry());
     countdown = mountCountdown(host, {
       onComplete: () => {},
-      startedAt: view.showState.countdownStartedAt,
-      durationMs: resolved ? resolved.durationMs : undefined,
-      paused: Boolean(view.showState.paused),
-      pausedAt: view.showState.countdownPausedAt,
+      startedAt: view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now(),
+      durationMs: view.showState.autoShow ? 7000 : resolved ? resolved.durationMs : undefined,
+      paused: isPaused(),
+      pausedAt: view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null,
       video: view.config.countdownVideo,
     });
     if (view.showState.paused) countdown.setPaused(true);
   }
 
   function stopCountdownPreview() {
+    if (previewTimer) {
+      clearTimeout(previewTimer);
+      previewTimer = null;
+    }
     if (!previewFilm) return;
     try { previewFilm.video.pause(); } catch { /* ignore */ }
     try {
@@ -222,8 +291,9 @@ export function createStage({ root, backend, fx, sound }) {
 
   function startCountdownPreview(categoryId, videoId, startOffset) {
     if (!videoManifest || !view) return;
-    // Never disturb a live countdown with a preview.
-    if (view.showState.phase === PHASE.SCORE_COUNTDOWN) return;
+    // A preview takes over the projector, so it only runs on standby; it must never
+    // cover a live intro, countdown or the scores.
+    if (view.showState.phase !== PHASE.STANDBY) return;
     const resolved = resolveCountdownVideo(videoManifest, view.config, categoryId);
     const useResolved = resolved && (!videoId || resolved.video.id === videoId);
     const source = useResolved
@@ -253,10 +323,13 @@ export function createStage({ root, backend, fx, sound }) {
     if (el.readyState >= 1) seek();
     else el.addEventListener("loadedmetadata", seek, { once: true });
     el.addEventListener("ended", stopCountdownPreview);
+    el.addEventListener("error", stopCountdownPreview);
     layer.appendChild(el);
     filmLayer.appendChild(layer);
-    el.play().catch(() => {});
     previewFilm = { layer, video: el };
+    // A blocked or stalled preview must never leave a dark video box on the projector.
+    previewTimer = setTimeout(stopCountdownPreview, 60000);
+    el.play().catch(() => stopCountdownPreview());
   }
 
   function startCountdown() {
@@ -266,7 +339,7 @@ export function createStage({ root, backend, fx, sound }) {
       mountFallbackCountdown();
       return;
     }
-    film = createCountdownFilm(filmLayer, {
+    const player = createCountdownFilm(filmLayer, {
       onFailure: (kind, error) => {
         const detail = error && error.message ? ` ${error.message}` : "";
         reportStageWarning(`Countdown film unavailable (${kind}).${detail} Standard countdown in use.`);
@@ -274,13 +347,13 @@ export function createStage({ root, backend, fx, sound }) {
       onAutoplayBlocked: () => reportStage({ type: "audio", unlocked: false }),
       onAudioReady: () => reportStage({ type: "audio", unlocked: true }),
     });
-    const skew = Number(view.serverTime) ? Date.now() - Number(view.serverTime) : 0;
-    const startedAt = (Number(view.showState.countdownStartedAt) || Date.now()) + skew;
-    const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + skew : null;
-    film
-      .start({ film: resolved, startedAt, paused: Boolean(view.showState.paused), pausedAt })
+    film = player;
+    const startedAt = view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now();
+    const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null;
+    player
+      .start({ film: resolved, startedAt, paused: isPaused(), pausedAt })
       .then((ok) => {
-        if (ok) return;
+        if (ok || film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
         if (film) {
           film.destroy();
           film = null;
@@ -288,24 +361,39 @@ export function createStage({ root, backend, fx, sound }) {
         mountFallbackCountdown();
       })
       .catch(() => {
-        if (film) {
-          film.destroy();
-          film = null;
-        }
+        if (film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
+        player.destroy();
+        film = null;
         mountFallbackCountdown();
       });
   }
 
   function paintParticles(pack) {
     if (fx.particles && pack.particles.colors) {
-      fx.particles.setPalette(pack.particles.colors, pack.particles.density);
+      fx.particles.setPalette(pack.particles.colors, pack.particles.density, pack.particles.type);
     }
   }
 
-  function namePlate(entry, eventType, { compact = false, college = false } = {}) {
-    const collegeLine = college && entry.college
-      ? `<div class="np-college">${escapeHtml(entry.college)}</div>`
-      : "";
+  function syncStickers() {
+    const entry = activeEntry();
+    const kind = packForActive().backdrop.kind;
+    const theme = kind === "chalkboard" ? "teachers" : kind === "metro" ? "retrometro" : null;
+    const active = view?.showState.phase === PHASE.INTRO && Boolean(theme && entry);
+    if (active) {
+      const key = `${theme}:${entry.id}:${view.showState.replayToken || 0}`;
+      const html = renderIntroStickers(theme, stickerManifests[theme]);
+      if (key !== lastStickerKey || html !== lastStickerContent) {
+        stickerLayer.innerHTML = html;
+        lastStickerKey = key;
+        lastStickerContent = html;
+      }
+    } else {
+      lastStickerKey = "";
+    }
+    stickerLayer.classList.toggle("is-active", active);
+  }
+
+  function namePlate(entry, eventType, { compact = false } = {}) {
     return `
       <div class="nameplate ${compact ? "nameplate-compact" : ""}">
         ${glints(NAME_GLINTS)}
@@ -314,7 +402,6 @@ export function createStage({ root, backend, fx, sound }) {
           <span class="np-event-label">${escapeHtml(typeLabel(eventType))}</span>
         </div>
         <h2 class="np-team">${escapeHtml(entry.teamName || "")}</h2>
-        ${collegeLine}
       </div>`;
   }
 
@@ -340,59 +427,28 @@ export function createStage({ root, backend, fx, sound }) {
   }
 
   function renderStandby() {
-    const mode = view.showState.standbyMode;
-    const next = activeEntry();
-    const nextType = next ? view.eventTypes.find((t) => t.id === next.eventTypeId) : null;
-    const nextLine = mode === "between" && next
-      ? `<div class="standby-next"><span>Next up</span>${escapeHtml(nextType ? `${typeLabel(nextType)} · ` : "")}${escapeHtml(next.teamName || "")}</div>`
-      : mode === "final"
-        ? `<div class="standby-next"><span>Final standings</span></div>`
-        : "";
+    const finalLine = view.showState.standbyMode === "final"
+      ? `<div class="standby-next"><span>Show complete</span></div>`
+      : "";
     return `
       ${renderBackdrop(packForActive(), "ambient")}
       <div class="phase-standby">
         <div class="standby-jai">|| JAI SRI GURUDEV ||${glints(JAI_GLINTS)}</div>
         ${medallion("standby-guru", GURU_GLINTS)}
         ${brandHeader()}
-        ${nextLine}
+        ${finalLine}
       </div>`;
   }
 
   function renderIntro(entry, eventType, pack) {
-    if (cinematicAsset(pack)) {
-      return renderBackdrop(pack, "show") + renderCinematicIntro({ pack, label: typeLabel(eventType), config: view.config });
+    if (cinematicAsset(pack) || ["chalkboard", "metro"].includes(pack.backdrop.kind)) {
+      return renderBackdrop(pack, "show") + renderCinematicIntro({ pack, label: typeLabel(eventType), config: view.config, entry });
     }
     return `
       ${renderBackdrop(pack, "show")}
-      <div class="phase-intro">
+      <div class="phase-intro" data-intro-duration="12">
         ${brandHeader()}
         ${namePlate(entry, eventType)}
-      </div>`;
-  }
-
-  function renderPerformance(entry, eventType, pack) {
-    // Handed over to the team: branding stays, motion drops to ambient so it never
-    // competes with what is happening on stage.
-    return `
-      ${renderBackdrop(pack, "ambient")}
-      <div class="phase-performance">
-        <div class="perf-frame">
-          ${namePlate(entry, eventType, { compact: true })}
-        </div>
-      </div>`;
-  }
-
-  function renderJudging(entry, eventType, pack) {
-    return `
-      ${renderBackdrop(pack, "ambient")}
-      <div class="phase-judging">
-        <div class="judging-centre">
-          <div class="standby-jai judging-jai">|| JAI SRI GURUDEV ||${glints(JAI_GLINTS)}</div>
-          ${medallion("judging-guru", GURU_GLINTS)}
-        </div>
-        <div class="perf-frame">
-          ${namePlate(entry, eventType, { compact: true })}
-        </div>
       </div>`;
   }
 
@@ -401,8 +457,8 @@ export function createStage({ root, backend, fx, sound }) {
       ${renderBackdrop(pack, "show")}
       <div class="phase-countdown">
         <div class="countdown-host"></div>
-        <div class="countdown-entry">${namePlate(entry, eventType, { compact: true })}</div>
-      </div>`;
+      </div>
+      <div class="countdown-entry">${namePlate(entry, eventType, { compact: true })}</div>`;
   }
 
   /* Circular ribbon badge in the supplied score-background style: gold
@@ -464,7 +520,7 @@ export function createStage({ root, backend, fx, sound }) {
     return `
       ${renderBackdrop(pack, "show")}
       <div class="phase-reveal">
-        ${namePlate(entry, eventType, { compact: true, college: true })}
+        ${namePlate(entry, eventType, { compact: true })}
         <div class="reveal-aura" aria-hidden="true"></div>
         <div class="reveal-stage">
           ${medallion("reveal-guru")}
@@ -484,86 +540,109 @@ export function createStage({ root, backend, fx, sound }) {
       </div>`;
   }
 
-  function pageNoteText(index, total) {
-    const first = index * LEADERBOARD_PAGE_SIZE + 1;
-    const last = Math.min((index + 1) * LEADERBOARD_PAGE_SIZE, total);
-    return first === last ? `Place ${first} of ${total}` : `Places ${first}–${last} of ${total}`;
-  }
-
-  function renderLeaderboard() {
-    const ranked = view.leaderboard || [];
-    if (!ranked.length) {
-      return `
-        ${renderBackdrop(packForActive(), "ambient")}
-        <div class="phase-leaderboard">
-          ${brandHeader()}
-          <h2 class="lb-title">Standings</h2>
-          <div class="lb-list"><div class="sr-empty">No results revealed yet</div></div>
-        </div>`;
-    }
-
-    const pages = [];
-    for (let start = 0; start < ranked.length; start += LEADERBOARD_PAGE_SIZE) {
-      pages.push(ranked.slice(start, start + LEADERBOARD_PAGE_SIZE));
-    }
-
-    const pagesMarkup = pages
-      .map((page, pageIndex) => {
-        const rows = page
-          .map((row, localIndex) => {
-            const rank = pageIndex * LEADERBOARD_PAGE_SIZE + localIndex;
-            return `
-            <div class="lb-row${rank === 0 ? " is-leader" : ""}${pageIndex === 0 ? "" : " is-in"}" style="--i:${localIndex}">
-              ${rank < 3 ? glints(ROW_GLINTS) : ""}
-              <div class="lb-rank">${rank + 1}</div>
-              <div class="lb-main">
-                <div class="lb-team">${escapeHtml(row.teamName)}</div>
-                <div class="lb-meta">${escapeHtml(row.college)} · ${escapeHtml(typeLabel((view.eventTypes || []).find((t) => t.id === row.eventTypeId) || { id: row.eventTypeId, label: row.eventTypeLabel }))}</div>
-              </div>
-              <div class="lb-score">${escapeHtml(row.label)}</div>
-            </div>`;
-          })
-          .join("");
-        return `<div class="lb-page${pageIndex === 0 ? " is-current" : ""}" data-page="${pageIndex}" aria-hidden="${pageIndex === 0 ? "false" : "true"}"><div class="lb-rows">${rows}</div></div>`;
-      })
-      .join("");
-
-    return `
-      ${renderBackdrop(packForActive(), "ambient")}
-      <div class="phase-leaderboard">
-        ${brandHeader()}
-        <h2 class="lb-title">Standings</h2>
-        <div class="lb-list">${pagesMarkup}</div>
-        ${pages.length > 1 ? `<div class="lb-page-note" aria-live="polite">${pageNoteText(0, ranked.length)}</div>` : ""}
-      </div>`;
-  }
-
   /* --------------------------------------------------------- transitions */
+
+  const isPaused = () => Boolean(view?.showState.paused || view?.showState.autoShow?.pausedAt != null);
+  const autoElapsed = () => {
+    const auto = view?.showState.autoShow;
+    return auto ? Math.max(0, (auto.pausedAt ?? (Date.now() - serverSkew)) - auto.stepStartedAt) : undefined;
+  };
 
   function clearRevealTimers() {
     revealRun += 1;
-    for (const timer of revealTimers) clearTimeout(timer);
-    revealTimers = [];
-    if (lbTimer) {
-      clearTimeout(lbTimer);
-      lbTimer = null;
-    }
+    pendingReveal = null;
+    timeline?.cancel();
+    timeline = null;
   }
 
-  function animateValue(node, duration = 350) {
-    if (!node) return;
-    const final = Number(node.dataset.final || 0);
-    const start = performance.now();
+  // Track recorded sources so an emergency stop also cancels the riser's future boom.
+  function stopStageCues({ keepApplause = false } = {}) {
+    cueEpoch += 1;
+    for (const cue of activeCues) {
+      if (keepApplause && cue.bus === "applause") continue;
+      cue.source.onended = null;
+      try { cue.source.stop(); cue.source.disconnect(); cue.gain.disconnect(); } catch { /* already ended */ }
+      activeCues.delete(cue);
+    }
+    if (!keepApplause) sound.stopApplause(0.05);
+  }
 
-    const step = (now) => {
-      const t = Math.min((now - start) / duration, 1);
-      const eased = 1 - (1 - t) ** 3;
-      const value = final * eased;
-      node.textContent = Number.isInteger(final) ? String(Math.round(value)) : value.toFixed(1);
-      if (t < 1) requestAnimationFrame(step);
-      else node.textContent = Number.isInteger(final) ? String(final) : final.toFixed(1);
+  function attachCue(cue) {
+    cue.startedAt = sound.ctx.currentTime;
+    cue.source.onended = () => {
+      activeCues.delete(cue);
+      try { cue.source.disconnect(); cue.gain.disconnect(); } catch { /* ignore */ }
     };
-    requestAnimationFrame(step);
+    activeCues.add(cue);
+  }
+
+  function playStageCue(kind, { gain = 1, elapsedSec = 0, onStarted = () => {} } = {}) {
+    const bus = kind === "applause" ? "applause" : "bang";
+    if (sound[`${bus}Muted`] || sound[`${bus}Volume`] <= 0 || isPaused()) return;
+    if (!sound.ctx) sound.init?.();
+    const epoch = cueEpoch;
+    const requestedAt = Date.now();
+    const isCurrent = () => epoch === cueEpoch && !isPaused() && Date.now() - requestedAt <= CUE_MAX_DELAY_MS;
+    const name = kind === "start" ? "reveal_bang" : kind === "total" ? "reveal_bang_final" : kind === "applause" ? "applause" : "reveal_bang_boom_only";
+    const offset = kind === "total" ? 2.45 : kind === "start" ? Math.max(0, elapsedSec) : 0;
+    const volume = Math.min(1, gain) * (kind === "start" ? 0.9 : kind === "judge" ? 0.92 : 1);
+    if (typeof sound.playCueTo !== "function") {
+      // Synthesized applause schedules future claps that cannot be cancelled or paused.
+      if (bus === "applause") reportStageWarning("Applause cue unavailable. Stage visuals remain synchronized.");
+      else if (kind !== "start") Promise.resolve(sound.playBang(kind, { gain, isCurrent })).catch(() => {});
+      return;
+    }
+    Promise.resolve(sound.playCueTo(bus, name, { volume, offset, isCurrent })).then((node) => {
+      if (!isCurrent()) {
+        if (node) { try { node.source.stop(); node.gain.disconnect(); } catch { /* ignore */ } }
+        return;
+      }
+      if (node) {
+        attachCue({ ...node, bus, offset });
+        onStarted();
+      } else if (bus === "applause") {
+        reportStageWarning("Applause cue unavailable. Stage visuals remain synchronized.");
+      } else if (kind !== "start") {
+        // Bare synthesized impacts are safe; an untracked full riser is not.
+        Promise.resolve(sound.playBang(kind, { gain, isCurrent })).catch(() => {});
+      }
+    }).catch(() => {});
+  }
+
+  function syncPause() {
+    const paused = isPaused();
+    layers.classList.toggle("is-paused", paused);
+    fx.particles?.setPaused?.(paused);
+    if (countdown) countdown.setPaused(paused);
+    if (film) film.setPaused(paused);
+    if (timeline) timeline.setPaused(paused, autoElapsed());
+    if (paused !== cuesPaused) {
+      cuesPaused = paused;
+      cueEpoch += 1;
+      for (const cue of activeCues) {
+        if (paused) {
+          cue.offset += Math.max(0, sound.ctx.currentTime - cue.startedAt);
+          cue.source.onended = null;
+          try { cue.source.stop(); cue.source.disconnect(); } catch { /* ignore */ }
+        } else if (cue.offset < cue.source.buffer.duration) {
+          const source = sound.ctx.createBufferSource();
+          source.buffer = cue.source.buffer;
+          source.connect(cue.gain);
+          cue.source = source;
+          attachCue(cue);
+          source.start(sound.ctx.currentTime, cue.offset);
+        } else {
+          activeCues.delete(cue);
+          try { cue.gain.disconnect(); } catch { /* ignore */ }
+        }
+      }
+      if (paused) sound.stopApplause(0.05); // also invalidate any fallback decode
+    }
+    if (!paused && pendingReveal) {
+      const pending = pendingReveal;
+      pendingReveal = null;
+      runScoreReveal(pending.entry, pending.decision);
+    }
   }
 
   function settleRevealNumbers() {
@@ -587,225 +666,199 @@ export function createStage({ root, backend, fx, sound }) {
     settleRevealNumbers();
   }
 
-  function runScoreReveal(entry) {
+  function runScoreReveal(entry, deferredDecision) {
     clearRevealTimers();
-    if (!entry) return finishScoreReveal();
+    if (!entry || !view.revealedScores[entry.id]) return finishScoreReveal();
     const revealed = view.revealedScores[entry.id];
-    const key = `${entry.id}:${view.showState.revealToken || 0}:${revealed ? revealed.revealedAt || "" : ""}`;
-    const revealedAt = revealed ? Date.parse(revealed.revealedAt || "") || 0 : 0;
-    const decision = shouldPlayReveal({ key, storedKey: readGuard(REVEAL_GUARD_KEY), revealedAt, now: Date.now() });
+    const key = `${entry.id}:${view.showState.revealToken || 0}:${revealed.revealedAt || ""}`;
+    const revealedAt = typeof revealed.revealedAt === "number" ? revealed.revealedAt : Date.parse(revealed.revealedAt || "") || 0;
+    const now = view.showState.autoShow?.pausedAt ?? (Date.now() - serverSkew);
+    const decision = deferredDecision ?? shouldPlayReveal({ key, storedKey: readGuard(REVEAL_GUARD_KEY), revealedAt, now });
+    if (!decision) {
+      writeGuard(REVEAL_GUARD_KEY, key);
+      return finishScoreReveal();
+    }
+    // An unseen, paused reveal has not fired: reserve no one-shot guard until resume.
+    if (isPaused()) {
+      pendingReveal = { entry, decision };
+      return;
+    }
     writeGuard(REVEAL_GUARD_KEY, key);
-    if (!decision) return finishScoreReveal();
-
+    const elapsedMs = autoElapsed() || 0;
+    if (elapsedMs >= REVEAL_TOTAL_MS) return finishScoreReveal();
+    timeline = createStageTimeline({ elapsedMs });
+    const clock = timeline;
     const run = revealRun;
-    const isCurrent = () => run === revealRun;
-    let firstImpactMissing = false;
     const cards = [...layers.querySelectorAll(".sr-card")];
     const big = layers.querySelector(".sr-big");
-    const bigJudge = big ? big.querySelector(".sr-big-judge") : null;
-    const bigValue = big ? big.querySelector(".sr-big-value") : null;
+    const bigJudge = big?.querySelector(".sr-big-judge");
+    const bigValue = big?.querySelector(".sr-big-value");
     const total = layers.querySelector(".sr-total");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+    let firstImpactMissing = true;
+    const flights = new Map();
     const landCard = (index) => {
+      flights.get(index)?.cancel();
+      if (big) big.classList.remove("is-visible", "is-bang");
       const card = cards[index];
-      if (!card) return;
-      const value = card.querySelector(".sr-value");
+      const value = card?.querySelector(".sr-value");
       if (value) value.textContent = value.dataset.final;
-      card.classList.add("is-landed", "is-revealed");
+      card?.classList.add("is-landed", "is-revealed");
     };
-
     const showBig = (index) => {
       const card = cards[index];
       if (!card || !big) return;
-      const judge = card.querySelector(".sr-judge");
-      const source = card.querySelector(".sr-value");
       if (bigJudge) {
-        bigJudge.textContent = judge ? judge.textContent : "";
+        bigJudge.textContent = card.querySelector(".sr-judge")?.textContent || "";
         bigJudge.style.opacity = "";
       }
       if (bigValue) {
-        bigValue.dataset.final = source ? source.dataset.final : "0";
         bigValue.style.transform = "";
-        bigValue.textContent = bigValue.dataset.final;
+        bigValue.textContent = card.querySelector(".sr-value")?.dataset.final || "0";
       }
       big.classList.remove("is-bang");
       void big.offsetWidth;
       big.classList.add("is-visible", "is-bang");
     };
-
-    // FLIP: fly the full-size number onto its card's value slot, then swap in the card.
-    const flyToCard = (index, done) => {
-      const card = cards[index];
-      const target = card ? card.querySelector(".sr-value") : null;
-      if (!big || !bigValue || !target || reduced) {
-        if (big) big.classList.remove("is-visible", "is-bang");
-        landCard(index);
-        done();
-        return;
-      }
+    const flyToCard = (index, duration) => {
+      const target = cards[index]?.querySelector(".sr-value");
+      if (!bigValue || !target || reduced || typeof bigValue.animate !== "function") return;
       if (bigJudge) bigJudge.style.opacity = "0";
       const from = bigValue.getBoundingClientRect();
       const to = target.getBoundingClientRect();
+      if (!from.height) return;
       const dx = to.left + to.width / 2 - (from.left + from.width / 2);
       const dy = to.top + to.height / 2 - (from.top + from.height / 2);
       const scale = to.height / from.height;
-      const flight = bigValue.animate(
-        [
-          { transform: "translate(0px, 0px) scale(1)" },
-          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${scale.toFixed(3)})` },
-        ],
-        { duration: REVEAL_FLY_MS, easing: "cubic-bezier(0.55, 0.05, 0.25, 1)", fill: "forwards" }
-      );
-      flight.onfinish = () => {
-        flight.cancel();
-        if (run !== revealRun) return;
-        big.classList.remove("is-visible", "is-bang");
-        landCard(index);
-        done();
-      };
+      flights.set(index, clock.track(bigValue.animate([
+        { transform: "translate(0px, 0px) scale(1)" },
+        { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${scale.toFixed(3)})` },
+      ], { duration, easing: "cubic-bezier(0.55, 0.05, 0.25, 1)", fill: "forwards" })));
     };
-
-    const slamTotal = () => {
-      const timer = setTimeout(() => {
-        if (run !== revealRun) return;
-        sound.playBang("total", { isCurrent }).then(() => {
-          if (run !== revealRun) return;
-          if (total) {
-            const value = total.querySelector(".sr-total-value");
-            if (value) value.textContent = value.dataset.final;
-            total.classList.add("is-revealed");
-          }
-          if (fx.glitter) fx.glitter.explodeGlitter(320);
-          if (fx.confettiCanvas) fx.launchConfetti(fx.confettiCanvas, 4500, { ignoreReducedMotion: true });
-          const applauseTimer = setTimeout(() => sound.playApplause({
-            onStarted: () => { if (isCurrent()) music.resumeForApplause(); },
-          }), 650);
-          revealTimers.push(applauseTimer);
-        });
-      }, 140);
-      revealTimers.push(timer);
-    };
-
-    const step = (index) => {
-      if (run !== revealRun) return;
-      if (index >= cards.length) return slamTotal();
-      const land = () => {
-        if (run !== revealRun) return;
+    // Fit extra/forced judge slots too: all cards finish before the same total slot.
+    const slotMs = Math.min(1100, (REVEAL_TOTAL_MS - 140 - REVEAL_RISER_MS) / Math.max(1, cards.length));
+    const holdMs = Math.min(REVEAL_HOLD_MS, slotMs * 0.6);
+    const flyMs = Math.max(1, Math.min(REVEAL_FLY_MS, slotMs - holdMs - 20));
+    if (elapsedMs < CUE_MAX_DELAY_MS) playStageCue("start", { elapsedSec: elapsedMs / 1000, onStarted: () => { firstImpactMissing = false; } });
+    cards.forEach((card, index) => {
+      const at = REVEAL_RISER_MS + index * slotMs;
+      const landedAt = at + holdMs + flyMs;
+      if (landedAt <= elapsedMs) return landCard(index);
+      clock.at(at, () => {
+        if (clock.elapsed() >= landedAt) return landCard(index);
         showBig(index);
-        const holdTimer = setTimeout(() => flyToCard(index, () => step(index + 1)), REVEAL_HOLD_MS);
-        revealTimers.push(holdTimer);
-      };
-      if (index === 0 && !firstImpactMissing) land();
-      else sound.playBang("judge", { isCurrent }).then(land);
-    };
-
-    // Start the riser now; the first number appears at its measured 1.85 s impact.
-    sound.playBang("start", { isCurrent }).then((missingImpact) => {
-      if (run !== revealRun) return;
-      firstImpactMissing = missingImpact;
-      const startTimer = setTimeout(() => {
-        if (!cards.length) return slamTotal();
-        step(0);
-      }, REVEAL_RISER_MS);
-      revealTimers.push(startTimer);
+        if (clock.elapsed() - at <= CUE_MAX_DELAY_MS && (index > 0 || firstImpactMissing)) playStageCue("judge");
+      });
+      clock.at(at + holdMs, () => {
+        if (clock.elapsed() < landedAt) flyToCard(index, Math.max(1, landedAt - clock.elapsed()));
+      });
+      clock.at(landedAt, () => landCard(index));
+    });
+    clock.at(REVEAL_TOTAL_MS, () => {
+      cards.forEach((card, index) => landCard(index));
+      if (total) {
+        const value = total.querySelector(".sr-total-value");
+        if (value) value.textContent = value.dataset.final;
+        total.classList.add("is-revealed");
+      }
+      if (clock.elapsed() - REVEAL_TOTAL_MS <= CUE_MAX_DELAY_MS) {
+        playStageCue("total");
+        if (fx.glitter) fx.glitter.explodeGlitter(320);
+        if (fx.confettiCanvas) fx.launchConfetti(fx.confettiCanvas, 1700, { ignoreReducedMotion: true });
+      }
+    });
+    clock.at(REVEAL_TOTAL_MS + 650, () => {
+      if (run !== revealRun || clock.elapsed() - REVEAL_TOTAL_MS - 650 > CUE_MAX_DELAY_MS) return;
+      playStageCue("applause", { onStarted: () => music.resumeForApplause() });
     });
   }
 
   /* The ornamental rule under "Dance" follows the word's rendered width, so it stays
      centred and close for every theme name and projector scale. */
+  let titleMetricsCtx;
   function fitCinemaTitle() {
     const word = scene.querySelector(".cinema-title-word");
     const rule = scene.querySelector(".cinema-title-rule");
     const title = word && word.closest(".cinema-title");
     if (!word || !rule || !title) return;
-    const wordWidth = word.offsetWidth;
+    let wordWidth = word.offsetWidth;
     const hostWidth = title.offsetWidth;
     if (!wordWidth || !hostWidth) return;
+    // A wrapped title (RETRO METRO in the cast layout) reports the column width;
+    // measure the widest rendered line so the rule still hugs the words.
+    if (word.childNodes.length === 1 && word.firstChild.nodeType === 3 && typeof document.createRange === "function") {
+      const range = document.createRange();
+      range.selectNodeContents(word);
+      const widths = Array.from(range.getClientRects()).map((rect) => rect.width).filter((width) => Number.isFinite(width) && width > 0);
+      if (widths.length > 1) wordWidth = Math.max(...widths);
+    }
     rule.style.setProperty("--cinema-rule-w", `${Math.min(wordWidth, hostWidth).toFixed(1)}px`);
-  }
-
-  /* Long team/college names make rows taller; shrink the whole page just enough
-     that six places never collide with the page counter. */
-  function fitLeaderboardPage(page) {
-    if (!page) return;
-    const rowsHost = page.querySelector(".lb-rows");
-    const list = page.closest(".lb-list");
-    if (!rowsHost || !list) return;
-    const available = list.clientHeight;
-    const natural = rowsHost.offsetHeight;
-    if (!available || !natural) return;
-    const fit = Math.min(1, available / natural);
-    rowsHost.style.setProperty("--lb-fit", fit >= 0.999 ? "1" : fit.toFixed(3));
-  }
-
-  function updatePageNote(index, total) {
-    const note = layers.querySelector(".lb-page-note");
-    if (note) note.textContent = pageNoteText(index, total);
-  }
-
-  function startLeaderboardPaging(pages, total, firstRevealRows) {
-    if (pages.length < 2) return;
-    let index = 0;
-    const advance = (delay) => {
-      lbTimer = setTimeout(() => {
-        index = (index + 1) % pages.length;
-        pages.forEach((page, pageIndex) => {
-          const current = pageIndex === index;
-          page.classList.toggle("is-current", current);
-          page.setAttribute("aria-hidden", current ? "false" : "true");
-          if (current) {
-            for (const row of page.querySelectorAll(".lb-row")) row.classList.add("is-in");
-          }
-        });
-        updatePageNote(index, total);
-        fitLeaderboardPage(pages[index]);
-        advance(LEADERBOARD_PAGE_MS);
-      }, delay);
-    };
-    // Give page one its full row-stagger reveal before the first turn.
-    advance(firstRevealRows * LEADERBOARD_STEP_MS + LEADERBOARD_PAGE_MS);
-  }
-
-  function runLeaderboard() {
-    const rows = [...layers.querySelectorAll(".lb-row")];
-    if (!rows.length) return;
-    if (lbTimer) {
-      clearTimeout(lbTimer);
-      lbTimer = null;
+    // Script faces reserve a deep descender that they never paint, so the line box
+    // bottom can sit ~50px under the visible flourish. Position the rule from the
+    // measured ink instead so the underline hugs every typography mode and scale.
+    if (typeof getComputedStyle === "function" && Number.isFinite(word.offsetTop) && Number.isFinite(rule.offsetTop)) {
+      const styles = getComputedStyle(word);
+      if (!titleMetricsCtx) titleMetricsCtx = document.createElement("canvas").getContext("2d");
+      if (titleMetricsCtx) {
+        titleMetricsCtx.font = `${styles.fontStyle} ${styles.fontWeight} ${styles.fontSize} ${styles.fontFamily}`;
+        const metrics = titleMetricsCtx.measureText(word.textContent || "");
+        const ascent = metrics.fontBoundingBoxAscent;
+        const descent = metrics.fontBoundingBoxDescent;
+        const inkDescent = metrics.actualBoundingBoxDescent;
+        const lineHeight = parseFloat(styles.lineHeight);
+        if ([ascent, descent, inkDescent, lineHeight].every(Number.isFinite) && lineHeight > 0) {
+          // The entry animation transforms "Dance", which makes it an offsetParent;
+          // walk the chain so both measurements are in .cinema-title coordinates.
+          const layoutTop = (el) => {
+            let y = 0;
+            for (let node = el; node && node !== title; node = node.offsetParent) y += node.offsetTop || 0;
+            return y;
+          };
+          // Multi-word titles (RETRO METRO) wrap to several line boxes; measureText only
+          // describes one line, so advance to the last line before adding the ink descent.
+          const lines = Math.max(1, Math.round(word.offsetHeight / lineHeight));
+          const inkBottom = layoutTop(word) + (lineHeight - ascent - descent) / 2 + ascent + inkDescent + (lines - 1) * lineHeight;
+          const ruleCenter = layoutTop(rule) + rule.offsetHeight / 2;
+          const scale = parseFloat(getComputedStyle(layers).getPropertyValue("--stage-scale")) || 1;
+          const marginNow = parseFloat(getComputedStyle(rule).marginTop) || 0;
+          rule.style.marginTop = `${(marginNow + inkBottom + 16 * scale - ruleCenter).toFixed(1)}px`;
+        }
+      }
     }
-
-    const key = (view.leaderboard || []).map((row) => `${row.entryId}:${row.total}`).join("|");
-    const decision = shouldPlayLeaderboard({ key, storedKey: readGuard(LEADERBOARD_GUARD_KEY) });
-    writeGuard(LEADERBOARD_GUARD_KEY, key);
-
-    const pages = [...layers.querySelectorAll(".lb-page")];
-    const firstRows = pages.length ? [...pages[0].querySelectorAll(".lb-row")] : rows;
-
-    if (!decision) {
-      for (const row of rows) row.classList.add("is-in");
-      startLeaderboardPaging(pages, rows.length, 0);
-      return;
+    const identity = scene.querySelector(".cinema-entry");
+    const text = identity?.querySelector(".cinema-entry-text");
+    if (!identity || !text) return;
+    identity.style.setProperty("--cinema-entry-fit", "1");
+    const available = identity.clientHeight - 20 * Number(layers.style.getPropertyValue("--stage-scale"));
+    if (available <= 0) return;
+    let fit = 1;
+    for (let i = 0; i < 4 && text.offsetHeight > available; i++) {
+      fit *= available / text.offsetHeight * 0.97;
+      identity.style.setProperty("--cinema-entry-fit", fit.toFixed(3));
     }
-
-    // Each rank lands on its own hit; the leader's row gets the biggest one.
-    firstRows.forEach((row, index) => {
-      const timer = setTimeout(() => {
-        row.classList.add("is-in");
-        sound.playBang("judge", { gain: index === 0 ? 1.15 : index === 1 ? 0.95 : 0.8 });
-      }, index * LEADERBOARD_STEP_MS);
-      revealTimers.push(timer);
-    });
-    startLeaderboardPaging(pages, rows.length, firstRows.length);
   }
 
-  function onPhaseEntered(phase, pack) {
+  function fitRevealNameplate() {
+    const plate = scene.querySelector(".phase-reveal > .nameplate");
+    if (!plate) return;
+    plate.style.setProperty("--reveal-name-fit", "1");
+    // Reserve the badge's 540px height and 80px bottom safe area.
+    const available = 300 * Number(layers.style.getPropertyValue("--stage-scale"));
+    if (available <= 0) return;
+    let fit = 1;
+    for (let i = 0; i < 4 && plate.offsetHeight > available; i++) {
+      fit *= available / plate.offsetHeight * 0.97;
+      plate.style.setProperty("--reveal-name-fit", fit.toFixed(3));
+    }
+  }
+
+  function onPhaseEntered(phase, pack, { keepApplause = false } = {}) {
     clearRevealTimers();
-    sound.stopApplause(0.3);
+    stopStageCues({ keepApplause });
     paintParticles(pack);
     applySceneMusic(phase, pack, { newReveal: phase === PHASE.SCORE_REVEAL });
 
-    if (phase === PHASE.INTRO) {
+    if (phase === PHASE.INTRO && !isPaused()) {
       sound.playThemeTransition();
     }
 
@@ -819,26 +872,22 @@ export function createStage({ root, backend, fx, sound }) {
     if (phase === PHASE.SCORE_REVEAL) {
       runScoreReveal(activeEntry());
     }
-
-    if (phase === PHASE.LEADERBOARD) {
-      runLeaderboard();
-    }
-
-    // Moving from reveal to hold (or back) re-renders the cards, which start at 0.
-    if (phase === PHASE.RESULT_HOLD) finishScoreReveal();
   }
 
   function render() {
     if (!view) return;
 
     const phase = view.showState.phase;
+    if (phase !== PHASE.STANDBY) stopCountdownPreview();
     const entry = activeEntry();
     const pack = packForActive();
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
     layers.dataset.typography = view.config.stageTypography === "original" ? "original" : "cinematic";
+    syncStickers();
 
     // Warm the upcoming film's blob while the entry approaches the countdown.
-    if (entry && (phase === PHASE.INTRO || phase === PHASE.PERFORMANCE || phase === PHASE.JUDGING)) {
+    if (phase === PHASE.STANDBY || phase === PHASE.INTRO) {
+      sound.preloadCues?.();
       const upcoming = filmForEntry(entry);
       if (upcoming) preloadFilm(upcoming).catch(() => {});
     }
@@ -864,26 +913,31 @@ export function createStage({ root, backend, fx, sound }) {
 
     if (!structural && !contentChanged) {
       applySceneMusic(phase, pack);
-      layers.classList.toggle("is-paused", Boolean(view.showState.paused));
-      if (countdown) countdown.setPaused(Boolean(view.showState.paused));
-      if (film) film.setPaused(Boolean(view.showState.paused));
+      syncPause();
       return;
     }
 
-    // Never restart the countdown video for a text edit; it runs on a fixed clock.
-    if (!structural && phase === PHASE.SCORE_COUNTDOWN) {
-      layers.classList.toggle("is-paused", Boolean(view.showState.paused));
-      if (countdown) countdown.setPaused(Boolean(view.showState.paused));
-      if (film) film.setPaused(Boolean(view.showState.paused));
+    // Text updates must not replace a running film or an unseen/paused reveal.
+    if (!structural && (phase === PHASE.SCORE_COUNTDOWN || (phase === PHASE.SCORE_REVEAL && (timeline || pendingReveal)))) {
+      if (phase === PHASE.SCORE_REVEAL && entry) {
+        const plate = scene.querySelector(".phase-reveal > .nameplate");
+        if (plate) plate.outerHTML = namePlate(entry, eventType, { compact: true });
+        fitRevealNameplate();
+      }
+      applySceneMusic(phase, pack);
+      syncPause();
+      lastRendered.content = content;
       return;
     }
+
+    // Let the supplied applause tail finish when the operator leaves the score screen.
+    const keepApplause = phase === PHASE.STANDBY && lastRendered.phase === PHASE.SCORE_REVEAL;
 
     if (film) {
       if (phase === PHASE.SCORE_REVEAL && lastRendered.phase === PHASE.SCORE_COUNTDOWN) {
         // Crossfade the picture into the reveal and let the film's sound tail finish.
         film.reveal();
-      } else if (phase === PHASE.JUDGING) {
-        // Abort fades out over 0.3 s before the judging screen shows.
+      } else if (phase === PHASE.INTRO) {
         film.abort();
         film = null;
       } else {
@@ -898,7 +952,7 @@ export function createStage({ root, backend, fx, sound }) {
     }
 
     applyPackVars(layers, pack);
-    layers.classList.toggle("is-paused", Boolean(view.showState.paused));
+    layers.classList.toggle("is-paused", isPaused());
     layers.dataset.phase = phase;
     layers.dataset.backdrop = backdropKind(pack);
 
@@ -907,21 +961,11 @@ export function createStage({ root, backend, fx, sound }) {
       case PHASE.INTRO:
         html = entry ? renderIntro(entry, eventType, pack) : renderStandby();
         break;
-      case PHASE.PERFORMANCE:
-        html = entry ? renderPerformance(entry, eventType, pack) : renderStandby();
-        break;
-      case PHASE.JUDGING:
-        html = entry ? renderJudging(entry, eventType, pack) : renderStandby();
-        break;
       case PHASE.SCORE_COUNTDOWN:
         html = entry ? renderCountdown(entry, eventType, pack) : renderStandby();
         break;
       case PHASE.SCORE_REVEAL:
-      case PHASE.RESULT_HOLD:
         html = entry ? renderReveal(entry, eventType, pack) : renderStandby();
-        break;
-      case PHASE.LEADERBOARD:
-        html = renderLeaderboard();
         break;
       default:
         html = renderStandby();
@@ -930,19 +974,19 @@ export function createStage({ root, backend, fx, sound }) {
     const frameKey = backdropKind(pack);
     scene.innerHTML = html + overrideMarkup();
     fitCinemaTitle();
-    if (phase === PHASE.LEADERBOARD) fitLeaderboardPage(scene.querySelector(".lb-page.is-current"));
+    fitRevealNameplate();
     if (frameKey !== lastFrameKey) {
       frame.innerHTML = stageBorder(pack);
       lastFrameKey = frameKey;
     }
     lastRendered = { ...signature, content };
 
-    if (structural) onPhaseEntered(phase, pack);
+    if (structural) onPhaseEntered(phase, pack, { keepApplause });
     else {
       applySceneMusic(phase, pack);
-      if (phase === PHASE.SCORE_REVEAL || phase === PHASE.RESULT_HOLD) finishScoreReveal();
-      if (phase === PHASE.LEADERBOARD) runLeaderboard();
+      if (phase === PHASE.SCORE_REVEAL) finishScoreReveal();
     }
+    syncPause();
     bindOverride();
   }
 
@@ -950,7 +994,7 @@ export function createStage({ root, backend, fx, sound }) {
 
   function overrideMarkup() {
     if (!overrideOpen) return "";
-    const phases = [PHASE.STANDBY, PHASE.INTRO, PHASE.PERFORMANCE, PHASE.JUDGING, PHASE.SCORE_COUNTDOWN, PHASE.SCORE_REVEAL, PHASE.LEADERBOARD];
+    const phases = [PHASE.STANDBY, PHASE.INTRO, PHASE.SCORE_COUNTDOWN, PHASE.SCORE_REVEAL];
     return `
       <div class="stage-override" role="dialog" aria-label="Local stage override">
         <h3>Local override</h3>
@@ -973,7 +1017,7 @@ export function createStage({ root, backend, fx, sound }) {
       button.addEventListener("click", () => {
         const forced = button.dataset.phase;
         lastRendered = { phase: null, entryId: null, replayToken: -1, revealToken: -1, content: "" };
-        view = { ...view, showState: { ...view.showState, phase: forced } };
+        view = { ...view, showState: { ...view.showState, phase: normalizePhase(forced), autoShow: null, paused: false } };
         overrideOpen = false;
         render();
       });
@@ -997,6 +1041,14 @@ export function createStage({ root, backend, fx, sound }) {
   window.addEventListener("keydown", onKeyDown);
 
   /* -------------------------------------------------------------- public */
+
+  for (const theme of STICKER_THEMES) {
+    loadStickerManifest(theme).then((loaded) => {
+      if (destroyed) return;
+      stickerManifests[theme] = loaded;
+      syncStickers();
+    });
+  }
 
   loadManifest().then((loaded) => {
     if (!loaded) return;
@@ -1050,7 +1102,9 @@ export function createStage({ root, backend, fx, sound }) {
 
   return {
     render(nextView) {
-      view = nextView;
+      if (!nextView) return;
+      serverSkew = Number(nextView.serverTime) > 0 ? Date.now() - Number(nextView.serverTime) : 0;
+      view = { ...nextView, showState: { ...nextView.showState, phase: normalizePhase(nextView.showState.phase) } };
       render();
     },
     retryMedia() {
@@ -1059,11 +1113,12 @@ export function createStage({ root, backend, fx, sound }) {
       if (sound && sound.ctx && sound.ctx.state === "running") reportStage({ type: "audio", unlocked: true });
     },
     destroy() {
+      destroyed = true;
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibility);
       clearRevealTimers();
-      sound.stopApplause(0.2);
+      stopStageCues();
       if (countdown) countdown.destroy();
       if (film) film.destroy();
       stopCountdownPreview();

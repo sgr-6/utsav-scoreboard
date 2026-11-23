@@ -13,7 +13,7 @@
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "server": "node server/sync-server.mjs",
-    "show": "npm run build && node server/sync-server.mjs",
+    "show": "node scripts/show.mjs",
     "test": "node ./node_modules/vitest/vitest.mjs run"
   },
   "devDependencies": {

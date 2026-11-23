@@ -114,7 +114,7 @@ export function createMusicLibraryPanel({
     if (phase === "SCORE_COUNTDOWN") {
       return "Stage: countdown film audio only";
     }
-    if (phase === "STANDBY" || phase === "LEADERBOARD") {
+    if (phase === "STANDBY") {
       const standby = (manifest.themes || []).find((theme) => theme.kind === "standby");
       const track = standby ? resolveActiveTrack(manifest, view.config, standby.id) : null;
       const name = standby && track ? resolveTrackSettings(view.config, standby.id, track).name : "global default";

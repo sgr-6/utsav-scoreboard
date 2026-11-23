@@ -15,9 +15,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { resolve, PHASE, ACTION } from "../src/show/stateMachine.js";
+import { resolve, PHASE, ACTION, isScoreEntryOpen } from "../src/show/stateMachine.js";
+import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show/autoShow.js";
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
-import { resolvePackRefs, mergeAudioTrackDefaults } from "../src/theme/eventTypeRegistry.js";
+import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
@@ -155,12 +156,15 @@ function normalizeConfig(base, current) {
   return config;
 }
 
-/** Event types are defined by seed.json; saved copies only keep their per-type overrides. */
-function keepSeedEventTypes(savedTypes, seedTypes) {
-  const keep = new Set(seedTypes.map((type) => type.id));
-  const saved = mergeAudioTrackDefaults(savedTypes || [], seedTypes).filter((type) => keep.has(type.id));
-  const byId = new Map(saved.map((type) => [type.id, type]));
-  return resolvePackRefs(seedTypes.map((type) => byId.get(type.id) || type));
+/** Reconcile event types in memory; normal persistence saves the migration on the next edit. */
+function reconcileEventTypes(savedTypes, seedTypes, entries) {
+  const types = resolvePackRefs(mergeEventTypeDefaults(savedTypes, seedTypes, entries));
+  for (const type of types) {
+    if (!["drama", "singing", "fashion-show"].includes(type.id)) continue;
+    const count = entries.filter((entry) => entry.eventTypeId === type.id).length;
+    console.warn(`[show] Retaining legacy event type "${type.id}": ${count} saved entr${count === 1 ? "y references" : "ies reference"} it. Owner approval is required before changing these entries or retiring this type.`);
+  }
+  return types;
 }
 
 function loadState() {
@@ -180,7 +184,7 @@ function loadState() {
         ...seed,
         ...saved,
         config: normalizeConfig(seed.config, saved.config),
-        eventTypes: keepSeedEventTypes(saved.eventTypes || [], seed.eventTypes),
+        eventTypes: reconcileEventTypes(saved.eventTypes || [], seed.eventTypes, saved.entries || []),
       };
       const known = new Set(state.eventTypes.map((type) => type.id));
       const orphaned = (state.entries || []).filter((entry) => !known.has(entry.eventTypeId));
@@ -196,6 +200,7 @@ function loadState() {
 }
 
 let state = loadState();
+recoverShowClock(state.showState);
 let saveTimer = null;
 
 function persist() {
@@ -426,6 +431,10 @@ function transitionContext() {
     phase: state.showState.phase,
     paused: state.showState.paused,
     standbyMode: state.showState.standbyMode,
+    autoShow: state.showState.autoShow,
+    hasEntry: Boolean(entry),
+    hasPublishedReveal: Boolean(state.revealedScores[state.showState.entryId]),
+    countdownDurationMs: activeCountdownDurationMs(),
     filledCount: summary.filledCount,
     judgeCount: summary.judgeCount,
     allSlotsFilled: summary.allSlotsFilled,
@@ -453,6 +462,7 @@ function applyEffects(effects, entryId, actor) {
       const scores = state.scores[entryId] || {};
       for (const record of Object.values(scores)) record.locked = true;
     }
+    if (effect === "replayReveal") state.showState.revealToken = (state.showState.revealToken || 0) + 1;
     if (effect === "retractReveal" && state.revealedScores[entryId]) {
       const before = state.revealedScores[entryId];
       delete state.revealedScores[entryId];
@@ -485,7 +495,7 @@ function applyEffects(effects, entryId, actor) {
   }
 }
 
-function handleAction(body, actor) {
+function handleAction(body, actor, automatic = false) {
   const action = body.action;
   if (!Object.values(ACTION).includes(action)) {
     return { error: `Unknown action "${action}".`, status: 400 };
@@ -514,32 +524,9 @@ function handleAction(body, actor) {
     }
   }
 
-  if (result.replayCountdown && result.phase === PHASE.SCORE_COUNTDOWN) {
-    state.showState.paused = false;
-    state.showState.countdownStartedAt = Date.now();
-    state.showState.countdownPausedAt = null;
-    state.showState.countdownToken = (state.showState.countdownToken || 0) + 1;
-  } else if (result.phase === PHASE.SCORE_COUNTDOWN) {
-    if (before.phase !== PHASE.SCORE_COUNTDOWN) {
-      state.showState.countdownStartedAt = Date.now();
-      state.showState.countdownPausedAt = null;
-    } else if (state.showState.paused && !before.paused && state.showState.countdownStartedAt) {
-      state.showState.countdownPausedAt = Date.now();
-    } else if (!state.showState.paused && before.paused && state.showState.countdownPausedAt) {
-      state.showState.countdownStartedAt += Date.now() - state.showState.countdownPausedAt;
-      state.showState.countdownPausedAt = null;
-    }
-  } else {
-    state.showState.countdownStartedAt = null;
-    state.showState.countdownPausedAt = null;
-  }
-
-  if (result.phase === PHASE.SCORE_COUNTDOWN && !state.showState.paused) {
-    const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-    scheduleCountdownAutoAdvance(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
-  } else {
-    clearTimeout(countdownAutoTimer);
-  }
+  const clockTime = automatic && before.autoShow ? before.autoShow.deadlineAt : Date.now();
+  updateShowClock(state.showState, before, result, action, clockTime, ctx.countdownDurationMs);
+  scheduleShowAdvance();
 
   commit(actor, {
     action: `show.${action.toLowerCase()}`,
@@ -551,40 +538,22 @@ function handleAction(body, actor) {
   return { ok: true, showState: state.showState, view: operatorView() };
 }
 
-/**
- * The countdown drives itself: once the 5-to-1 video has played, the server publishes the
- * reveal without waiting for a click. The stage client is unauthenticated by design, so it
- * must never be the thing that advances the show.
- */
-let countdownAutoTimer = null;
+let showAutoTimer = null;
 
-/** A category with a selected countdown video reveals at its own cue; otherwise 7 s. */
 function activeCountdownDurationMs() {
-  const entry = state.entries.find((e) => e.id === state.showState.entryId);
+  const entry = activeEntry();
   return countdownDurationMs(readVideoManifest(), state.config, entry ? entry.eventTypeId : null);
 }
 
-function scheduleCountdownAutoAdvance(delayMs = activeCountdownDurationMs()) {
-  clearTimeout(countdownAutoTimer);
-  countdownAutoTimer = setTimeout(() => {
-    if (state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
-    if (state.showState.paused) {
-      scheduleCountdownAutoAdvance(2000);
-      return;
-    }
-    const result = resolve(PHASE.SCORE_COUNTDOWN, ACTION.NEXT, transitionContext());
-    if (!result.ok) return;
-    applyEffects(result.effects || [], state.showState.entryId, "auto");
-    state.showState.phase = result.phase;
-    state.showState.countdownStartedAt = null;
-    state.showState.countdownPausedAt = null;
-    commit("auto", {
-      action: "show.next",
-      target: state.showState.entryId,
-      before: null,
-      after: { ...state.showState },
-    });
-  }, delayMs);
+function scheduleShowAdvance() {
+  clearTimeout(showAutoTimer);
+  const delay = showAdvanceDelay(state.showState, activeCountdownDurationMs());
+  if (delay === null) return;
+  showAutoTimer = setTimeout(() => {
+    if (state.showState.paused) return;
+    if (!state.showState.autoShow && state.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
+    handleAction({ action: ACTION.NEXT }, "auto", true);
+  }, delay);
 }
 
 function handleScore(body, actor, role) {
@@ -595,8 +564,11 @@ function handleScore(body, actor, role) {
   const judge = state.judges.find((j) => j.id === judgeId);
   if (!judge) return { error: "Unknown judge slot.", status: 404 };
 
-  if (state.showState.phase !== PHASE.JUDGING) {
-    return { error: "Scores can only be entered while the entry is in judging.", status: 409 };
+  if (!isScoreEntryOpen(state.showState)) {
+    return { error: "Scores can only be entered in Standby or Team intro before Auto Show starts.", status: 409 };
+  }
+  if (state.revealedScores[entryId]) {
+    return { error: "Re-open scoring before changing a published result.", status: 409 };
   }
   if (entryId !== state.showState.entryId) {
     return { error: "Only the entry currently on stage can be scored.", status: 403 };
@@ -628,8 +600,11 @@ function handleScore(body, actor, role) {
 
 function handleUnlock(body, actor) {
   const { entryId, judgeId } = body;
-  if (state.showState.phase !== PHASE.JUDGING) {
-    return { error: "Scores can only be re-opened while the entry is in judging.", status: 409 };
+  if (!isScoreEntryOpen(state.showState)) {
+    return { error: "Scores can only be re-opened in Standby or Team intro before Auto Show starts.", status: 409 };
+  }
+  if (state.revealedScores[entryId]) {
+    return { error: "Re-open scoring before changing a published result.", status: 409 };
   }
   if (entryId !== state.showState.entryId) {
     return { error: "Only the current entry's scores can be re-opened.", status: 403 };
@@ -648,6 +623,7 @@ function handleUnlock(body, actor) {
 }
 
 function handleEntries(body, actor) {
+  if (state.showState.autoShow) return { error: "Return to Standby before changing the running order.", status: 409 };
   const op = body.op;
 
   if (op === "reorder") {
@@ -718,10 +694,13 @@ function handleEntries(body, actor) {
     const entries = orderedEntries();
     state.showState.entryId = entry.id;
     state.showState.index = entries.findIndex((e) => e.id === entry.id);
-    state.showState.phase = PHASE.INTRO;
-    state.showState.replayToken = (state.showState.replayToken || 0) + 1;
+    state.showState.phase = PHASE.STANDBY;
+    state.showState.standbyMode = "between";
     state.showState.paused = false;
     state.showState.countdownStartedAt = null;
+    state.showState.countdownPausedAt = null;
+    state.showState.countdownDurationMs = null;
+    scheduleShowAdvance();
     commit(actor, { action: "entry.selected", target: entry.id, before, after: { ...state.showState } });
     return { ok: true, view: operatorView() };
   }
@@ -732,6 +711,9 @@ function handleEntries(body, actor) {
 function handleConfig(body, actor) {
   const before = { ...state.config };
   const patch = body.config || {};
+  if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "countdownVideos"].some((key) => Object.hasOwn(patch, key))) {
+    return { error: "Return to Standby before changing scoring or countdown settings.", status: 409 };
+  }
   if (Object.hasOwn(patch, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
     return { error: 'Stage typography must be "cinematic" or "original".', status: 400 };
   }
@@ -800,6 +782,8 @@ function handleConfig(body, actor) {
 }
 
 function handleReset(body, actor) {
+  if (state.showState.autoShow) return { error: "Return to Standby before resetting the show.", status: 409 };
+  clearTimeout(showAutoTimer);
   const before = { showState: { ...state.showState } };
   if (body.scope === "all") {
     state = loadSeed();
@@ -917,7 +901,15 @@ const server = http.createServer(async (req, res) => {
 
     if (route === "/api/logout" && req.method === "POST") {
       const session = authenticate(req, url);
-      if (session) sessions.delete((req.headers.authorization || "").replace("Bearer ", ""));
+      if (session) {
+        sessions.delete((req.headers.authorization || "").replace("Bearer ", ""));
+        for (const client of clients) {
+          if (client.session !== session) continue;
+          client.role = "stage";
+          client.session = null;
+          client.send(stageView());
+        }
+      }
       return send(res, 200, { ok: true });
     }
 
@@ -941,6 +933,7 @@ const server = http.createServer(async (req, res) => {
       const surface = ["stage", "control", "judge"].includes(requestedSurface) ? requestedSurface : null;
       const client = {
         role,
+        session,
         surface,
         send(view) {
           res.write(`event: state\ndata: ${JSON.stringify(view)}\n\n`);
@@ -1079,12 +1072,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-/* A restart during the countdown must still finish it, or the show would sit there
-   forever waiting for a click that the stage is not allowed to make. */
-if (state.showState.phase === PHASE.SCORE_COUNTDOWN) {
-  const startedAt = Number(state.showState.countdownStartedAt) || Date.now();
-  scheduleCountdownAutoAdvance(Math.max(0, activeCountdownDurationMs() - (Date.now() - startedAt)));
-}
+scheduleShowAdvance();
 
 writeSnapshot();
 setInterval(writeSnapshot, SNAPSHOT_INTERVAL_MS).unref();

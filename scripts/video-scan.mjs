@@ -69,37 +69,62 @@ function probeVideo(file) {
 }
 
 /** Duration straight from the MP4 mvhd box, so a scan without ffprobe still works. */
-function mp4HeaderDuration(file) {
+/** Head and tail chunks, so moov-at-end MP4s still expose mvhd/tkhd. */
+function readProbeChunks(file, headBytes) {
   const fd = fs.openSync(file, "r");
   try {
     const size = fs.fstatSync(fd).size;
-    const buffer = Buffer.alloc(Math.min(size, 2 * 1024 * 1024));
-    fs.readSync(fd, buffer, 0, buffer.length, 0);
-    const index = buffer.indexOf("mvhd", 0, "ascii");
-    if (index < 0) return null;
-    const version = buffer[index + 4];
-    if (version === 1) {
-      const timescale = buffer.readUInt32BE(index + 24);
-      const duration = Number(buffer.readBigUInt64BE(index + 28));
-      return timescale ? duration / timescale : null;
+    const head = Buffer.alloc(Math.min(size, headBytes));
+    fs.readSync(fd, head, 0, head.length, 0);
+    const chunks = [head];
+    if (size > head.length) {
+      const tailSize = Math.min(size, 4 * 1024 * 1024);
+      const tail = Buffer.alloc(tailSize);
+      fs.readSync(fd, tail, 0, tail.length, size - tailSize);
+      chunks.push(tail);
     }
-    const timescale = buffer.readUInt32BE(index + 16);
-    const duration = buffer.readUInt32BE(index + 20);
-    return timescale ? duration / timescale : null;
-  } catch {
-    return null;
+    return chunks;
   } finally {
     fs.closeSync(fd);
   }
 }
 
+function mp4HeaderDuration(file) {
+  let chunks;
+  try {
+    chunks = readProbeChunks(file, 2 * 1024 * 1024);
+  } catch {
+    return null;
+  }
+  for (const buffer of chunks) {
+    const index = buffer.indexOf("mvhd", 0, "ascii");
+    if (index < 0) continue;
+    try {
+      const version = buffer[index + 4];
+      if (version === 1) {
+        const timescale = buffer.readUInt32BE(index + 24);
+        const duration = Number(buffer.readBigUInt64BE(index + 28));
+        return timescale ? duration / timescale : null;
+      }
+      const timescale = buffer.readUInt32BE(index + 16);
+      const duration = buffer.readUInt32BE(index + 20);
+      return timescale ? duration / timescale : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** Display size straight from the video track's tkhd box (16.16 fixed point). */
 function mp4HeaderSize(file) {
-  const fd = fs.openSync(file, "r");
+  let chunks;
   try {
-    const limit = Math.min(fs.fstatSync(fd).size, 4 * 1024 * 1024);
-    const buffer = Buffer.alloc(limit);
-    fs.readSync(fd, buffer, 0, limit, 0);
+    chunks = readProbeChunks(file, 4 * 1024 * 1024);
+  } catch {
+    return null;
+  }
+  for (const buffer of chunks) {
     let index = 0;
     while ((index = buffer.indexOf("tkhd", index, "ascii")) >= 0) {
       const boxStart = index - 4;
@@ -114,12 +139,8 @@ function mp4HeaderSize(file) {
       }
       index += 4;
     }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    fs.closeSync(fd);
   }
+  return null;
 }
 
 function readSidecar(file) {

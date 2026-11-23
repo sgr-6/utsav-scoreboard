@@ -14,7 +14,6 @@ import { sound } from "../fx/audio.js";
 
 const SYNC_SKEW_SEC = 0.25;
 const READY_TIMEOUT_MS = 2500;
-const REVEAL_FADE_MS = 600;
 const ABORT_FADE_MS = 300;
 const TAIL_MARGIN_MS = 1500;
 
@@ -224,7 +223,6 @@ export function createCountdownFilm(container, { onFailure = () => {}, onAutopla
       mutedByPolicy = false;
       lastVolume = -1;
       lastMuted = null;
-      layer.classList.remove("is-revealing");
       layer.style.transition = "none";
       layer.style.opacity = "0";
       layer.hidden = false;
@@ -275,11 +273,16 @@ export function createCountdownFilm(container, { onFailure = () => {}, onAutopla
       if (finished || revealed) return;
       revealed = true;
       stopSync();
-      // Crossfade the picture out over the reveal; the film's own burst and sound tail
-      // keep playing to their natural end so nothing cuts abruptly.
-      layer.classList.add("is-revealing");
-      layer.style.transition = `opacity ${REVEAL_FADE_MS}ms ease`;
+      // The reveal owns the screen from this frame. Cut the film picture instantly: its
+      // dark, vignetted 16:9 edges otherwise read as a black rectangle over the scores
+      // while fading. The film's own burst and sound tail keep playing to their end.
+      layer.style.background = "transparent";
+      video.style.visibility = "hidden";
+      layer.style.transition = "none";
       layer.style.opacity = "0";
+      setTimeout(() => {
+        if (!finished) layer.style.visibility = "hidden";
+      }, 80);
       const finish = () => {
         if (finished) return;
         teardown();
