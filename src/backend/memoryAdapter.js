@@ -11,7 +11,7 @@ import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQ
 import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
-import { normalizeAudioConfigPatch } from "../show/audioConfig.js";
+import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
@@ -23,6 +23,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
+  "speakerProfile",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -34,6 +35,7 @@ function seedState() {
     stageTypography: fresh.config.stageTypography === "original" ? "original" : "cinematic",
     sequenceSeconds: normalizeSequenceSeconds(fresh.config.sequenceSeconds),
     metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
+    speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
     themeNames: normalizeThemeNames(fresh.config.themeNames),
     musicLibrary: normalizeMusicLibrary(fresh.config.musicLibrary),
@@ -349,6 +351,9 @@ export function createMemoryAdapter() {
       }
       if (Object.hasOwn(patch || {}, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
         return fail(`Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
+      }
+      if (Object.hasOwn(patch || {}, "speakerProfile") && !SPEAKER_PROFILE_IDS.includes(patch.speakerProfile)) {
+        return fail(`Speaker setup must be ${SPEAKER_PROFILE_IDS.map((id) => `"${id}"`).join(" or ")}.`);
       }
       if (Object.hasOwn(patch || {}, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
         return fail('Countdown video must be "video-1" or "video-2".');

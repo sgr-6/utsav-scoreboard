@@ -21,7 +21,7 @@ import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { phoneAddresses } from "../src/show/network.js";
-import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
+import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
 
@@ -124,6 +124,7 @@ function normalizeConfig(base, current) {
   config.stageTypography = config.stageTypography === "original" ? "original" : "cinematic";
   config.sequenceSeconds = normalizeSequenceSeconds(config.sequenceSeconds);
   config.metroGlitter = normalizeMetroGlitter(config.metroGlitter);
+  config.speakerProfile = normalizeSpeakerProfileId(config.speakerProfile);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
   // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.
   delete config.countdownVideos;
@@ -794,6 +795,9 @@ function handleConfig(body, actor) {
   }
   if (Object.hasOwn(patch, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
     return { error: `Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`, status: 400 };
+  }
+  if (Object.hasOwn(patch, "speakerProfile") && !SPEAKER_PROFILE_IDS.includes(patch.speakerProfile)) {
+    return { error: `Speaker setup must be ${SPEAKER_PROFILE_IDS.map((id) => `"${id}"`).join(" or ")}.`, status: 400 };
   }
   if (Object.hasOwn(patch, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
     return { error: 'Countdown video must be "video-1" or "video-2".', status: 400 };

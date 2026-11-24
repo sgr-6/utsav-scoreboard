@@ -22,6 +22,7 @@ import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
 import { qrSvg } from "../util/qrcode.js";
+import { SPEAKER_PROFILES } from "../fx/speakerProfile.js";
 
 const NETWORK_POLL_MS = 8000;
 import { METRO_GLITTER_OPTIONS, normalizeMetroGlitter } from "../theme/metroGlitter.js";
@@ -145,6 +146,21 @@ export function createControl({ root, backend, onRequireReload }) {
             <form class="config-form"></form>
             <div class="audio-controls">
               <h3 class="col-title">Audio</h3>
+              <div class="speaker-setup">
+                <span class="audio-name" id="speaker-setup-label">Speaker setup</span>
+                <div class="speaker-options" role="group" aria-labelledby="speaker-setup-label">
+                  ${SPEAKER_PROFILES.map((profile) => `
+                    <button type="button" class="speaker-option" data-speaker="${profile.id}" aria-pressed="false">
+                      <span class="speaker-option-name">${escapeHtml(profile.label)}</span>
+                      <span class="speaker-option-hint">${escapeHtml(profile.hint)}</span>
+                    </button>`).join("")}
+                </div>
+              </div>
+              <div class="audio-row">
+                <span class="audio-name">Heartbeat</span>
+                <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Heartbeat volume" />
+                <span class="audio-mute audio-mute-spacer" aria-hidden="true"><input type="checkbox" tabindex="-1" disabled /> Mute</span>
+              </div>
               <div class="audio-row">
                 <span class="audio-name">Music</span>
                 <input class="audio-range music-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Music volume" />
@@ -873,6 +889,7 @@ export function createControl({ root, backend, onRequireReload }) {
   const audioInputs = {
     musicVolume: root.querySelector(".music-volume"),
     musicMuted: root.querySelector(".music-mute"),
+    heartbeatVolume: root.querySelector(".heartbeat-volume"),
     bangVolume: root.querySelector(".bang-volume"),
     bangMuted: root.querySelector(".bang-mute"),
     applauseVolume: root.querySelector(".applause-volume"),
@@ -908,8 +925,36 @@ export function createControl({ root, backend, onRequireReload }) {
     }
   }
 
+  // Speaker setup applies on the stage at once, even mid-countdown.
+  let pendingSpeakerProfile = null;
+  root.querySelector(".speaker-options").addEventListener("click", async (event) => {
+    const option = event.target.closest("[data-speaker]");
+    if (!option || option.getAttribute("aria-pressed") === "true") return;
+    pendingSpeakerProfile = option.dataset.speaker;
+    paintSpeakerSetup(pendingSpeakerProfile);
+    try {
+      await backend.updateConfig({ speakerProfile: option.dataset.speaker });
+      const chosen = SPEAKER_PROFILES.find((profile) => profile.id === option.dataset.speaker);
+      notify(`Speaker setup: ${chosen ? chosen.label : option.dataset.speaker}. Use Test heartbeat to hear it on the stage.`, "ok");
+    } catch (err) {
+      notify(err.message);
+    } finally {
+      pendingSpeakerProfile = null;
+      paintAudio();
+    }
+  });
+
+  function paintSpeakerSetup(active) {
+    for (const option of root.querySelectorAll(".speaker-option")) {
+      const on = option.dataset.speaker === active;
+      option.setAttribute("aria-pressed", String(on));
+      option.classList.toggle("is-active", on);
+    }
+  }
+
   function paintAudio() {
     const config = (view && view.config) || {};
+    paintSpeakerSetup(pendingSpeakerProfile || config.speakerProfile || "standard");
     for (const [key, input] of Object.entries(audioInputs)) {
       if (!input) continue;
       if (input.type === "checkbox") {

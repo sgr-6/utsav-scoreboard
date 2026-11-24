@@ -55,7 +55,7 @@ class StageMusic {
     if (!this.gain) {
       this.gain = this.ctx.createGain();
       this.gain.gain.value = 0;
-      this.gain.connect(this.ctx.destination);
+      this.gain.connect(sound.outputNode());
     }
     return this.gain;
   }
@@ -489,7 +489,7 @@ class StageMusic {
     const node = this.ctx.createGain();
     node.gain.value = this.muted ? 0 : Math.min(1, this.trackGainValue * this.volume);
     source.connect(node);
-    node.connect(this.ctx.destination);
+    node.connect(sound.outputNode());
     source.start(0);
     this.previewSource = source;
     this.previewNode = node;

@@ -14,7 +14,15 @@ export const AUDIO_VOLUME_DEFAULTS = {
 
 export const AUDIO_MUTE_KEYS = ["musicMuted", "bangMuted", "applauseMuted"];
 
+/* Speaker profile (24 Nov 2026): "standard" is the original sound for a hall PA with a
+   subwoofer; "compact" is tuned for laptop and phone speakers (src/fx/speakerProfile.js). */
+export const SPEAKER_PROFILE_IDS = ["standard", "compact"];
+export function normalizeSpeakerProfileId(value) {
+  return SPEAKER_PROFILE_IDS.includes(value) ? value : "standard";
+}
+
 export function normalizeAudioConfigPatch(config, patch = {}) {
+  if (patch.speakerProfile !== undefined) config.speakerProfile = normalizeSpeakerProfileId(patch.speakerProfile);
   for (const [key, fallback] of Object.entries(AUDIO_VOLUME_DEFAULTS)) {
     if (patch[key] === undefined) continue;
     const value = Number(patch[key]);

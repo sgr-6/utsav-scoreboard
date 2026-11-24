@@ -14,7 +14,7 @@
  */
 
 import { sound } from "../fx/audio.js";
-import { createHeartbeatChain, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
+import { createProfileHeartbeatChain, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
 
 /** Backdrop kind of an event-type pack -> scene design. */
 export const SCENE_THEME_BY_KIND = { marigold: "folk", temple: "classical", classical: "classical", chalkboard: "teachers", metro: "retrometro" };
@@ -83,6 +83,47 @@ export function loadCueHeartbeat() {
     heartbeatLoad.then((result) => { if (!result) heartbeatLoad = null; });
   }
   return heartbeatLoad;
+}
+
+/**
+ * Sound check: the countdown's own heartbeat, through the same path and speaker profile as
+ * a real countdown, one lub-dub per second. Resolves to a stop function, or null when the
+ * stage cannot play it (audio locked or the beat failed to load).
+ */
+export async function playHeartbeatPreview({ beats = 3 } = {}) {
+  if (!sound.ctx) sound.init?.();
+  const ctx = sound.ctx;
+  if (!ctx) return null;
+  if (ctx.state !== "running") {
+    try { await ctx.resume?.(); } catch { return null; }
+    if (ctx.state !== "running") return null;
+  }
+  const beat = await loadCueHeartbeat();
+  if (!beat) return null;
+  const target = typeof sound.heartbeatOutput === "function" ? sound.heartbeatOutput() : ctx.destination;
+  const chain = createProfileHeartbeatChain(ctx, sound.speakerProfile, target);
+  const level = sound.muted ? 0 : Math.min(1, Math.max(0, Number(sound.heartbeatVolume) || 0));
+  chain.level.gain.value = level * 10 ** (chain.driveDb / 20);
+  const now = ctx.currentTime + 0.05;
+  const sources = [];
+  for (let i = 0; i < beats; i++) {
+    const source = ctx.createBufferSource();
+    source.buffer = beat.buffer;
+    source.connect(chain.input);
+    source.start(now + i);
+    sources.push(source);
+  }
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    for (const source of sources) {
+      try { source.stop(); } catch { /* already ended */ }
+    }
+    setTimeout(() => { try { chain.level.disconnect(); } catch { /* gone */ } }, 200);
+  };
+  sources[sources.length - 1].onended = stop;
+  return stop;
 }
 
 /* ------------------------------------------------------------------ drawing helpers */
@@ -528,6 +569,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
   let plannedFrom = null;
   let watchedCtx = null;
   let lastLevel = -1;
+  let stopping = false;
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   const elapsedSec = () => {
@@ -539,11 +581,45 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
   function applyLevel() {
     if (!chain) return;
+    // The operator switched speaker profile mid-countdown: rebuild the path and re-plan.
+    if (chain.profile !== (sound.speakerProfile || "standard") || chain.target !== heartbeatTarget(chain.ctx)) {
+      rebuildChain();
+      return;
+    }
     const level = Math.min(1, Math.max(0, Number.isFinite(Number(sound.heartbeatVolume)) ? Number(sound.heartbeatVolume) : 1));
     const value = sound.muted ? 0 : level;
     if (value === lastLevel) return;
     lastLevel = value;
-    chain.level.gain.setTargetAtTime(value * 10 ** (FILM_AUDIO.driveDb / 20), chain.ctx.currentTime, 0.02);
+    chain.level.gain.setTargetAtTime(value * 10 ** ((chain.driveDb ?? FILM_AUDIO.driveDb) / 20), chain.ctx.currentTime, 0.02);
+  }
+
+  function heartbeatTarget(ctx) {
+    return typeof sound.heartbeatOutput === "function" ? sound.heartbeatOutput() : ctx.destination;
+  }
+
+  function buildChain(ctx) {
+    const target = heartbeatTarget(ctx);
+    const built = createProfileHeartbeatChain(ctx, sound.speakerProfile, target);
+    return { ctx, target, ...built };
+  }
+
+  const offProfileChange = typeof sound.onSpeakerProfileChange === "function"
+    ? sound.onSpeakerProfileChange(() => { if (chain && !finished && !revealed) rebuildChain(); })
+    : null;
+
+  function rebuildChain() {
+    if (stopping) return; // fading out after abort(): no new beats
+    stopBeats();
+    try { chain.level.disconnect(); } catch { /* already gone */ }
+    try {
+      chain = buildChain(chain.ctx);
+    } catch {
+      chain = null;
+      return;
+    }
+    lastLevel = -1;
+    applyLevel();
+    scheduleBeats();
   }
 
   function stopBeats() {
@@ -591,7 +667,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     }
     if (!chain) {
       try {
-        chain = { ctx, ...createHeartbeatChain(ctx) };
+        chain = buildChain(ctx);
       } catch {
         chain = null;
         return;
@@ -754,6 +830,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
   function teardown() {
     finished = true;
+    offProfileChange?.();
     stopLoop();
     stopBeats();
     watchedCtx?.removeEventListener?.("statechange", onContextState);
@@ -781,6 +858,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       pausedAt = paused ? Number(startPausedAt) || Date.now() : null;
       finished = false;
       revealed = false;
+      stopping = false;
       if (!canvas.getContext || !canvas.getContext("2d")) {
         layer.remove();
         return false;
@@ -812,6 +890,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
     abort() {
       if (finished) return;
+      stopping = true;
       stopBeats();
       layer.style.transition = "opacity 300ms ease";
       layer.style.opacity = "0";

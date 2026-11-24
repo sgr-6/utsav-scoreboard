@@ -62,6 +62,13 @@ Operator URL: `http://10.42.0.1:8787/#/control`. Re-check `/api/network` or the 
 
 The server advertises the laptop's own hotspot first, then its Wi‑Fi address (`src/show/network.js`). Hotspots are recognised by adapter or subnet: Windows Mobile Hotspot (`Local Area Connection* N`, `192.168.137.x`), Linux NetworkManager (`10.42.0.x`) and macOS Internet Sharing (`bridgeN`). Wi‑Fi client addresses (`wlp*`, `wlan*`, `Wi‑Fi`, `wireless`) are labelled "Same Wi‑Fi only". Ethernet, VPN, virtual‑machine and link‑local `169.254.x.x` addresses are never shown. Addresses are read fresh on every request, and the operator panel re-checks every 8 seconds, so turning the hotspot on needs no server restart. Each address has a **Show QR** button that draws a scannable code for the Controller or Judge login URL; the code is generated in the browser (`src/util/qrcode.js`) with no internet. If the hotspot uses some other interface name, set `SHOW_LAN_INTERFACE=<name>` before starting the server.
 
+### Speaker setup (Control → Audio)
+
+- **Hall PA / subwoofer** (default): the original sound, unchanged.
+- **Laptop & phone speakers**: for devices with no subwoofer. The heartbeat is almost all below 120 Hz, which laptop and phone speakers cannot play, so this profile rebuilds it from its own harmonics ("virtual bass") and drives it into a limiter: very loud, and the bell stays removed. Every other sound gets a sub-bass cut, light tone shaping, compression with make-up gain, a limiter and a soft clipper (peaks stay under about −0.6 dBFS). Measured through simulated speakers at the default levels: heartbeat +14.7 dB on a laptop and +32 dB on a phone; bang about +11 dB; applause +7.5 dB; music +1–2 dB (already mastered loud).
+
+The switch applies on the stage immediately, even mid-countdown. **Test heartbeat** plays the countdown's own beat through the selected profile, so it is exactly what the audience hears. The new **Heartbeat** slider sets its level. Tuning values and measurements are in `src/fx/speakerProfile.js`.
+
 `/api/network` returns detected phone URLs and no PINs. If no correct phone URL appears, restart the server only after confirming the laptop is actually hosting the AP. On Linux, `nmcli device status` should show the Wi-Fi device connected to `Hotspot-1`, and `iw dev <wifi-device> info` should show `type AP`; if it shows `type managed`, the laptop is still a Wi-Fi client.
 
 On Fedora/Linux with `firewalld`, NetworkManager puts a hotspot in the `nm-shared` zone. That zone may allow only DHCP/DNS/SSH and reject the app port even while the server listens. This was the actual cause of “site can't be reached” during testing. Port `8787/tcp` was opened live and permanently:

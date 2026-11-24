@@ -5,11 +5,22 @@
  */
 
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
+import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
 
 class SoundEffects {
   constructor() {
     this.ctx = null;
     this.muted = false;
+
+    // Every stage sound (cues, music, effects) connects to one output node per audio
+    // context. The speaker profile only re-routes that node: straight to the speakers
+    // ("standard", the original sound) or through the compact master chain.
+    this.speakerProfile = DEFAULT_SPEAKER_PROFILE;
+    this.output = null;
+    this.outputCtx = null;
+    this.master = null;
+    this.routedProfile = null;
+    this.profileListeners = new Set();
 
     // Dedicated Countdown BGM
     this.countdownAudio = null;
@@ -52,6 +63,66 @@ class SoundEffects {
     this.heartbeatSynthOffset = 0;
   }
 
+  /* ------------------------------------------------------- speaker output */
+
+  /** Where every stage sound connects. Built once per audio context. */
+  outputNode() {
+    if (!this.ctx) return null;
+    if (this.outputCtx !== this.ctx || !this.output) {
+      this.output = this.ctx.createGain();
+      this.outputCtx = this.ctx;
+      this.master = null;
+      this.routedProfile = null;
+    }
+    this.routeOutput();
+    return this.output;
+  }
+
+  /** Finished sources (the compact heartbeat) go straight to the final limiter. */
+  heartbeatOutput() {
+    const output = this.outputNode();
+    return this.master ? this.master.finalInput : output;
+  }
+
+  routeOutput() {
+    if (!this.output || this.routedProfile === this.speakerProfile) return;
+    try { this.output.disconnect(); } catch { /* not connected yet */ }
+    if (this.master) {
+      this.master.disconnect();
+      this.master = null;
+    }
+    if (this.speakerProfile === "compact") {
+      try {
+        this.master = createCompactMaster(this.ctx);
+        this.output.connect(this.master.input);
+      } catch {
+        // A browser without these nodes still plays the original sound.
+        this.master = null;
+        this.output.connect(this.ctx.destination);
+      }
+    } else {
+      this.output.connect(this.ctx.destination);
+    }
+    this.routedProfile = this.speakerProfile;
+  }
+
+  setSpeakerProfile(profile) {
+    const next = normalizeSpeakerProfile(profile);
+    const changed = next !== this.speakerProfile;
+    this.speakerProfile = next;
+    if (this.ctx && this.output && this.outputCtx === this.ctx) this.routeOutput();
+    if (!changed) return;
+    // A running countdown rebuilds its heartbeat path at once, not on its next frame.
+    for (const listener of [...this.profileListeners]) {
+      try { listener(next); } catch { /* one listener never blocks the others */ }
+    }
+  }
+
+  onSpeakerProfileChange(listener) {
+    this.profileListeners.add(listener);
+    return () => this.profileListeners.delete(listener);
+  }
+
   /* ---------------------------------------------------- ceremony cue buses */
 
   busLevel(bus) {
@@ -69,7 +140,7 @@ class SoundEffects {
       this.cueLimiter.ratio.value = 8;
       this.cueLimiter.attack.value = 0.003;
       this.cueLimiter.release.value = 0.25;
-      this.cueLimiter.connect(this.ctx.destination);
+      this.cueLimiter.connect(this.outputNode());
     }
     const makeBus = (level) => {
       const bus = this.ctx.createGain();
@@ -107,6 +178,7 @@ class SoundEffects {
     if (config.applauseMuted !== undefined) this.applauseMuted = Boolean(config.applauseMuted);
     if (config.heartbeatVolume !== undefined) this.heartbeatVolume = clamp(config.heartbeatVolume, this.heartbeatVolume);
     if (config.countdownVideoVolume !== undefined) this.countdownVideoVolume = clamp(config.countdownVideoVolume, this.countdownVideoVolume);
+    if (config.speakerProfile !== undefined) this.setSpeakerProfile(config.speakerProfile);
     this.applyBusLevels();
     this.applyVideoVolume();
   }
@@ -480,7 +552,7 @@ class SoundEffects {
     this.hitBus = this.ctx.createGain();
     this.hitBus.gain.value = 0.9;
     this.hitBus.connect(this.hitLimiter);
-    this.hitLimiter.connect(this.ctx.destination);
+    this.hitLimiter.connect(this.outputNode());
 
     // Short procedural reverb tail for the ceremony feel — no audio files.
     const seconds = 1.6;
@@ -664,7 +736,7 @@ class SoundEffects {
     gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.35);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.outputNode());
 
     osc.start();
     osc.stop(this.ctx.currentTime + 0.36);
@@ -690,7 +762,7 @@ class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 1.8);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode());
 
       osc.start(startTime);
       osc.stop(startTime + 1.85);
@@ -713,7 +785,7 @@ class SoundEffects {
       gain.gain.setValueAtTime(0.2, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode());
       osc.start(t);
       osc.stop(t + 0.65);
     });
@@ -733,7 +805,7 @@ class SoundEffects {
     gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.09);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.outputNode());
     osc.start();
     osc.stop(this.ctx.currentTime + 0.1);
   }
@@ -754,7 +826,7 @@ class SoundEffects {
       gain.gain.linearRampToValueAtTime(0.18 / (idx + 1), this.ctx.currentTime + 0.5);
       gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + 2.5);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode());
       osc.start();
       osc.stop(this.ctx.currentTime + 2.6);
     });
@@ -862,7 +934,7 @@ class SoundEffects {
     const targetVol = this.muted ? 0.0001 : 0.22;
     this.countdownSynthGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
     this.countdownSynthGain.gain.exponentialRampToValueAtTime(targetVol, this.ctx.currentTime + 0.6);
-    this.countdownSynthGain.connect(this.ctx.destination);
+    this.countdownSynthGain.connect(this.outputNode());
 
     // Dynamic cinematic countdown chord progression: Dm -> Bb -> F -> C
     const countdownChords = [
@@ -946,7 +1018,7 @@ class SoundEffects {
     gain.gain.setValueAtTime(0.18, this.ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.28);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.outputNode());
     osc.start();
     osc.stop(this.ctx.currentTime + 0.3);
   }

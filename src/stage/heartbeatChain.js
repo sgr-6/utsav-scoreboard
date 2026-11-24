@@ -16,6 +16,8 @@
      recover: +2 dB drive into the limiter, then a -1 dBFS ceiling, is the clean maximum
      (more drive gains a fraction of a dB while distortion rises).
    Web Audio takes low-pass Q in dB; -3.0103 dB is the flat Butterworth response. */
+import { createCompactHeartbeatChain } from "../fx/speakerProfile.js";
+
 export const FILM_AUDIO = {
   lowpassHz: 300,
   lowpassStages: 4,
@@ -38,8 +40,9 @@ const dbToGain = (db) => 10 ** (db / 20);
 export const HEARTBEAT = { templateFrom: 0.28, templateTo: 1.22, onsetSec: 0.02, fadeInSec: 0.005, fadeOutSec: 0.06, catchUpSec: 0.45 };
 
 /** The tuned heartbeat path: 300 Hz low-pass stack -> operator level x drive -> limiter ->
-    -1 dBFS ceiling -> speakers. Shared by the film and the drawn countdown scenes. */
-export function createHeartbeatChain(ctx) {
+    -1 dBFS ceiling -> speakers. Shared by the film and the drawn countdown scenes.
+    This is the "standard" (hall PA) profile; speakerProfile.js has the compact one. */
+export function createHeartbeatChain(ctx, destination = ctx.destination) {
   let input = null;
   let node = null;
   for (let i = 0; i < FILM_AUDIO.lowpassStages; i++) {
@@ -61,6 +64,11 @@ export function createHeartbeatChain(ctx) {
   node.connect(level);
   level.connect(limiter);
   limiter.connect(ceiling);
-  ceiling.connect(ctx.destination);
-  return { input, level };
+  ceiling.connect(destination);
+  return { input, level, driveDb: FILM_AUDIO.driveDb, profile: "standard" };
+}
+
+/** The heartbeat path for a speaker profile: the original one, or the compact one. */
+export function createProfileHeartbeatChain(ctx, profile, destination = ctx.destination) {
+  return profile === "compact" ? createCompactHeartbeatChain(ctx, destination) : createHeartbeatChain(ctx, destination);
 }

@@ -262,6 +262,24 @@ describe("sequence time setting", () => {
     expect((await backup(server)).state.config.metroGlitter).toBe("streaks");
   }, 30000);
 
+  it("stores the speaker setup, rejects unknown setups and keeps it through a restart", async () => {
+    const directory = await makeFolder();
+    let server = await start(directory);
+    expect((await backup(server)).state.config.speakerProfile).toBe("standard");
+    for (const bad of ["subwoofer", "", null, 3]) {
+      const response = await api(server, "/api/config", { config: { speakerProfile: bad } });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/Speaker setup must be "standard" or "compact"/);
+    }
+    const set = await (await api(server, "/api/config", { config: { speakerProfile: "compact" } })).json();
+    expect(set.view.config.speakerProfile).toBe("compact");
+    await waitFor(async () => (await readJson(path.join(directory, ".show-data.json"))).config.speakerProfile === "compact");
+    server.child.kill();
+    await once(server.child, "exit");
+    server = await start(directory);
+    expect((await backup(server)).state.config.speakerProfile).toBe("compact");
+  }, 30000);
+
   it("reads a saved show without the setting as 20 seconds", async () => {
     const directory = await makeFolder();
     const show = await seedShow("Legacy");

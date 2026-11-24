@@ -14,6 +14,7 @@ import { GlitterEngine } from "./fx/glitter.js";
 import { launchConfetti } from "./fx/confetti.js";
 import { sound } from "./fx/audio.js";
 import { music } from "./fx/music.js";
+import { playHeartbeatPreview } from "./stage/countdownScene.js";
 
 const appRoot = document.getElementById("app-root");
 const particleCanvas = document.getElementById("particle-canvas");
@@ -118,6 +119,7 @@ async function boot() {
   let latestView = null;
   let soundCheckStop = null;
   let soundCheckRun = 0;
+  let heartbeatPreviewStop = null;
   backend.onView((view) => { latestView = view; });
   backend.onSoundCheck(({ cue } = {}) => {
     if (!cue || document.body.dataset.route !== "/stage") return;
@@ -132,9 +134,20 @@ async function boot() {
       sound.playApplause();
     } else if (cue === "heartbeat") {
       if (phase === "SCORE_COUNTDOWN") return; // a live countdown owns the heartbeat
-      sound.startCountdownHeartbeat({ elapsedSec: 0 }).then((started) => {
-        if (!started || run !== soundCheckRun) return;
-        soundCheckStop = setTimeout(() => sound.stopCountdownHeartbeat(0.25), 3200);
+      // The countdown's own beat and speaker profile, so the test sounds like the show.
+      heartbeatPreviewStop?.();
+      heartbeatPreviewStop = null;
+      playHeartbeatPreview({ beats: 3 }).then((stop) => {
+        if (stop) {
+          if (run === soundCheckRun) heartbeatPreviewStop = stop;
+          else stop();
+          return;
+        }
+        // Fallback: the older ramp cue, if the countdown beat cannot load.
+        sound.startCountdownHeartbeat({ elapsedSec: 0 }).then((started) => {
+          if (!started || run !== soundCheckRun) return;
+          soundCheckStop = setTimeout(() => sound.stopCountdownHeartbeat(0.25), 3200);
+        });
       });
     }
     // A sound check doubles as an audio-state probe for the operator panel.
