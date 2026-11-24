@@ -7,6 +7,7 @@
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
 import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
 import { CEILING } from "./stageLimiter.js";
+import { HEARTBEAT_FOCUS_LEVEL } from "../show/audioConfig.js";
 import limiterUrl from "./stageLimiter.js?url";
 
 /* Cue envelopes: a click-free start, and a smooth end for a cue that is cut short. */
@@ -33,6 +34,9 @@ class SoundEffects {
     this.master = null;
     this.routedProfile = null;
     this.profileListeners = new Set();
+    // Heartbeat focus: everything on `output` (music, bangs, score sounds, applause) at half
+    // level. The countdown heartbeat joins after it (heartbeatOutput -> post), so it stays full.
+    this.heartbeatFocus = false;
 
     // Dedicated Countdown BGM
     this.countdownAudio = null;
@@ -82,6 +86,7 @@ class SoundEffects {
     if (!this.ctx) return null;
     if (this.outputCtx !== this.ctx || !this.output) {
       this.output = this.ctx.createGain();
+      this.output.gain.value = this.mixLevel();
       this.post = this.ctx.createGain();
       this.post.connect(this.ctx.destination);
       this.outputCtx = this.ctx;
@@ -92,6 +97,23 @@ class SoundEffects {
     }
     this.routeOutput();
     return this.output;
+  }
+
+  mixLevel() {
+    return this.heartbeatFocus ? HEARTBEAT_FOCUS_LEVEL : 1;
+  }
+
+  /** Everything but the heartbeat to half level (or back), with a short, smooth ramp. */
+  setHeartbeatFocus(on) {
+    const next = Boolean(on);
+    if (next === this.heartbeatFocus) return;
+    this.heartbeatFocus = next;
+    if (!this.ctx || !this.output || this.outputCtx !== this.ctx) return;
+    const param = this.output.gain;
+    const now = this.ctx.currentTime;
+    param.cancelScheduledValues?.(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(this.mixLevel(), now + 0.3);
   }
 
   /** The heartbeat is already finished for its profile: it skips the compact tone chain. */
@@ -214,6 +236,7 @@ class SoundEffects {
     if (config.heartbeatVolume !== undefined) this.heartbeatVolume = clamp(config.heartbeatVolume, this.heartbeatVolume);
     if (config.countdownVideoVolume !== undefined) this.countdownVideoVolume = clamp(config.countdownVideoVolume, this.countdownVideoVolume);
     if (config.speakerProfile !== undefined) this.setSpeakerProfile(config.speakerProfile);
+    if (config.heartbeatFocus !== undefined) this.setHeartbeatFocus(config.heartbeatFocus);
     this.applyBusLevels();
     this.applyVideoVolume();
   }

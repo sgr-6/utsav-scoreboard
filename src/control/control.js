@@ -158,6 +158,10 @@ export function createControl({ root, backend, onRequireReload }) {
                     </button>`).join("")}
                 </div>
               </div>
+              <label class="audio-focus" title="For big halls: the countdown heartbeat stands out. Changes the stage at once.">
+                <input class="heartbeat-focus" type="checkbox" />
+                <span class="audio-focus-text"><strong>Heartbeat focus</strong> Music, bangs, score sounds and applause at 50 %; the countdown heartbeat stays at full volume.</span>
+              </label>
               <div class="audio-row">
                 <span class="audio-name">Heartbeat</span>
                 <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Heartbeat volume" />
@@ -943,6 +947,7 @@ export function createControl({ root, backend, onRequireReload }) {
     musicVolume: root.querySelector(".music-volume"),
     musicMuted: root.querySelector(".music-mute"),
     heartbeatVolume: root.querySelector(".heartbeat-volume"),
+    heartbeatFocus: root.querySelector(".heartbeat-focus"),
     bangVolume: root.querySelector(".bang-volume"),
     bangMuted: root.querySelector(".bang-mute"),
     applauseVolume: root.querySelector(".applause-volume"),

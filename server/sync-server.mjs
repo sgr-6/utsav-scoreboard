@@ -127,6 +127,7 @@ function normalizeConfig(base, current) {
   config.metroGlitter = normalizeMetroGlitter(config.metroGlitter);
   config.stageFonts = normalizeStageFonts(current?.stageFonts);
   config.revealFestCaption = current?.revealFestCaption !== false;
+  config.heartbeatFocus = Boolean(current?.heartbeatFocus);
   config.speakerProfile = normalizeSpeakerProfileId(config.speakerProfile);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
   // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.

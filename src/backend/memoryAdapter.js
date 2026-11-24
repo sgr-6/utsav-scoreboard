@@ -24,7 +24,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-  "speakerProfile", "revealFestCaption",
+  "speakerProfile", "revealFestCaption", "heartbeatFocus",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -38,6 +38,7 @@ function seedState() {
     metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
     stageFonts: normalizeStageFonts(fresh.config.stageFonts),
     revealFestCaption: fresh.config.revealFestCaption !== false,
+    heartbeatFocus: Boolean(fresh.config.heartbeatFocus),
     speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
     themeNames: normalizeThemeNames(fresh.config.themeNames),

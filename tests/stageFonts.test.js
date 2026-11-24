@@ -56,6 +56,14 @@ describe("stage fonts and caption in rehearsal", () => {
     expect(view.config.stageFonts).toEqual({ "folk-dance": "theme", "retro-metro-dance": "theme" });
     expect(view.config.revealFestCaption).toBe(false);
 
+    // Heartbeat focus: off by default, stored as a plain on/off.
+    expect(view.config.heartbeatFocus).toBe(false);
+    await backend.updateConfig({ heartbeatFocus: "yes" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.config.heartbeatFocus).toBe(true);
+    await backend.updateConfig({ heartbeatFocus: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.config.heartbeatFocus).toBe(false);
     await expect(backend.updateConfig({ stageFonts: { "folk-dance": "comic" } })).rejects.toThrow(/Stage font/);
     await expect(backend.updateConfig({ revealFestCaption: "yes" })).rejects.toThrow(/caption/);
     expect(view.config.stageFonts["folk-dance"]).toBe("theme");

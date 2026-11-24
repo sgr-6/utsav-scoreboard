@@ -1261,6 +1261,12 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 .audio-mute-spacer { visibility: hidden; cursor: default; }
 
 .speaker-setup { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.audio-focus { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid #1b2942; background: rgba(10, 18, 32, 0.7); cursor: pointer; }
+.audio-focus:has(input:checked) { border-color: var(--gold); background: rgba(255, 215, 0, 0.08); }
+.audio-focus input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--gold); }
+.audio-focus-text { font-size: 12px; line-height: 1.45; color: var(--text-muted); text-transform: none; letter-spacing: normal; }
+.audio-focus-text strong { display: block; font-size: 13px; color: var(--text); }
+.audio-focus:has(input:checked) .audio-focus-text strong { color: var(--gold); }
 .speaker-setup .audio-name { flex: none; }
 .speaker-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .speaker-option { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 11px; text-align: left; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 10px; color: var(--text-muted); cursor: pointer; font: inherit; }

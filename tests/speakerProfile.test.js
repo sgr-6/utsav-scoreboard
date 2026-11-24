@@ -15,8 +15,11 @@ import { createMemoryAdapter } from "../src/backend/memoryAdapter.js";
 
 /* A fake audio graph that records every connection, so routing can be checked. */
 class Param {
-  constructor(value = 0) { this.value = value; }
+  constructor(value = 0) { this.value = value; this.ramps = []; }
   setTargetAtTime(value) { this.value = value; }
+  setValueAtTime(value) { this.value = value; }
+  linearRampToValueAtTime(value, at) { this.value = value; this.ramps.push([value, at]); }
+  cancelScheduledValues() {}
 }
 class Node {
   constructor(kind, ctx) { this.kind = kind; this.ctx = ctx; this.outputs = []; }
@@ -181,6 +184,26 @@ describe("stage output routing", () => {
     expect(sound.post.outputs).toEqual([sound.limiterNode]);
     expect(sound.limiterNode.outputs).toEqual([ctx.destination]);
     vi.unstubAllGlobals();
+  });
+
+  it("heartbeat focus halves everything but the heartbeat, and back", () => {
+    sound.heartbeatFocus = false;
+    const out = sound.outputNode();
+    expect(out.gain.value).toBe(1);
+    sound.setAudioConfig({ heartbeatFocus: true });
+    expect(out.gain.value).toBe(0.5);
+    expect(out.gain.ramps.at(-1)[1]).toBeCloseTo(0.3, 6); // a short ramp, never a jump
+    // The heartbeat joins after the halved mix, so it keeps its full level.
+    expect(sound.heartbeatOutput()).toBe(sound.post);
+    expect(sound.post.gain.value).toBe(1);
+    sound.setAudioConfig({ heartbeatFocus: false });
+    expect(out.gain.value).toBe(1);
+  });
+
+  it("a stage that starts with heartbeat focus on builds its mix at half level", () => {
+    sound.setAudioConfig({ heartbeatFocus: true });
+    expect(sound.outputNode().gain.value).toBe(0.5);
+    sound.setAudioConfig({ heartbeatFocus: false });
   });
 
   it("a new audio context gets its own output", () => {

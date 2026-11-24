@@ -12,7 +12,10 @@ export const AUDIO_VOLUME_DEFAULTS = {
   applauseVolume: 1,
 };
 
-export const AUDIO_MUTE_KEYS = ["musicMuted", "bangMuted", "applauseMuted"];
+/* heartbeatFocus (owner, 25 Nov 2026, after the auditorium run on a high-quality PA): every
+   stage sound except the countdown heartbeat plays at half level, so the heartbeat stands out. */
+export const AUDIO_MUTE_KEYS = ["musicMuted", "bangMuted", "applauseMuted", "heartbeatFocus"];
+export const HEARTBEAT_FOCUS_LEVEL = 0.5;
 
 /* Speaker profile (24 Nov 2026): "standard" is the original sound for a hall PA with a
    subwoofer; "compact" is tuned for laptop and phone speakers (src/fx/speakerProfile.js). */
