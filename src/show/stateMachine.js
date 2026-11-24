@@ -185,7 +185,7 @@ export function resolve(phase, action, ctx = {}) {
   if (action === ACTION.RUN_AUTO) {
     if (context.phase !== PHASE.STANDBY) return reject("Return to Standby before starting Auto Show.");
     if (!context.hasEntry) return reject("Select a team first.");
-    if (!context.allSlotsFilled || !context.judgeCount) return reject("Enter and confirm all judge scores before starting Auto Show.");
+    if (!context.allSlotsFilled || !context.judgeCount) return reject("Enter all judge scores before starting Auto Show.");
     if (context.hasPublishedReveal) return reject("This team's result is already published. Re-open scoring before running it again.");
     // The countdown length comes from the chosen sequence profile, not from the selected
     // film's cue times: the stage draws it to that length (and retimes a fallback film).

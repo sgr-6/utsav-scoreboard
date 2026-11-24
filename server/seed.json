@@ -7,7 +7,11 @@
     "footerBrand": "Department of Information Science & Engineering · SJBIT",
     "judgeCount": 3,
     "sequenceSeconds": 20,
-    "scoreScale": { "min": 0, "max": 100, "decimals": 0 },
+    "scoreScale": {
+      "min": 0,
+      "max": 100,
+      "decimals": 0
+    },
     "revealMode": "operator",
     "autoAdvance": false,
     "musicVolume": 1,
@@ -19,13 +23,17 @@
     "applauseVolume": 0.8,
     "applauseMuted": false,
     "themeNames": {},
-    "musicLibrary": { "themes": {} },
+    "musicLibrary": {
+      "themes": {}
+    },
     "footer": {
       "showOn": "LEADERBOARD",
-      "logos": ["/assets/ise-dept-logo-clean.png", "/assets/sjbit-logo-clean.png"]
+      "logos": [
+        "/assets/ise-dept-logo-clean.png",
+        "/assets/sjbit-logo-clean.png"
+      ]
     }
   },
-
   "eventTypes": [
     {
       "id": "folk-dance",
@@ -34,7 +42,9 @@
       "order": 1,
       "enabled": true,
       "stub": false,
-      "pack": { "theme": "folk" }
+      "pack": {
+        "theme": "folk"
+      }
     },
     {
       "id": "classical-dance",
@@ -43,7 +53,9 @@
       "order": 2,
       "enabled": true,
       "stub": false,
-      "pack": { "theme": "classical" }
+      "pack": {
+        "theme": "classical"
+      }
     },
     {
       "id": "teachers-dance",
@@ -51,7 +63,9 @@
       "order": 3,
       "enabled": true,
       "stub": false,
-      "pack": { "theme": "teachers" }
+      "pack": {
+        "theme": "teachers"
+      }
     },
     {
       "id": "retro-metro-dance",
@@ -59,91 +73,513 @@
       "order": 4,
       "enabled": true,
       "stub": false,
-      "pack": { "theme": "retrometro" }
+      "pack": {
+        "theme": "retrometro"
+      }
     }
   ],
-
   "entries": [
     {
       "id": "e1",
       "order": 1,
       "eventTypeId": "folk-dance",
-      "teamName": "Nritya Sanje",
-      "college": "BGSCET",
-      "department": "Dept. of Computer Science & Engineering",
+      "college": "BGS NPS (H)",
       "logoUrl": null,
-      "performers": ["Ananya R", "Kavya S", "Meghana P", "Rithesh N", "Sanjana B", "Vishnu K"],
-      "durationSec": 480,
+      "performers": [],
+      "durationSec": null,
       "status": "pending"
     },
     {
       "id": "e2",
       "order": 2,
       "eventTypeId": "folk-dance",
-      "teamName": "Samskruti",
-      "college": "BGS PU",
-      "department": "Pre-University",
+      "college": "BGS GINS",
       "logoUrl": null,
-      "performers": ["Deepika M", "Harshitha R", "Nithin S"],
-      "durationSec": 420,
+      "performers": [],
+      "durationSec": null,
       "status": "pending"
     },
     {
       "id": "e3",
       "order": 3,
-      "eventTypeId": "classical-dance",
-      "teamName": "Kalavrinda",
-      "college": "SJBIT",
-      "department": "Dept. of Information Science & Engineering",
+      "eventTypeId": "folk-dance",
+      "college": "BGS IPS",
       "logoUrl": null,
-      "performers": ["Pooja Naik", "Sagar D", "Tejaswi R"],
-      "durationSec": 600,
+      "performers": [],
+      "durationSec": null,
       "status": "pending"
     },
     {
       "id": "e4",
       "order": 4,
-      "eventTypeId": "classical-dance",
-      "teamName": "Rangamitra",
-      "college": "BGS",
-      "department": "BGS Group of Institutions",
+      "eventTypeId": "folk-dance",
+      "college": "BGS B SCHOOL/BGS PUC",
       "logoUrl": null,
       "performers": [],
-      "durationSec": 360,
+      "durationSec": null,
       "status": "pending"
     },
     {
       "id": "e5",
       "order": 5,
-      "eventTypeId": "classical-dance",
-      "teamName": "Natya Dhruva",
-      "college": "BGSCET",
-      "department": "Dept. of Electronics & Communication",
+      "eventTypeId": "folk-dance",
+      "college": "BGS NPS/BGS HIGH (B)",
       "logoUrl": null,
-      "performers": ["Ishita Rao", "Madhura G"],
-      "durationSec": 540,
+      "performers": [],
+      "durationSec": null,
       "status": "pending"
     },
     {
       "id": "e6",
       "order": 6,
-      "eventTypeId": "classical-dance",
-      "teamName": "Veena Vadani",
-      "college": "SJBIT",
-      "department": "Dept. of Information Science & Engineering",
+      "eventTypeId": "folk-dance",
+      "college": "BGS IRS",
       "logoUrl": null,
-      "performers": ["Shreya Kulkarni"],
-      "durationSec": 600,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e7",
+      "order": 7,
+      "eventTypeId": "folk-dance",
+      "college": "BGS GIMS/ BGS AHS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e8",
+      "order": 8,
+      "eventTypeId": "folk-dance",
+      "college": "BGS IAS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e9",
+      "order": 9,
+      "eventTypeId": "folk-dance",
+      "college": "SJBIT",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e10",
+      "order": 10,
+      "eventTypeId": "folk-dance",
+      "college": "BGS PS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e11",
+      "order": 11,
+      "eventTypeId": "folk-dance",
+      "college": "SJB CON",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e12",
+      "order": 12,
+      "eventTypeId": "folk-dance",
+      "college": "SJB SAP/BGS ADA/ SJB B.ED",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e13",
+      "order": 13,
+      "eventTypeId": "classical-dance",
+      "college": "BGS NPS (H)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e14",
+      "order": 14,
+      "eventTypeId": "classical-dance",
+      "college": "BGS GINS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e15",
+      "order": 15,
+      "eventTypeId": "classical-dance",
+      "college": "BGS IPS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e16",
+      "order": 16,
+      "eventTypeId": "classical-dance",
+      "college": "BGS B SCHOOL/BGS PUC",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e17",
+      "order": 17,
+      "eventTypeId": "classical-dance",
+      "college": "BGS NPS/BGS HIGH (B)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e18",
+      "order": 18,
+      "eventTypeId": "classical-dance",
+      "college": "BGS IRS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e19",
+      "order": 19,
+      "eventTypeId": "classical-dance",
+      "college": "BGS GIMS/ BGS AHS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e20",
+      "order": 20,
+      "eventTypeId": "classical-dance",
+      "college": "BGS IAS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e21",
+      "order": 21,
+      "eventTypeId": "classical-dance",
+      "college": "SJBIT",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e22",
+      "order": 22,
+      "eventTypeId": "classical-dance",
+      "college": "BGS PS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e23",
+      "order": 23,
+      "eventTypeId": "classical-dance",
+      "college": "SJB CON",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e24",
+      "order": 24,
+      "eventTypeId": "classical-dance",
+      "college": "SJB SAP/BGS ADA/ SJB B.ED",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e25",
+      "order": 25,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS NPS (H)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e26",
+      "order": 26,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS GINS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e27",
+      "order": 27,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS IPS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e28",
+      "order": 28,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS B SCHOOL/BGS PUC",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e29",
+      "order": 29,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS NPS/BGS HIGH (B)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e30",
+      "order": 30,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS IRS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e31",
+      "order": 31,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS GIMS/ BGS AHS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e32",
+      "order": 32,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS IAS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e33",
+      "order": 33,
+      "eventTypeId": "teachers-dance",
+      "college": "SJBIT",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e34",
+      "order": 34,
+      "eventTypeId": "teachers-dance",
+      "college": "BGS PS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e35",
+      "order": 35,
+      "eventTypeId": "teachers-dance",
+      "college": "SJB CON",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e36",
+      "order": 36,
+      "eventTypeId": "teachers-dance",
+      "college": "SJB SAP/BGS ADA/ SJB B.ED",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e37",
+      "order": 37,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS NPS (H)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e38",
+      "order": 38,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS GINS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e39",
+      "order": 39,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS IPS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e40",
+      "order": 40,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS B SCHOOL/BGS PUC",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e41",
+      "order": 41,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS NPS/BGS HIGH (B)",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e42",
+      "order": 42,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS IRS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e43",
+      "order": 43,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS GIMS/ BGS AHS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e44",
+      "order": 44,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS IAS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e45",
+      "order": 45,
+      "eventTypeId": "retro-metro-dance",
+      "college": "SJBIT",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e46",
+      "order": 46,
+      "eventTypeId": "retro-metro-dance",
+      "college": "BGS PS",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e47",
+      "order": 47,
+      "eventTypeId": "retro-metro-dance",
+      "college": "SJB CON",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
+      "status": "pending"
+    },
+    {
+      "id": "e48",
+      "order": 48,
+      "eventTypeId": "retro-metro-dance",
+      "college": "SJB SAP/BGS ADA/ SJB B.ED",
+      "logoUrl": null,
+      "performers": [],
+      "durationSec": null,
       "status": "pending"
     }
   ],
-
   "judges": [
-    { "id": "j1", "slot": 1, "label": "Judge 1", "active": true },
-    { "id": "j2", "slot": 2, "label": "Judge 2", "active": true },
-    { "id": "j3", "slot": 3, "label": "Judge 3", "active": true }
+    {
+      "id": "j1",
+      "slot": 1,
+      "label": "Judge 1",
+      "active": true
+    },
+    {
+      "id": "j2",
+      "slot": 2,
+      "label": "Judge 2",
+      "active": true
+    },
+    {
+      "id": "j3",
+      "slot": 3,
+      "label": "Judge 3",
+      "active": true
+    }
   ],
-
   "showState": {
     "phase": "STANDBY",
     "entryId": "e1",
@@ -156,7 +592,6 @@
     "updatedAt": null,
     "updatedBy": "seed"
   },
-
   "scores": {},
   "revealedScores": {},
   "auditLog": []

@@ -119,7 +119,8 @@ export function createControl({ root, backend, onRequireReload }) {
 
           <section class="col-order">
             <h2 class="col-title">Running order</h2>
-            <div class="order-list"></div>
+            <div class="order-tabs" role="tablist" aria-label="Event themes"></div>
+            <div class="order-list" role="tabpanel"></div>
             <button class="btn btn-ghost add-team" data-entry="new">+ Add team</button>
             <form class="entry-form" hidden>
               <label>College <input name="college" /></label>
@@ -473,18 +474,66 @@ export function createControl({ root, backend, onRequireReload }) {
 
   /* -------------------------------------------------------- running order */
 
+  // One tab per event theme; the running order shows only the selected theme's teams.
+  // Until the operator picks a tab, it follows the theme of the team on stage.
+  let orderTab = null;
+
+  function orderedTypes() {
+    return [...(view.eventTypes || [])].filter((t) => t.enabled !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+  }
+
+  function activeOrderTab() {
+    const types = orderedTypes();
+    if (orderTab && types.some((t) => t.id === orderTab)) return orderTab;
+    const current = (view.entries || []).find((e) => e.id === view.showState.entryId);
+    if (current && types.some((t) => t.id === current.eventTypeId)) return current.eventTypeId;
+    return types.length ? types[0].id : null;
+  }
+
+  function paintOrderTabs(selected) {
+    const tabs = root.querySelector(".order-tabs");
+    const entries = view.entries || [];
+    const currentEntry = entries.find((e) => e.id === view.showState.entryId);
+    tabs.innerHTML = orderedTypes()
+      .map((type) => {
+        const count = entries.filter((e) => e.eventTypeId === type.id).length;
+        const live = currentEntry && currentEntry.eventTypeId === type.id;
+        return `
+          <button type="button" role="tab" class="order-tab ${type.id === selected ? "is-active" : ""} ${live ? "is-live" : ""}"
+            data-tab="${escapeHtml(type.id)}" aria-selected="${type.id === selected}">
+            <span class="order-tab-name">${escapeHtml(eventTypeDisplayName(manifest, view.config, type))}</span>
+            <span class="order-tab-count">${count}</span>
+          </button>`;
+      })
+      .join("");
+  }
+
+  root.querySelector(".order-tabs").addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-tab]");
+    if (!tab) return;
+    orderTab = tab.dataset.tab;
+    paintOrder();
+  });
+
   function paintOrder() {
     const list = root.querySelector(".order-list");
-    const entries = view.entries || [];
+    const selected = activeOrderTab();
+    paintOrderTabs(selected);
+    const entries = (view.entries || []).filter((e) => e.eventTypeId === selected);
     const currentId = view.showState.entryId;
 
+    if (!entries.length) {
+      list.innerHTML = `<p class="order-empty">No teams in this theme yet.</p>`;
+      return;
+    }
+
     list.innerHTML = entries
-      .map((entry) => {
+      .map((entry, position) => {
         const type = (view.eventTypes || []).find((t) => t.id === entry.eventTypeId);
         const summary = (view.entrySummaries || {})[entry.id];
         return `
           <div class="order-row ${entry.id === currentId ? "is-current" : ""}" data-id="${entry.id}">
-            <span class="order-num">${entry.order}</span>
+            <span class="order-num">${position + 1}</span>
             <span class="order-main">
               <span class="order-team">${escapeHtml(entry.college || "(no college)")}</span>
               <span class="order-meta">${escapeHtml(type ? eventTypeDisplayName(manifest, view.config, type) : entry.eventTypeId)}</span>
@@ -566,7 +615,7 @@ export function createControl({ root, backend, onRequireReload }) {
     typeSelect.innerHTML = (view.eventTypes || [])
       .map((type) => `<option value="${type.id}">${escapeHtml(type.icon ? `${type.icon} ${type.label}` : type.label)}</option>`)
       .join("");
-    if (view.eventTypes && view.eventTypes.length) typeSelect.value = entry ? entry.eventTypeId : view.eventTypes[0].id;
+    if (view.eventTypes && view.eventTypes.length) typeSelect.value = entry ? entry.eventTypeId : activeOrderTab() || view.eventTypes[0].id;
     entryForm.querySelector('[name="college"]').value = entry ? entry.college || "" : "";
     entryForm.querySelector('[name="performers"]').value = entry ? (entry.performers || []).join(", ") : "";
     entryForm.querySelector('[data-entry="delete"]').hidden = !entry;
@@ -634,16 +683,20 @@ export function createControl({ root, backend, onRequireReload }) {
       if (entry) openEntryForm(entry);
       return;
     }
-    const index = entries.findIndex((e) => e.id === id);
-
     try {
       if (button.dataset.order === "select") {
         await backend.updateEntries({ op: "select", id });
         return;
       }
-      const swapWith = button.dataset.order === "up" ? index - 1 : index + 1;
-      if (swapWith < 0 || swapWith >= entries.length) return;
+      // Swap with the neighbouring team of the same theme, leaving other themes in place.
       const ids = entries.map((e) => e.id);
+      const themeId = entries.find((e) => e.id === id)?.eventTypeId;
+      const sameTheme = entries.filter((e) => e.eventTypeId === themeId).map((e) => e.id);
+      const position = sameTheme.indexOf(id);
+      const neighbour = sameTheme[button.dataset.order === "up" ? position - 1 : position + 1];
+      if (!neighbour) return;
+      const index = ids.indexOf(id);
+      const swapWith = ids.indexOf(neighbour);
       [ids[index], ids[swapWith]] = [ids[swapWith], ids[index]];
       await backend.updateEntries({ op: "reorder", ids });
     } catch (err) {

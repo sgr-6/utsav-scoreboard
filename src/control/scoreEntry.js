@@ -1,8 +1,8 @@
 /**
  * Score entry grid, shared by /control and /judge.
  *
- * Two-click confirm instead of a blocking dialog: the button becomes "Confirm 87?" and
- * only then writes. Submitted scores lock; re-opening unlocks one slot immediately.
+ * One click on Enter, or the Enter key in the score box, saves the score straight away and
+ * moves focus to the next judge's box. Submitted scores lock; re-opening unlocks one slot.
  */
 
 import { formatScore } from "../show/scoring.js";
@@ -10,8 +10,9 @@ import { isScoreEntryOpen } from "../show/stateMachine.js";
 
 export function createScoreEntry({ container, backend, getRole, large = false }) {
   let view = null;
-  let pendingJudge = null;
   let builtFor = "";
+  // After a save, the repaint focuses the next empty score box so the operator can keep typing.
+  let focusNextInput = false;
 
   function entryId() {
     if (!view) return null;
@@ -26,8 +27,6 @@ export function createScoreEntry({ container, backend, getRole, large = false })
   }
 
   function paint() {
-    // A repaint rebuilds the buttons, so any half-finished confirm must be redone.
-    pendingJudge = null;
     const id = entryId();
     if (!id) {
       container.innerHTML = `<p class="se-empty">No entry selected.</p>`;
@@ -101,15 +100,9 @@ export function createScoreEntry({ container, backend, getRole, large = false })
       if (!button) continue;
 
       if (button.dataset.act === "save") {
-        input?.addEventListener("input", () => {
-          if (pendingJudge === judgeId) {
-            pendingJudge = null;
-            button.textContent = "Enter";
-            button.classList.remove("is-confirming");
-          }
-        });
-
-        button.addEventListener("click", async () => {
+        let saving = false;
+        const save = async () => {
+          if (saving || button.disabled) return;
           const raw = input ? input.value : "";
           const value = Number(raw);
 
@@ -122,25 +115,24 @@ export function createScoreEntry({ container, backend, getRole, large = false })
             return;
           }
 
-          if (pendingJudge !== judgeId) {
-            for (const other of container.querySelectorAll('[data-act="save"].is-confirming')) {
-              other.textContent = "Enter";
-              other.classList.remove("is-confirming");
-            }
-            pendingJudge = judgeId;
-            button.textContent = `Confirm ${formatScore(value)}?`;
-            button.classList.add("is-confirming");
-            return;
-          }
-
-          pendingJudge = null;
+          saving = true;
           button.disabled = true;
+          focusNextInput = true;
           try {
             await backend.submitScore({ entryId: id, judgeId, value });
           } catch (err) {
+            focusNextInput = false;
+            saving = false;
             button.disabled = false;
             flash(slot, err.message);
           }
+        };
+
+        button.addEventListener("click", save);
+        input?.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          save();
         });
       }
 
@@ -172,7 +164,7 @@ export function createScoreEntry({ container, backend, getRole, large = false })
       const signature = `${entryId()}:${(nextView.judges || []).length}:${large}`;
       if (signature !== builtFor || !previous) {
         builtFor = signature;
-        pendingJudge = null;
+        focusNextInput = false;
         paint();
         return;
       }
@@ -183,11 +175,15 @@ export function createScoreEntry({ container, backend, getRole, large = false })
           ? { judge: focused.closest(".se-slot")?.dataset.judge, value: focused.value }
           : null;
       paint();
-      if (typed) {
-        const replacement = container.querySelector(`[data-judge="${typed.judge}"] .se-input`);
-        if (replacement) {
-          replacement.value = typed.value;
-          replacement.focus();
+      const replacement = typed ? container.querySelector(`[data-judge="${typed.judge}"] .se-input`) : null;
+      if (replacement) {
+        replacement.value = typed.value;
+        replacement.focus();
+      } else if (focusNextInput) {
+        const next = container.querySelector(".se-input:not(:disabled)");
+        if (next) {
+          focusNextInput = false;
+          next.focus();
         }
       }
     },

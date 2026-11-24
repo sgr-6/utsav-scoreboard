@@ -88,6 +88,8 @@ export function loadCueHeartbeat() {
 /* ------------------------------------------------------------------ drawing helpers */
 
 const TAU = Math.PI * 2;
+// How much the countdown darkens its theme background: a flat veil plus a deeper edge vignette.
+export const BACKDROP_DIM = { base: 0.45, edge: 0.45 };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const easeOut = (x) => 1 - (1 - x) ** 3;
 
@@ -665,6 +667,18 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     g.globalAlpha = 1;
   }
 
+  /* Darken only the theme background, so the number, ring, ornament and sparks drawn
+     after it stand out. The veil deepens toward the edges and stays lighter at the centre. */
+  function dimBackground(g, w, h) {
+    g.fillStyle = `rgba(0, 0, 0, ${BACKDROP_DIM.base})`;
+    g.fillRect(0, 0, w, h);
+    const edge = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.2, w / 2, h / 2, Math.hypot(w, h) / 2);
+    edge.addColorStop(0, "rgba(0, 0, 0, 0)");
+    edge.addColorStop(1, `rgba(0, 0, 0, ${BACKDROP_DIM.edge})`);
+    g.fillStyle = edge;
+    g.fillRect(0, 0, w, h);
+  }
+
   function draw() {
     frame = null;
     if (finished) return;
@@ -676,6 +690,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     const time = reduced ? 0 : state.t;
 
     design.background(g, w, h, s, palette, time);
+    dimBackground(g, w, h);
     if (!reduced) drawSparks(g, w, h, s, time, pulse);
 
     // Beat glow behind the ornament.

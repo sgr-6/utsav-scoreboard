@@ -100,17 +100,24 @@ afterAll(async () => {
 });
 
 describe("event type defaults", () => {
-  it("seeds the two new themes without adding or reclassifying the six entries", async () => {
+  it("seeds the 2025 running order: the same 12 colleges in each of the four themes", async () => {
     const seed = JSON.parse(await fs.readFile(path.join(root, "server/seed.json"), "utf8"));
     expect(seed.eventTypes.map((type) => type.id)).toEqual(seedTypeIds);
     expect(seed.eventTypes.slice(2)).toEqual([
       { id: "teachers-dance", label: "TEACHER'S DANCE", order: 3, enabled: true, stub: false, pack: { theme: "teachers" } },
       { id: "retro-metro-dance", label: "RETRO METRO", order: 4, enabled: true, stub: false, pack: { theme: "retrometro" } },
     ]);
-    expect(seed.entries.map((entry) => [entry.id, entry.eventTypeId])).toEqual([
-      ["e1", "folk-dance"], ["e2", "folk-dance"], ["e3", "classical-dance"],
-      ["e4", "classical-dance"], ["e5", "classical-dance"], ["e6", "classical-dance"],
-    ]);
+    const colleges = [
+      "BGS NPS (H)", "BGS GINS", "BGS IPS", "BGS B SCHOOL/BGS PUC", "BGS NPS/BGS HIGH (B)", "BGS IRS",
+      "BGS GIMS/ BGS AHS", "BGS IAS", "SJBIT", "BGS PS", "SJB CON", "SJB SAP/BGS ADA/ SJB B.ED",
+    ];
+    expect(seed.entries).toHaveLength(48);
+    for (const typeId of seedTypeIds) {
+      const themed = seed.entries.filter((entry) => entry.eventTypeId === typeId);
+      expect(themed.map((entry) => entry.college)).toEqual(colleges);
+    }
+    expect(seed.entries.map((entry) => entry.id)).toEqual(seed.entries.map((_, index) => `e${index + 1}`));
+    expect(seed.entries.map((entry) => entry.order)).toEqual(seed.entries.map((_, index) => index + 1));
   });
 
   it("preserves every saved choice, including new themes, and is idempotent and non-mutating", async () => {

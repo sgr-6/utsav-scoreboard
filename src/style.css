@@ -1160,6 +1160,15 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .slot { font-size: 11px; padding: 4px 9px; border-radius: 999px; border: 1px solid #2a3b55; color: var(--text-muted); }
 .slot.submitted { border-color: var(--accent-green); color: var(--accent-green); }
 
+.order-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.order-tab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 10px; color: var(--text-muted); font: 600 12px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; text-align: left; cursor: pointer; }
+.order-tab:hover { border-color: #2f4566; color: var(--text); }
+.order-tab:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.order-tab.is-active { border-color: var(--gold); background: rgba(255, 215, 0, 0.1); color: var(--gold); }
+.order-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-tab-count { flex: none; font-family: var(--font-digital); font-size: 12px; color: var(--accent-cyan); }
+.order-tab.is-live .order-tab-name::before { content: "● "; color: var(--live-red); }
+.order-empty { margin: 0; padding: 12px; font-size: 13px; color: var(--text-muted); }
 .order-list { display: flex; flex-direction: column; gap: 6px; }
 .order-row { display: grid; grid-template-columns: 30px 1fr 54px auto; gap: 10px; align-items: center; padding: 9px 12px; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 10px; }
 .order-row.is-current { border-color: var(--gold); background: rgba(255, 215, 0, 0.07); }
