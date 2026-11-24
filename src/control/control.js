@@ -21,6 +21,9 @@ import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js
 import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
+import { qrSvg } from "../util/qrcode.js";
+
+const NETWORK_POLL_MS = 8000;
 import { METRO_GLITTER_OPTIONS, normalizeMetroGlitter } from "../theme/metroGlitter.js";
 import { sound } from "../fx/audio.js";
 
@@ -28,6 +31,11 @@ export function createControl({ root, backend, onRequireReload }) {
   let view = null;
   let scoreEntry = null;
   let networkInfo = null;
+  let networkSignature = "";
+  let networkTimer = null;
+  // Which phone address has its QR code open, and whether it opens the controller or judge login.
+  let qrAddress = null;
+  let qrTarget = "operator";
   let connectionStatus = backend.getStatus();
 
   root.innerHTML = `
@@ -66,8 +74,9 @@ export function createControl({ root, backend, onRequireReload }) {
             <span class="offline-badge">OFFLINE LAN</span>
             <h2 class="col-title">Phone access</h2>
           </div>
-          <p class="offline-hint">Connect phones to this laptop's hotspot, then open a phone URL below. Sign in with the PIN from the server terminal. The app blocks external connections, so internet is not used.</p>
+          <p class="offline-hint">Connect phones to this laptop's hotspot, then open a phone URL below or scan its QR code. Sign in with the PIN from the server terminal. The app blocks external connections, so internet is not used.</p>
           <div class="network-list"></div>
+          <div class="network-qr" hidden></div>
           <p class="network-warning" hidden></p>
         </section>
 
@@ -231,30 +240,99 @@ export function createControl({ root, backend, onRequireReload }) {
     }
     panel.hidden = false;
 
+    // The list and QR are rebuilt only when the addresses change, so polling never flickers.
+    const signature = JSON.stringify([networkInfo.phoneUrls, networkInfo.warning]);
+    if (signature === networkSignature) return;
+    networkSignature = signature;
+
+    const phones = networkInfo.phoneUrls;
     const list = root.querySelector(".network-list");
-    if (!networkInfo.phoneUrls.length) {
-      list.innerHTML = `<p class="offline-hint">No LAN address was detected. Connect the laptop to the hotspot network and restart the show server.</p>`;
-    } else {
-      list.innerHTML = networkInfo.phoneUrls
-        .map(
-          (phone) => `
-            <div class="network-row">
-              <span class="network-address">${escapeHtml(phone.address)}</span>
-              <a class="network-link" href="${escapeHtml(phone.operator)}" target="_blank" rel="noopener">Controller</a>
-              <a class="network-link" href="${escapeHtml(phone.judge)}" target="_blank" rel="noopener">Judge login</a>
-            </div>`
-        )
-        .join("");
-    }
+    list.innerHTML = phones
+      .map(
+        (phone) => `
+          <div class="network-row" data-address="${escapeHtml(phone.address)}">
+            <span class="network-address">${escapeHtml(phone.address)}
+              <span class="network-kind network-kind-${phone.kind === "hotspot" ? "hotspot" : "wifi"}">${phone.kind === "hotspot" ? "Laptop hotspot" : "Same Wi-Fi only"}</span>
+            </span>
+            <a class="network-link" href="${escapeHtml(phone.operator)}" target="_blank" rel="noopener">Controller</a>
+            <a class="network-link" href="${escapeHtml(phone.judge)}" target="_blank" rel="noopener">Judge login</a>
+            <button type="button" class="network-link network-qr-toggle" data-qr="${escapeHtml(phone.address)}"
+              aria-expanded="${qrAddress === phone.address}">${qrAddress === phone.address ? "Hide QR" : "Show QR"}</button>
+          </div>`
+      )
+      .join("");
+
+    if (qrAddress && !phones.some((phone) => phone.address === qrAddress)) qrAddress = null;
+    paintQr();
 
     const warning = root.querySelector(".network-warning");
     warning.hidden = !networkInfo.warning;
     warning.textContent = networkInfo.warning || "";
   }
 
+  function paintQr() {
+    const host = root.querySelector(".network-qr");
+    const phone = networkInfo && qrAddress ? networkInfo.phoneUrls.find((p) => p.address === qrAddress) : null;
+    for (const button of root.querySelectorAll(".network-qr-toggle")) {
+      const open = Boolean(phone) && button.dataset.qr === phone.address;
+      button.textContent = open ? "Hide QR" : "Show QR";
+      button.setAttribute("aria-expanded", String(open));
+    }
+    if (!phone) {
+      host.hidden = true;
+      host.innerHTML = "";
+      return;
+    }
+    const url = qrTarget === "judge" ? phone.judge : phone.operator;
+    const name = qrTarget === "judge" ? "Judge login" : "Controller login";
+    let code;
+    try {
+      code = qrSvg(url, { label: `QR code for ${name}: ${url}` });
+    } catch {
+      code = `<p class="offline-hint">This address is too long for a QR code.</p>`;
+    }
+    host.innerHTML = `
+      <div class="qr-image">${code}</div>
+      <div class="qr-side">
+        <div class="qr-targets" role="group" aria-label="QR code opens">
+          <button type="button" class="qr-target ${qrTarget === "operator" ? "is-active" : ""}" data-qr-target="operator" aria-pressed="${qrTarget === "operator"}">Controller</button>
+          <button type="button" class="qr-target ${qrTarget === "judge" ? "is-active" : ""}" data-qr-target="judge" aria-pressed="${qrTarget === "judge"}">Judge login</button>
+        </div>
+        <p class="qr-title">Scan to open the ${escapeHtml(name)}</p>
+        <p class="qr-url">${escapeHtml(url)}</p>
+        <p class="offline-hint">${phone.kind === "hotspot"
+          ? "The phone must first join this laptop's hotspot."
+          : "The phone must be on the same Wi-Fi network as this laptop."} Then sign in with the PIN.</p>
+        <button type="button" class="btn btn-ghost qr-close">Close</button>
+      </div>`;
+    host.hidden = false;
+  }
+
+  root.querySelector(".network-list").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-qr]");
+    if (!toggle) return;
+    qrAddress = qrAddress === toggle.dataset.qr ? null : toggle.dataset.qr;
+    paintQr();
+  });
+
+  root.querySelector(".network-qr").addEventListener("click", (event) => {
+    const target = event.target.closest("[data-qr-target]");
+    if (target) {
+      qrTarget = target.dataset.qrTarget === "judge" ? "judge" : "operator";
+      paintQr();
+      return;
+    }
+    if (event.target.closest(".qr-close")) {
+      qrAddress = null;
+      paintQr();
+    }
+  });
+
   async function loadNetworkInfo() {
+    clearTimeout(networkTimer);
     if (backend.mode !== "local") {
       networkInfo = null;
+      networkSignature = "";
       paintNetwork();
       return;
     }
@@ -265,8 +343,11 @@ export function createControl({ root, backend, onRequireReload }) {
       paintNetwork();
     } catch {
       networkInfo = null;
+      networkSignature = "";
       paintNetwork();
     }
+    // Turning the hotspot on or off shows up here within a few seconds, with no restart.
+    if (!body.hidden) networkTimer = setTimeout(loadNetworkInfo, NETWORK_POLL_MS);
   }
 
   /* ------------------------------------------------------------ actions */
@@ -976,6 +1057,7 @@ export function createControl({ root, backend, onRequireReload }) {
     },
     destroy() {
       cancelHold();
+      clearTimeout(networkTimer);
       clearTimeout(audioTimer);
       clearTimeout(stageAlertTimer);
       if (offStageReport) offStageReport();

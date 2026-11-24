@@ -20,6 +20,7 @@ import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "..
 import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show/autoShow.js";
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
+import { phoneAddresses } from "../src/show/network.js";
 import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
@@ -60,25 +61,10 @@ const MIME = {
 };
 
 const SHOW_LAN_INTERFACE = process.env.SHOW_LAN_INTERFACE?.trim() || "";
-const WIRELESS_INTERFACE = /^(wl|wlan)|wi-?fi|wireless/i;
 
-function isPhoneInterface(name) {
-  return SHOW_LAN_INTERFACE ? name === SHOW_LAN_INTERFACE : WIRELESS_INTERFACE.test(name);
-}
-
+/* Read fresh on every call, so turning the hotspot on or off needs no server restart. */
 function lanAddresses() {
-  const seen = new Set();
-  const addresses = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces())) {
-    if (!isPhoneInterface(name)) continue;
-    for (const iface of list || []) {
-      if (iface.family === "IPv4" && !iface.internal && !seen.has(iface.address)) {
-        seen.add(iface.address);
-        addresses.push(iface.address);
-      }
-    }
-  }
-  return addresses.sort();
+  return phoneAddresses(os.networkInterfaces(), SHOW_LAN_INTERFACE);
 }
 
 function activePort() {
@@ -91,14 +77,16 @@ function urlFor(host, route) {
 }
 
 function networkInfo() {
-  const addresses = lanAddresses();
+  const found = lanAddresses();
+  const addresses = found.map((entry) => entry.address);
   const urls = {
     operator: urlFor("localhost", "/#/control"),
     stage: urlFor("localhost", "/#/stage"),
     judge: urlFor("localhost", "/#/judge"),
   };
-  const phoneUrls = addresses.map((address) => ({
+  const phoneUrls = found.map(({ address, kind }) => ({
     address,
+    kind,
     operator: urlFor(address, "/#/control"),
     stage: urlFor(address, "/#/stage"),
     judge: urlFor(address, "/#/judge"),
@@ -115,7 +103,7 @@ function networkInfo() {
     urls,
     phoneUrls,
     warning: !addresses.length
-      ? "No Wi-Fi hotspot address was detected. Start the laptop hotspot and restart the server."
+      ? "No hotspot or Wi-Fi address found. Turn on the laptop's Mobile Hotspot (or join the show Wi-Fi). This panel updates by itself within a few seconds."
       : lanReachable
         ? null
         : "This server is not listening on the LAN interface. Restart it with HOST=0.0.0.0.",
