@@ -194,8 +194,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: relative; isolation: isolate;
   aspect-ratio: 1;
 }
-.standby-guru { width: calc(330px * var(--stage-scale)); }
-.reveal-guru { width: calc(410px * var(--stage-scale)); }
+.standby-guru { width: calc(380px * var(--stage-scale)); }
+.reveal-guru { width: calc(380px * var(--stage-scale)); }
 .standby-guru::before, .reveal-guru::before {
   content: ""; position: absolute; inset: -28%; z-index: -1; border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 221, 130, 0.36) 0%, rgba(255, 200, 80, 0.12) 48%, transparent 70%);
@@ -581,17 +581,20 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   --cinema-display: "Cinzel", "Cormorant Garamond", Georgia, serif;
   --cinema-script: "Great Vibes", Georgia, serif;
 }
-.stage-root[data-typography="original"] {
+.stage-root[data-typography="bevan"] {
   --cinema-display: "Bevan", Georgia, serif;
   --cinema-script: "Bevan", Georgia, serif;
 }
-.stage-root[data-typography="cinematic"] .stage-brand-fest { font-family: var(--cinema-display); font-weight: 400; }
-.stage-root[data-typography="cinematic"] .stage-brand-occasion {
+/* Both stage fonts use their faces' real weight and style: Bevan has one upright weight, so
+   asking for bold or italic made the browser fake them (heavier, slanted). This is the
+   Teacher's Dance look the owner chose for every theme. */
+.stage-root .stage-brand-fest { font-family: var(--cinema-display); font-weight: 400; }
+.stage-root .stage-brand-occasion {
   font-family: var(--cinema-display); font-style: normal; font-weight: 400; letter-spacing: .06em;
 }
-.stage-root[data-typography="cinematic"] .cinema-header { font-weight: 400; }
-.stage-root[data-typography="cinematic"] .cinema-title-category { font-weight: 400; }
-.stage-root[data-typography="cinematic"] .cinema-brand { font-weight: 400; }
+.stage-root .cinema-header { font-weight: 400; }
+.stage-root .cinema-title-category { font-weight: 400; }
+.stage-root .cinema-brand { font-weight: 400; }
 .cinema-scenery { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .cinema-aura {
   position: absolute; inset: 0;
@@ -747,10 +750,10 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   filter: drop-shadow(0 2px 10px #000a);
 }
 .cinema-brand-name { min-width: 0; text-wrap: balance; overflow-wrap: anywhere; }
-.stage-root[data-typography="original"] .cinematic-intro:has(.cinema-entry) .cinema-title { top: 27%; }
-.stage-root[data-typography="original"] .cinema-header { font-size: calc(32px * var(--stage-scale)); }
-.stage-root[data-typography="original"] .cinema-title-dance { font-size: calc(156px * var(--stage-scale)); line-height: 1.6; }
-.stage-root[data-typography="original"] .cinema-title-long .cinema-title-category { font-size: calc(56px * var(--stage-scale)); }
+.stage-root[data-typography="bevan"] .cinematic-intro:has(.cinema-entry) .cinema-title { top: 27%; }
+.stage-root[data-typography="bevan"] .cinema-header { font-size: calc(32px * var(--stage-scale)); }
+.stage-root[data-typography="bevan"] .cinema-title-dance { font-size: calc(156px * var(--stage-scale)); line-height: 1.6; }
+.stage-root[data-typography="bevan"] .cinema-title-long .cinema-title-category { font-size: calc(56px * var(--stage-scale)); }
 .stage-root[data-phase="SCORE_COUNTDOWN"] .cinema-scenery { display: none; }
 .stage-root[data-phase="SCORE_REVEAL"] .cinema-edge-photo { opacity: .07; width: 28%; left: -8%; }
 .stage-root[data-phase="SCORE_REVEAL"] .cinema-orbit { opacity: .1; left: 12%; }
@@ -794,11 +797,15 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-root[data-backdrop="chalkboard"] .cinematic-intro .cinema-title { animation: chalkRise 1.2s var(--pk-easing) var(--pk-stagger) both; }
 .stage-root[data-backdrop="metro"] .cinematic-intro .cinema-title { animation: metroSlide 1.1s var(--pk-easing) var(--pk-stagger) both; }
 .stage-root:is([data-backdrop="chalkboard"], [data-backdrop="metro"]) { --cinema-display: var(--pk-font-title); --cinema-script: var(--pk-font-title); }
+/* Stage font "bevan" (stageFonts.js): the Teacher's Dance lettering on every theme. The pack's
+   own title face is set inline on .stage-root, so it is replaced on its children. */
+.stage-root[data-typography="bevan"]:is([data-backdrop="chalkboard"], [data-backdrop="metro"]) { --cinema-display: "Bevan", Georgia, serif; --cinema-script: "Bevan", Georgia, serif; }
+.stage-root[data-typography="bevan"] > * { --pk-font-title: "Bevan", Georgia, serif; --pk-font-sub: "Bevan", Georgia, serif; }
 .stage-root[data-phase="INTRO"]:has(.theme-intro) .bd-svg { opacity: .7; }
-.theme-intro .cinema-title, .stage-root[data-typography="original"] .theme-intro .cinema-title { left: 20%; top: 28%; width: 60%; }
-.theme-intro .cinema-title-category, .stage-root[data-typography="original"] .theme-intro .cinema-title-category { font-size: calc(96px * var(--stage-scale)); font-weight: 400; letter-spacing: .025em; }
-.theme-intro .cinema-title-dance, .stage-root[data-typography="original"] .theme-intro .cinema-title-dance { font-size: calc(148px * var(--stage-scale)); line-height: 1.15; font-weight: 400; }
-.theme-intro .cinema-title-full, .stage-root[data-typography="original"] .theme-intro .cinema-title-full { margin: 0; font-size: calc(118px * var(--stage-scale)); letter-spacing: .025em; }
+.theme-intro .cinema-title, .stage-root[data-typography="bevan"] .theme-intro .cinema-title { left: 20%; top: 28%; width: 60%; }
+.theme-intro .cinema-title-category, .stage-root[data-typography="bevan"] .theme-intro .cinema-title-category { font-size: calc(96px * var(--stage-scale)); font-weight: 400; letter-spacing: .025em; }
+.theme-intro .cinema-title-dance, .stage-root[data-typography="bevan"] .theme-intro .cinema-title-dance { font-size: calc(148px * var(--stage-scale)); line-height: 1.15; font-weight: 400; }
+.theme-intro .cinema-title-full, .stage-root[data-typography="bevan"] .theme-intro .cinema-title-full { margin: 0; font-size: calc(118px * var(--stage-scale)); letter-spacing: .025em; }
 .theme-intro .cinema-title-full .cinema-title-word { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 .theme-intro .cinema-entry { left: 23%; top: 64%; width: 54%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--pk-deep) 94%, transparent) 15% 85%, transparent); }
 .theme-intro .cinema-team { color: var(--pk-ink); }
@@ -810,6 +817,12 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .cast-intro .cinema-title-full { margin: 0; font-size: calc(132px * var(--stage-scale)); letter-spacing: .08em; line-height: 1.12; }
 .cast-intro .cinema-title-full .cinema-title-word { display: block; max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 .cast-intro .cinema-header { font-size: calc(34px * var(--stage-scale)); letter-spacing: .12em; font-weight: 400; }
+/* Bevan on the cast intros (Teacher's Dance, Retro Metro): keep the cast layout's own sizes. The
+   generic Bevan sizes are tuned for the Folk/Semi Classical layout; here they broke RETRO METRO
+   into three lines over the college plate. Bevan is wide, so a one-word title is a little smaller. */
+.stage-root[data-typography="bevan"] .cast-intro .cinema-title-dance { font-size: calc(174px * var(--stage-scale)); line-height: .9; }
+.stage-root[data-typography="bevan"] .cast-intro .cinema-title-full { font-size: calc(118px * var(--stage-scale)); line-height: 1.12; letter-spacing: .04em; }
+.stage-root[data-typography="bevan"] .cast-intro .cinema-title-full .cinema-title-word { overflow-wrap: normal; }
 .stage-root[data-backdrop="metro"] .np-event { font-family: var(--pk-font-title); font-weight: 400; }
 /* RETRO METRO score screen: the disco ball hangs right behind the title and team name, so it
    and its beams step back while the score is up, and the title reads as a neon sign on a dark plate. */
@@ -826,6 +839,16 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   text-shadow: 0 0 calc(2px * var(--stage-scale)) #0B0B0F, 0 0 calc(12px * var(--stage-scale)) rgba(182, 255, 59, 0.8), 0 0 calc(34px * var(--stage-scale)) rgba(182, 255, 59, 0.45);
 }
 .stage-root:is([data-backdrop="chalkboard"], [data-backdrop="metro"]) .phase-reveal .np-team { color: var(--pk-ink); }
+/* TEACHER'S DANCE on the score screen matches the score badge: its maroon lettering on its gold
+   band (maroon alone would vanish into the dark green board). */
+.stage-root[data-backdrop="chalkboard"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event {
+  padding: calc(2px * var(--stage-scale)) calc(34px * var(--stage-scale));
+  border-radius: calc(12px * var(--stage-scale));
+  background: linear-gradient(180deg, #f6d77a 0%, #E8B84A 55%, #d39d2f 100%);
+  border: calc(2px * var(--stage-scale)) solid #5d0f12;
+  box-shadow: 0 calc(8px * var(--stage-scale)) calc(24px * var(--stage-scale)) rgba(0, 0, 0, 0.45);
+}
+.stage-root[data-backdrop="chalkboard"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event-label { color: #5d0f12; text-shadow: none; }
 .intro-stickers { position: absolute; inset: 0; pointer-events: none; z-index: 12; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s; }
 .intro-stickers.is-active { opacity: 1; visibility: visible; transition-delay: 0s; }
 .intro-sticker-stage { position: absolute; top: 50%; left: 50%; width: calc(1920px * var(--stage-scale)); height: calc(1080px * var(--stage-scale)); transform: translate(-50%, -50%); }
@@ -866,6 +889,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 
 /* theme countdown film (stage) */
 .stage-film-host { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+/* Intro -> countdown dip to black (introDip.js): above the countdown, its rail and the frame. */
+.stage-dip { position: absolute; inset: 0; z-index: 80; background: #000; opacity: 0; pointer-events: none; will-change: opacity; }
 .stage-film { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
 .stage-film[hidden] { display: none; }
 /* 16:9 content letterboxed on black; never cropped. Kept inside a small safe
@@ -916,8 +941,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 /* score reveal */
 .stage-scene > .phase-reveal {
   isolation: isolate; justify-content: flex-start;
-  padding: calc(128px * var(--stage-scale)) calc(160px * var(--stage-scale));
-  gap: calc(28px * var(--stage-scale));
+  padding: calc(84px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(200px * var(--stage-scale));
+  gap: calc(16px * var(--stage-scale));
 }
 .phase-reveal .nameplate-compact { flex-shrink: 0; gap: calc(8px * var(--stage-scale)); }
 .phase-reveal .nameplate-compact .np-event-label {
@@ -926,6 +951,10 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 .phase-reveal .nameplate-compact .np-event-icon { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
 .phase-reveal .nameplate-compact .np-team { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
+/* Backdrop pieces that sit where the judges' scores are (backdrops.js "bd-judge-side") step
+   out while the score is up, so nothing crosses the cards. */
+.bd-judge-side { transition: opacity .5s ease; }
+.stage-root[data-phase="SCORE_REVEAL"] .bd-judge-side { opacity: 0; }
 /* The reveal keeps the theme artwork at full brightness; the cards and score carry
    their own contrast, so no dark mask sits over the backdrop. */
 .stage-root[data-phase="SCORE_REVEAL"] .bd-vignette { background: none; }
@@ -939,8 +968,26 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   gap: calc(96px * var(--stage-scale)); width: min(calc(1600px * var(--stage-scale)), 100%);
 }
-.reveal-stage .reveal-guru { justify-self: start; }
-.sr-cards { justify-self: end; display: flex; flex-direction: column; gap: calc(14px * var(--stage-scale)); justify-content: center; }
+.reveal-guru-column { justify-self: start; display: flex; flex-direction: column; align-items: center; gap: calc(14px * var(--stage-scale)); }
+/* Under the portrait: the fest name, switched off from Show settings. */
+.reveal-fest-caption {
+  font-family: var(--cinema-display); font-weight: 400; font-size: calc(36px * var(--stage-scale)); line-height: 1.1;
+  letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap;
+  background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+.stage-root.hide-fest-caption .reveal-fest-caption { display: none; }
+/* The judges' column, a little larger than before (owner, 25 Nov 2026). */
+.sr-cards { justify-self: end; display: flex; flex-direction: column; gap: calc(18px * var(--stage-scale)); justify-content: center; }
+/* The fest title block from the standby screen, smaller, along the bottom of the score screen. */
+.reveal-brand {
+  position: absolute; left: calc(160px * var(--stage-scale)); right: calc(160px * var(--stage-scale)); bottom: calc(92px * var(--stage-scale));
+  display: flex; justify-content: center; pointer-events: none;
+}
+.reveal-brand .stage-brand { gap: calc(4px * var(--stage-scale)); }
+.reveal-brand .stage-brand-primary { font-size: calc(21px * var(--stage-scale)); }
+.reveal-brand .stage-brand-fest { font-size: calc(60px * var(--stage-scale)); text-shadow: 0 0 calc(36px * var(--stage-scale)) var(--pk-glow); }
+.reveal-brand .stage-brand-occasion { font-size: calc(27px * var(--stage-scale)); }
 /* No transform while hidden: the flight measures the card value's true slot. */
 .sr-card { perspective: 1200px; opacity: 0; }
 .sr-card.is-revealed { animation: cardFlip 0.7s var(--pk-easing) both; }
@@ -949,19 +996,19 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 @keyframes cardLand { from { opacity: 0; } to { opacity: 1; } }
 .sr-card-face {
   position: relative; display: flex; align-items: center; justify-content: space-between; gap: calc(26px * var(--stage-scale));
-  min-width: calc(356px * var(--stage-scale)); padding: calc(11px * var(--stage-scale)) calc(26px * var(--stage-scale));
-  border-radius: calc(15px * var(--stage-scale)); background: var(--bg-card);
+  min-width: calc(404px * var(--stage-scale)); padding: calc(13px * var(--stage-scale)) calc(30px * var(--stage-scale));
+  border-radius: calc(17px * var(--stage-scale)); background: var(--bg-card);
   border: 1px solid var(--pk-glow); box-shadow: 0 calc(18px * var(--stage-scale)) calc(60px * var(--stage-scale)) rgba(0, 0, 0, 0.6);
   border-top: 2px solid; border-top-left-radius: 0; border-top-right-radius: 0;
   border-image: linear-gradient(90deg, transparent, var(--pk-border-mid, #f7d774) 25%, var(--pk-border-light, #fff7d6) 50%, var(--pk-border-mid, #f7d774) 75%, transparent) 1;
 }
-.sr-judge { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: calc(25px * var(--stage-scale)); color: var(--pk-ink); }
-.sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(67px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
+.sr-judge { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: calc(29px * var(--stage-scale)); color: var(--pk-ink); }
+.sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
 .sr-total {
   position: relative; display: flex; flex-direction: column; align-items: center;
-  width: calc(540px * var(--stage-scale));
+  width: calc(520px * var(--stage-scale));
 }
 @keyframes totalSlam { 0% { opacity: 1; transform: scale(1.12); } 35% { transform: scale(0.96); } 100% { opacity: 1; transform: scale(1); } }
 
@@ -986,7 +1033,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 /* Supplied badge artwork (Teacher's Dance): its white score window is only ~40% of the badge
    and has FINAL SCORE baked into its top, so the badge is larger and the total smaller and lower. */
-.sr-total--image { width: calc(620px * var(--stage-scale)); }
+.sr-total--image { width: calc(540px * var(--stage-scale)); }
 .score-badge-image { position: relative; user-select: none; }
 .score-badge-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 /* Only the outer border turns (one slow clockwise turn a minute, like the medallion ring);
@@ -998,7 +1045,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .score-badge-rim, .score-badge-ring { animation: none; }
 }
-.sr-total--image .sr-total-value { top: 50%; font-size: calc(100px * var(--stage-scale)); color: #3a1008; }
+.sr-total--image .sr-total-value { top: 50%; font-size: calc(88px * var(--stage-scale)); color: #3a1008; }
 /* Full-size judge score shown over the badge before it flies into its card. */
 .sr-big {
   position: absolute; inset: 0; z-index: 4;
@@ -1321,6 +1368,11 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 .lp-time { flex: 0 0 auto; font-family: var(--font-digital); font-size: 12px; color: var(--text-muted); }
 .library-audio { display: none; }
 .theme-name-fields { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stage-font-fields { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.stage-font-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stage-font-grid select { padding: 9px 11px; background: #0a1220; border: 1px solid #24344d; border-radius: 8px; color: var(--text); font-size: 13px; }
+.config-form .config-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.02em; text-transform: none; color: var(--text); cursor: pointer; }
+.config-check input { width: 18px; height: 18px; accent-color: var(--gold); }
 .config-sub { grid-column: 1 / -1; margin: 6px 0 0; font-family: var(--font-display); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); }
 .config-hint { font-family: var(--font-body); font-size: 10px; letter-spacing: 0; text-transform: none; }
 
@@ -1367,7 +1419,7 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 @media (max-width: 980px) {
   .panel-main { grid-template-columns: 1fr; }
   .config-form { grid-template-columns: 1fr; }
-  .theme-name-fields { grid-template-columns: 1fr; }
+  .theme-name-fields, .stage-font-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {

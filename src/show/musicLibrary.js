@@ -179,13 +179,13 @@ export function resolveTrackSettings(config, themeId, track) {
   return { ...settings, name: settings.name || (track && (track.name || track.fileName)) || "" };
 }
 
-/** Linear gain for the measured loudness target plus the operator's per-track trim. */
+/**
+ * Linear gain for the operator's per-track trim. The stage player already sets every track
+ * to peak at -1 dBFS as it decodes it (music.js normalizePeak), so 0 dB trim is full level.
+ * (Until 24 Nov 2026 this also applied a -16 LUFS loudness target, which only ever turned
+ * the loud masters down: the standby loop by 10.4 dB.)
+ */
 export function trackGain(manifest, track, settings) {
-  const target = manifest ? Number(manifest.targetLoudnessLufs) : NaN;
-  const raw = track ? track.loudnessLufs : null;
-  const measured = raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw));
-  let db = 0;
-  if (measured && Number.isFinite(target)) db = target - Number(raw);
-  db += Number(settings && settings.trimDb) || 0;
+  const db = Number(settings && settings.trimDb) || 0;
   return 10 ** (Math.min(Math.max(db, -40), 12) / 20);
 }

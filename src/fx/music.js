@@ -1,6 +1,7 @@
 import { sound } from "./audio.js";
 import { TRACK_DEFAULTS, normalizeTrackSettings } from "../show/musicLibrary.js";
 import { normalizePhase } from "../show/stateMachine.js";
+import { CEILING } from "./stageLimiter.js";
 
 const DUCKED_LEVEL = 0.25;
 const FADE_SEC = 1.5;
@@ -15,6 +16,29 @@ const DEFAULT_TRACK = "/assets/audio/royal_loop.ogg";
 const CACHE_LIMIT = 4;
 
 const clamp = (value, min, max) => Math.min(Math.max(Number(value) || 0, min), max);
+
+/* Every track is scaled once, as it is decoded, so its loudest sample sits at -1 dBFS (the
+   stage ceiling): full level at 100 % volume with no compression or limiting. This replaced a
+   -16 LUFS loudness target that turned the mastered standby loop down by 10.4 dB. */
+export function normalizePeak(buffer, ceiling = CEILING) {
+  if (!buffer || typeof buffer.getChannelData !== "function") return buffer;
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i] < 0 ? -data[i] : data[i];
+      if (v > peak) peak = v;
+    }
+  }
+  if (!(peak > 0)) return buffer;
+  const gain = ceiling / peak;
+  if (Math.abs(gain - 1) < 0.001) return buffer;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) data[i] *= gain;
+  }
+  return buffer;
+}
 
 class StageMusic {
   constructor() {
@@ -42,6 +66,7 @@ class StageMusic {
     this.restartTimer = null;
     this.loopTimer = null;
     this.previewing = false;
+    this.transitionHold = false;
     this.previewSource = null;
     this.previewNode = null;
   }
@@ -76,7 +101,7 @@ class StageMusic {
   }
 
   targetLevel() {
-    if (!this.unlocked || !this.isActiveScene() || this.muted || this.silent || this.previewing) return 0;
+    if (!this.unlocked || !this.isActiveScene() || this.muted || this.silent || this.previewing || this.transitionHold) return 0;
     return this.ducked ? Math.min(this.volume, DUCKED_LEVEL) : this.volume;
   }
 
@@ -100,6 +125,32 @@ class StageMusic {
     gain.gain.setValueAtTime(current, now);
     if (fadeSec > 0) gain.gain.linearRampToValueAtTime(target, now + fadeSec);
     else gain.gain.setValueAtTime(target, now);
+  }
+
+  /**
+   * Stage transitions (the intro's dip to black before the countdown): fade the music out
+   * with the picture, exponentially like a fader, and bring it back if the dip is cancelled.
+   */
+  setTransitionHold(on, fadeSec = 0.3) {
+    const next = Boolean(on);
+    if (next === this.transitionHold) return;
+    this.transitionHold = next;
+    const gain = this.ensureGain();
+    if (!gain || !this.ctx) return;
+    if (!next) {
+      this.applyLevel(fadeSec);
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const current = gain.gain.value;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(current, now);
+    if (fadeSec > 0) {
+      gain.gain.setTargetAtTime(0, now, fadeSec / 5);
+      gain.gain.setValueAtTime(0, now + fadeSec);
+    } else {
+      gain.gain.setValueAtTime(0, now);
+    }
   }
 
   cancelRestart() {
@@ -177,7 +228,7 @@ class StageMusic {
         const response = await fetch(candidate, { cache: "force-cache" });
         if (!response.ok) continue;
         const data = await response.arrayBuffer();
-        const decoded = await this.ctx.decodeAudioData(data);
+        const decoded = normalizePeak(await this.ctx.decodeAudioData(data));
         this.cacheBuffer(url, decoded);
         return decoded;
       } catch (error) {

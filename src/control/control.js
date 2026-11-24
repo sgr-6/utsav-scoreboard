@@ -23,6 +23,7 @@ import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/mu
 import { escapeHtml } from "../util/html.js";
 import { qrSvg } from "../util/qrcode.js";
 import { SPEAKER_PROFILES } from "../fx/speakerProfile.js";
+import { STAGE_FONT_OPTIONS, stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
 
 const NETWORK_POLL_MS = 8000;
 import { METRO_GLITTER_OPTIONS, normalizeMetroGlitter } from "../theme/metroGlitter.js";
@@ -98,7 +99,7 @@ export function createControl({ root, backend, onRequireReload }) {
           <button class="btn btn-danger" data-act="${ACTION.BACK_TO_STANDBY}">Go to Standby</button>
           <span class="auto-show-status" aria-live="polite"></span>
         </section>
-        <p class="sound-check-hint">Confirm all scores, then run once: <span class="sequence-plan-text"></span>. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. Click once anywhere on the stage screen before the show so it can play sound.</p>
+        <p class="sound-check-hint">Confirm all scores, then run once: <span class="sequence-plan-text"></span>. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. A team that already has a score can be selected again at any time and replayed with that same score. Click once anywhere on the stage screen before the show so it can play sound.</p>
         <details class="manual-controls">
           <summary>Manual controls</summary>
           <section class="transport">
@@ -158,7 +159,7 @@ export function createControl({ root, backend, onRequireReload }) {
               </div>
               <div class="audio-row">
                 <span class="audio-name">Heartbeat</span>
-                <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Heartbeat volume" />
+                <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Heartbeat volume" />
                 <span class="audio-mute audio-mute-spacer" aria-hidden="true"><input type="checkbox" tabindex="-1" disabled /> Mute</span>
               </div>
               <div class="audio-row">
@@ -168,12 +169,12 @@ export function createControl({ root, backend, onRequireReload }) {
               </div>
               <div class="audio-row">
                 <span class="audio-name">Bang</span>
-                <input class="audio-range bang-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Bang volume" />
+                <input class="audio-range bang-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Bang volume" />
                 <label class="audio-mute"><input class="bang-mute" type="checkbox" /> Mute</label>
               </div>
               <div class="audio-row">
                 <span class="audio-name">Applause</span>
-                <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Applause volume" />
+                <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Applause volume" />
                 <label class="audio-mute"><input class="applause-mute" type="checkbox" /> Mute</label>
               </div>
               <h3 class="col-title">Sound check</h3>
@@ -652,6 +653,16 @@ export function createControl({ root, backend, onRequireReload }) {
   const sequenceBox = root.querySelector(".sequence-picker");
   const sequenceButtons = [...root.querySelectorAll(".seq-switch")];
 
+  /* Run Auto Show, or for a team that already has a published score, a replay with that score. */
+  function paintRunLabel(timings = sequenceTimings(normalizeSequenceSeconds(view?.config?.sequenceSeconds))) {
+    const runButton = root.querySelector('[data-act="RUN_AUTO"]');
+    if (!runButton) return;
+    const seconds = timings.totalMs / 1000;
+    runButton.textContent = runButton.dataset.replay === "1"
+      ? `Replay show (saved score) · ${seconds} seconds`
+      : `Run Auto Show · ${seconds} seconds`;
+  }
+
   function paintSequence(locked) {
     const seconds = normalizeSequenceSeconds(view?.config?.sequenceSeconds);
     const timings = sequenceTimings(seconds);
@@ -676,8 +687,7 @@ export function createControl({ root, backend, onRequireReload }) {
           <span class="seq-step-name">${AUTO_STEP_LABELS[step.phase]}</span><span class="seq-step-time">${step.durationMs / 1000}s</span>
         </span>`).join("");
     }
-    const runButton = root.querySelector('[data-act="RUN_AUTO"]');
-    runButton.textContent = `Run Auto Show · ${timings.totalMs / 1000} seconds`;
+    paintRunLabel(timings);
     root.querySelector(".sequence-plan-text").textContent = planText(seconds);
   }
 
@@ -808,10 +818,9 @@ export function createControl({ root, backend, onRequireReload }) {
     if (form.dataset.built) {
       const judgeCount = form.querySelector('[name="judgeCount"]');
       if (judgeCount && document.activeElement !== judgeCount) judgeCount.value = view.config.judgeCount;
-      const stageTypography = form.querySelector('[name="stageTypography"]');
-      if (stageTypography && document.activeElement !== stageTypography) {
-        stageTypography.value = view.config.stageTypography === "original" ? "original" : "cinematic";
-      }
+      const caption = form.querySelector('[name="revealFestCaption"]');
+      if (caption && document.activeElement !== caption) caption.checked = showRevealFestCaption(view.config);
+      paintStageFontFields();
       const metroGlitter = form.querySelector('[name="metroGlitter"]');
       if (metroGlitter && document.activeElement !== metroGlitter) metroGlitter.value = normalizeMetroGlitter(view.config.metroGlitter);
       paintThemeNameFields();
@@ -823,11 +832,10 @@ export function createControl({ root, backend, onRequireReload }) {
       <label>Occasion <input name="occasion" value="${escapeHtml(c.occasion || "")}" /></label>
       <label>Primary brand <input name="primaryBrand" value="${escapeHtml(c.primaryBrand || "")}" /></label>
       <label>Judges <input name="judgeCount" type="number" min="1" max="8" value="${c.judgeCount}" /></label>
-      <label>Stage typography
-        <select name="stageTypography">
-          <option value="cinematic"${c.stageTypography !== "original" ? " selected" : ""}>Cinematic</option>
-          <option value="original"${c.stageTypography === "original" ? " selected" : ""}>Original (Bevan)</option>
-        </select>
+      <div class="stage-font-fields span-2" data-stage-font-host></div>
+      <label class="config-check span-2" title="Shows the fest name under the Swamiji portrait on every score screen. Changes the stage at once.">
+        <input type="checkbox" name="revealFestCaption"${showRevealFestCaption(c) ? " checked" : ""} />
+        Show "${escapeHtml(c.festName || "BGS UTSAV 2026")}" under Swamiji on the score screen
       </label>
       <label>Retro Metro glitter
         <select name="metroGlitter" title="Background glitter on the RETRO METRO stage. Changes the stage at once.">
@@ -838,6 +846,27 @@ export function createControl({ root, backend, onRequireReload }) {
       <button class="btn btn-primary" type="submit">Save settings</button>`;
     form.dataset.built = "1";
     paintThemeNameFields();
+    paintStageFontFields();
+
+    // Looks, not show settings: these switch the stage at once.
+    form.querySelector("[data-stage-font-host]").addEventListener("change", async (event) => {
+      const select = event.target.closest("[data-stage-font]");
+      if (!select) return;
+      try {
+        await backend.updateConfig({ stageFonts: { [select.dataset.stageFont]: select.value } });
+        notify("Stage font updated.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+    form.querySelector('[name="revealFestCaption"]').addEventListener("change", async (event) => {
+      try {
+        await backend.updateConfig({ revealFestCaption: event.target.checked });
+        notify(event.target.checked ? "Fest name shown under Swamiji." : "Fest name hidden under Swamiji.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
 
     // The glitter style is a look, not a show setting: it switches the stage at once.
     form.querySelector('[name="metroGlitter"]')?.addEventListener("change", async (event) => {
@@ -852,6 +881,8 @@ export function createControl({ root, backend, onRequireReload }) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(form).entries());
+      delete data.revealFestCaption;
+      for (const key of Object.keys(data)) if (key.startsWith("stageFont:")) delete data[key];
       data.judgeCount = Number(data.judgeCount);
       const themeNames = {};
       for (const input of form.querySelectorAll("[data-theme-name]")) {
@@ -865,6 +896,28 @@ export function createControl({ root, backend, onRequireReload }) {
         notify(err.message);
       }
     });
+  }
+
+  /* One font choice per theme (event type), applied to the stage at once. */
+  function paintStageFontFields() {
+    const host = root.querySelector(".config-form [data-stage-font-host]");
+    if (!host) return;
+    const types = [...(view.eventTypes || [])].filter((type) => type.enabled !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const rows = types.map((type) => ({ id: type.id, name: eventTypeDisplayName(manifest, view.config, type), font: stageFontFor(view.config, type.id) }));
+    const signature = JSON.stringify(rows);
+    if (host.dataset.signature === signature) return;
+    // Never rebuild under the operator's open menu.
+    if (host.contains(document.activeElement)) return;
+    host.dataset.signature = signature;
+    host.innerHTML = `
+      <p class="config-sub">Stage font <span class="config-hint">Bevan is the Teacher's Dance lettering. Changes the stage at once.</span></p>
+      <div class="stage-font-grid">${rows.map((row) => `
+        <label>${escapeHtml(row.name)}
+          <select name="stageFont:${escapeHtml(row.id)}" data-stage-font="${escapeHtml(row.id)}">
+            ${STAGE_FONT_OPTIONS.map((option) => `<option value="${option.id}"${row.font === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
+          </select>
+        </label>`).join("")}
+      </div>`;
   }
 
   function paintThemeNameFields() {
@@ -1045,6 +1098,12 @@ export function createControl({ root, backend, onRequireReload }) {
       : "Team intro";
     startButton.textContent = show.standbyMode === "final" ? "Show complete" : "Team intro";
     const runButton = root.querySelector('[data-act="RUN_AUTO"]');
+    // A team that already has a published score replays its show with that same score.
+    const replaying = actionContext.hasPublishedReveal && phase === PHASE.STANDBY;
+    runButton.classList.toggle("is-replay", replaying);
+    runButton.dataset.replay = replaying ? "1" : "";
+    paintRunLabel();
+    if (replaying && !runButton.disabled) runButton.title = "Runs this team's show again with its published score. No scores change.";
     if (connectionStatus !== "online") {
       runButton.disabled = true;
       runButton.title = "Wait for the show server connection before starting.";

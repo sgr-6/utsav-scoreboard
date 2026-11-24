@@ -12,14 +12,14 @@ vi.mock("../src/stage/stickers.js", async (importOriginal) => ({
 }));
 
 vi.mock("../src/fx/music.js", () => ({ music: {
-  setScene: vi.fn(), previewStop: vi.fn(), dispose: vi.fn(),
+  setScene: vi.fn(), previewStop: vi.fn(), dispose: vi.fn(), setTransitionHold: vi.fn(),
 } }));
 vi.mock("../src/show/musicLibrary.js", async (importOriginal) => ({
   ...await importOriginal(), loadManifest: vi.fn(async () => null),
 }));
 vi.mock("../src/stage/countdownScene.js", () => ({
   loadCueHeartbeat: vi.fn(async () => null),
-  createCountdownScene: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn(), retryPlayback: vi.fn() })),
+  createCountdownScene: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn(), retryPlayback: vi.fn(), retime: vi.fn(), isActive: vi.fn(() => true) })),
 }));
 
 // Focused stage-host double; no browser/server, external assets or DOM dependency.
@@ -503,7 +503,10 @@ describe("stage-only Auto Show", () => {
 
   it("preserves approved reveal geometry and leaves only four override screens", () => {
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
-    expect(css).toContain("padding: calc(128px * var(--stage-scale)) calc(160px * var(--stage-scale));");
+    // 25 Nov 2026: name plate higher and room at the bottom for the fest title block.
+    expect(css).toContain("padding: calc(84px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(200px * var(--stage-scale));");
+    expect(css).toContain("bottom: calc(92px * var(--stage-scale));\n  display: flex; justify-content: center; pointer-events: none;");
+    expect(css).toContain(".stage-root[data-phase=\"SCORE_REVEAL\"] .bd-judge-side { opacity: 0; }");
     expect(css).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);");
     expect(css).toContain("gap: calc(96px * var(--stage-scale)); width: min(calc(1600px * var(--stage-scale)), 100%);");
     expect(css).toContain("animation: totalSlam 0.5s");
@@ -519,7 +522,7 @@ describe("stage-only Auto Show", () => {
 describe("persistent intro stickers", () => {
   it("loads each supported manifest once and keeps the scene/frame/film/sticker hosts in order", async () => {
     setup(); await flush();
-    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers", "stage-rising-lights"]);
+    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers", "stage-rising-lights", "stage-dip"]);
     const hosts = [...layers.children];
     const stickers = hosts[3];
     expect(stickers.attributes["aria-hidden"]).toBe("true");
@@ -827,4 +830,136 @@ describe("local presentation clock", () => {
     expect(callback).toHaveBeenCalledOnce();
   });
 
+});
+
+describe("intro -> countdown dip to black", () => {
+  const introAt = 1000000;
+  const deadline = introAt + 6000;
+  function autoIntro(extra = {}) {
+    const next = view(PHASE.INTRO);
+    next.showState.autoShow = { step: 1, startedAt: introAt - 1000, stepStartedAt: introAt, deadlineAt: deadline, pausedAt: null, ...extra };
+    return next;
+  }
+  function autoCountdown(startedAt) {
+    const next = view(PHASE.SCORE_COUNTDOWN);
+    next.showState.autoShow = { step: 2, startedAt: introAt - 1000, stepStartedAt: startedAt, deadlineAt: startedAt + 7000, pausedAt: null };
+    next.showState.countdownStartedAt = startedAt;
+    next.showState.countdownDurationMs = 7000;
+    return next;
+  }
+  const dipLayer = () => layers.children.find((child) => child.className === "stage-dip");
+
+  it("fades out, holds black and fades the prepared countdown in before the Auto Show switch", async () => {
+    setup(); await flush();
+    const dip = dipLayer();
+    const fades = vi.spyOn(dip, "animate");
+    emit(autoIntro());
+
+    await vi.advanceTimersByTimeAsync(6000 - 1550 - 1);
+    expect(fades).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "cubic-bezier(0, 0, 0.2, 1)" });
+    expect(music.setTransitionHold).toHaveBeenLastCalledWith(true, 0.7);
+    expect(createCountdownScene).not.toHaveBeenCalled();
+
+    // Black: the countdown is prepared behind it, for the switch time, not started early.
+    await vi.advanceTimersByTimeAsync(700);
+    expect(createCountdownScene).toHaveBeenCalledTimes(1);
+    const prepared = vi.mocked(createCountdownScene).mock.results[0].value;
+    expect(prepared.start).toHaveBeenCalledWith({ startedAt: deadline, durationMs: 7000 });
+
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 700, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+    expect(dip.style.opacity).toBe("0");
+
+    // The server switches (a few ms late): the same scene carries on, snapped to its clock.
+    await vi.advanceTimersByTimeAsync(712);
+    emit(autoCountdown(deadline + 12));
+    expect(createCountdownScene).toHaveBeenCalledTimes(1);
+    expect(prepared.retime).toHaveBeenCalledWith(deadline + 12, 7000);
+    expect(prepared.destroy).not.toHaveBeenCalled();
+    expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
+    expect(music.setTransitionHold).toHaveBeenLastCalledWith(false, 0);
+  });
+
+  it("cancels the dip when the Auto Show is paused, and plans it again from the new deadline", async () => {
+    setup(); await flush();
+    const dip = dipLayer();
+    const fades = vi.spyOn(dip, "animate");
+    emit(autoIntro());
+    await vi.advanceTimersByTimeAsync(6000 - 850 + 1); // past black: countdown prepared
+    const prepared = vi.mocked(createCountdownScene).mock.results[0].value;
+
+    emit(autoIntro({ pausedAt: now() }));
+    expect(prepared.destroy).toHaveBeenCalled();
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+    expect(music.setTransitionHold).toHaveBeenLastCalledWith(false, 0.4);
+
+    // Resumed with 3 s left: a fresh dip ends exactly on the new deadline.
+    fades.mockClear();
+    const resumedDeadline = now() + 3000;
+    emit(autoIntro({ deadlineAt: resumedDeadline }));
+    await vi.advanceTimersByTimeAsync(3000 - 1550);
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], expect.objectContaining({ duration: 700 }));
+  });
+
+  it("fades a manual Next to black first, then builds the countdown under it and fades in", async () => {
+    setup(); await flush();
+    const dip = dipLayer();
+    const fades = vi.spyOn(dip, "animate");
+    emit(view(PHASE.INTRO, { auto: false }));
+    const countdown = view(PHASE.SCORE_COUNTDOWN, { auto: false });
+    countdown.showState.countdownStartedAt = now();
+    emit(countdown);
+
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "cubic-bezier(0, 0, 0.2, 1)" });
+    expect(layers.dataset.phase).toBe(PHASE.INTRO); // the intro stays on screen while it fades
+    expect(createCountdownScene).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(250);
+    expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
+    expect(createCountdownScene).toHaveBeenCalledTimes(1);
+    // Still on the server's clock: started from the original countdown start.
+    expect(vi.mocked(createCountdownScene).mock.results[0].value.start).toHaveBeenCalledWith(expect.objectContaining({ startedAt: countdown.showState.countdownStartedAt }));
+    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+  });
+
+  it("plans no early dip when the stage joins too late in the intro", async () => {
+    setup(); await flush();
+    const fades = vi.spyOn(dipLayer(), "animate");
+    vi.setSystemTime(deadline - 500);
+    emit(autoIntro());
+    await vi.advanceTimersByTimeAsync(499);
+    expect(fades).not.toHaveBeenCalled();
+    expect(createCountdownScene).not.toHaveBeenCalled();
+  });
+});
+
+describe("score screen title block, caption and stage font", () => {
+  it("shows the fest title block at the bottom and the fest name under Swamiji, switchable", async () => {
+    setup(); await flush();
+    const next = view(PHASE.SCORE_REVEAL);
+    next.config = { festName: "BGS UTSAV 2026", occasion: "18th Founder's Day", primaryBrand: "BGS & SJB Group of Institutions" };
+    emit(next);
+    expect(scene.innerHTML).toContain('<div class="reveal-fest-caption">BGS UTSAV 2026</div>');
+    expect(scene.innerHTML).toMatch(/class="reveal-brand">\s*<div class="stage-brand">/);
+    expect(scene.innerHTML).toContain('<div class="stage-brand-primary">BGS &amp; SJB Group of Institutions</div>');
+    expect(layers.classes.has("hide-fest-caption")).toBe(false);
+    emit({ ...next, config: { ...next.config, revealFestCaption: false } });
+    expect(layers.classes.has("hide-fest-caption")).toBe(true);
+  });
+
+  it("uses Bevan by default and the theme's own lettering when chosen for that theme only", async () => {
+    setup(); await flush();
+    emit(view(PHASE.STANDBY));
+    expect(layers.dataset.typography).toBe("bevan");
+    const own = view(PHASE.STANDBY);
+    own.config = { stageFonts: { folk: "theme" } };
+    emit(own);
+    expect(layers.dataset.typography).toBe("cinematic");
+    own.config = { stageFonts: { "some-other-dance": "theme" } };
+    emit(own);
+    expect(layers.dataset.typography).toBe("bevan");
+  });
 });

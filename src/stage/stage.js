@@ -24,6 +24,8 @@ import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
 import { STICKER_THEMES, loadStickerManifest, renderIntroStickers } from "./stickers.js";
 import { mountCountdown } from "../show/countdown.js";
 import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
+import { DIP, planDip } from "./introDip.js";
+import { stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
 import { music } from "../fx/music.js";
 import { RisingLights } from "../fx/risingLights.js";
 import { normalizeMetroGlitter } from "../theme/metroGlitter.js";
@@ -166,7 +168,11 @@ export function createStage({ root, backend, fx, sound }) {
   lightsCanvas.className = "stage-rising-lights";
   lightsCanvas.setAttribute("aria-hidden", "true");
   let risingLights = null;
-  layers.append(scene, frame, filmLayer, stickerLayer, lightsCanvas);
+  // The intro -> countdown dip to black (introDip.js): one black layer above everything.
+  const dipLayer = document.createElement("div");
+  dipLayer.className = "stage-dip";
+  dipLayer.setAttribute("aria-hidden", "true");
+  layers.append(scene, frame, filmLayer, stickerLayer, lightsCanvas, dipLayer);
   root.appendChild(layers);
 
   /* ------------------------------------------------------------ sparkles */
@@ -282,17 +288,124 @@ export function createStage({ root, backend, fx, sound }) {
     if (view.showState.paused) countdown.setPaused(true);
   }
 
+  /* ------------------------------------------- intro -> countdown dip to black */
+
+  let dip = null;            // the planned Auto Show dip: { switchAt, timers, preroll, ready }
+  let dipAnimation = null;
+  let dipTarget = 0;
+  let dipFadeEndsAt = 0;
+  let manualDipTimer = null;
+  let manualDipDone = false;
+
+  /* Where the black layer is now. Once a fade's time is up it is at its target by the clock,
+     even if the screen was not drawing frames meanwhile (a covered window freezes animations),
+     so the next fade always starts from the right place. */
+  function dipOpacityNow() {
+    if (!dipAnimation || Date.now() >= dipFadeEndsAt) return dipTarget;
+    return typeof getComputedStyle === "function" ? Number(getComputedStyle(dipLayer).opacity) || 0 : dipTarget;
+  }
+
+  function fadeDip(to, ms, easing) {
+    if (to === dipTarget && !dipAnimation) return;
+    const from = dipOpacityNow();
+    dipAnimation?.cancel();
+    dipAnimation = null;
+    dipTarget = to;
+    dipLayer.style.opacity = String(to);
+    if (!(ms > 0) || typeof dipLayer.animate !== "function" || from === to) return;
+    const animation = dipLayer.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing });
+    dipAnimation = animation;
+    dipFadeEndsAt = Date.now() + ms;
+    animation.onfinish = () => { if (dipAnimation === animation) dipAnimation = null; };
+  }
+
+  function cancelDip({ restore = true } = {}) {
+    if (!dip) return;
+    for (const timer of dip.timers) clearTimeout(timer);
+    if (dip.preroll) dip.preroll.destroy();
+    dip = null;
+    if (restore) {
+      fadeDip(0, 300, DIP.inEasing);
+      music.setTransitionHold?.(false, 0.4);
+    }
+  }
+
+  /* Plan (or re-plan, after a pause) the dip for the intro that is on screen. Idempotent: it
+     only acts when the Auto Show's intro deadline changes. */
+  function syncDip() {
+    if (!view) return;
+    const phase = view.showState.phase;
+    // A prepared countdown is handed over by startCountdown() in this same render.
+    if (phase === PHASE.SCORE_COUNTDOWN && dip?.preroll) return;
+    const auto = view.showState.autoShow;
+    const wanted = phase === PHASE.INTRO && auto && auto.pausedAt == null && !isPaused() && Number(auto.deadlineAt) > 0;
+    if (!wanted) {
+      cancelDip();
+      return;
+    }
+    const switchAt = Number(auto.deadlineAt) + serverSkew;
+    // The clock offset is re-measured on every update, so a few ms of jitter is the same plan.
+    if (dip && Math.abs(dip.switchAt - switchAt) < 250) return;
+    cancelDip({ restore: Boolean(dip) });
+    const plan = planDip(switchAt - Date.now());
+    if (!plan) return;
+    const current = { switchAt, timers: [], preroll: null, ready: null };
+    dip = current;
+    const at = (offset, fn) => current.timers.push(setTimeout(() => { if (dip === current) fn(); }, Math.max(0, offset)));
+    at(plan.outAt, () => {
+      fadeDip(1, plan.outMs, DIP.outEasing);
+      music.setTransitionHold?.(true, plan.outMs / 1000);
+    });
+    // Black: prepare the countdown behind it, still showing a calm first number.
+    at(plan.blackAt, () => {
+      const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
+      current.preroll = player;
+      current.ready = player
+        .start({ startedAt: switchAt, durationMs: sequenceTimings(view.config.sequenceSeconds).countdownMs })
+        .catch(() => false);
+    });
+    at(plan.inAt, () => {
+      Promise.resolve(current.ready).then((ok) => {
+        if (dip !== current || !ok) return; // not drawn: stay black until the switch
+        fadeDip(0, Math.max(150, Math.min(plan.inMs, switchAt - Date.now())), DIP.inEasing);
+      });
+    });
+  }
+
+  /** The prepared countdown, if it is for this countdown start (otherwise it is dropped). */
+  function takePreroll(startedAt) {
+    const prepared = dip?.preroll;
+    const planned = dip?.switchAt;
+    if (!prepared || Math.abs(planned - startedAt) > 1500 || !prepared.isActive()) {
+      cancelDip({ restore: false });
+      return null;
+    }
+    for (const timer of dip.timers) clearTimeout(timer);
+    dip = null;
+    if (dipTarget !== 0) fadeDip(0, DIP.manualInMs, DIP.inEasing);
+    return prepared;
+  }
+
   /* Every category's countdown is drawn live in its theme (countdownScene.js): sharp at any
      resolution, one ripple and one heartbeat per number. The heartbeat is the supplied films'
      own first lub-dub, saved once as /assets/audio/heartbeat_beat.wav (24 Nov 2026) so the
      films themselves are no longer needed. The plain countdown is only a fallback. */
   function startCountdown() {
-    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat });
-    film = player;
     const startedAt = view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now();
     const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null;
     const durationMs = Number(view.showState.countdownDurationMs)
       || (view.showState.autoShow ? sequenceTimings(view.config.sequenceSeconds).countdownMs : COUNTDOWN_DURATION_MS);
+    music.setTransitionHold?.(false, 0);
+    const prepared = takePreroll(startedAt);
+    if (prepared) {
+      // Already on screen from the dip: snap to the server's exact start.
+      film = prepared;
+      prepared.retime(startedAt, durationMs);
+      if (isPaused()) prepared.setPaused(true);
+      return;
+    }
+    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
+    film = player;
     const fallBack = () => {
       if (film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
       player.destroy();
@@ -353,6 +466,11 @@ export function createStage({ root, backend, fx, sound }) {
         </div>
         ${entry.college ? `<h2 class="np-team">${escapeHtml(entry.college)}</h2>` : ""}
       </div>`;
+  }
+
+  function activeStageFont() {
+    const entry = activeEntry();
+    return stageFontFor(view ? view.config : null, entry ? entry.eventTypeId : null);
   }
 
   function brandHeader() {
@@ -483,7 +601,10 @@ export function createStage({ root, backend, fx, sound }) {
         ${namePlate(entry, eventType, { compact: true })}
         <div class="reveal-aura" aria-hidden="true"></div>
         <div class="reveal-stage">
-          ${medallion("reveal-guru")}
+          <div class="reveal-guru-column">
+            ${medallion("reveal-guru")}
+            <div class="reveal-fest-caption">${escapeHtml(view.config.festName || "")}</div>
+          </div>
           <div class="sr-total${pack && pack.scoreBadge && pack.scoreBadge.ring ? " sr-total--image" : ""}">
             <div class="score-badge">
               ${scoreBadge(eventType ? typeLabel(eventType) : "", pack)}
@@ -497,6 +618,7 @@ export function createStage({ root, backend, fx, sound }) {
           </div>
           <div class="sr-cards">${cards}</div>
         </div>
+        <div class="reveal-brand">${brandHeader()}</div>
       </div>`;
   }
 
@@ -824,14 +946,34 @@ export function createStage({ root, backend, fx, sound }) {
     const identity = scene.querySelector(".cinema-entry");
     const text = identity?.querySelector(".cinema-entry-text");
     if (!identity || !text) return;
+    // Measure from the stylesheet's box each time (fonts, resize and re-renders call this again).
+    identity.style.height = "";
+    identity.style.top = "";
     identity.style.setProperty("--cinema-entry-fit", "1");
-    const available = identity.clientHeight - 20 * Number(layers.style.getPropertyValue("--stage-scale"));
+    const scale = Number(layers.style.getPropertyValue("--stage-scale")) || 1;
+    const available = identity.clientHeight - 20 * scale;
     if (available <= 0) return;
     let fit = 1;
     for (let i = 0; i < 4 && text.offsetHeight > available; i++) {
       fit *= available / text.offsetHeight * 0.97;
       identity.style.setProperty("--cinema-entry-fit", fit.toFixed(3));
     }
+    placeEntryUnderTitle(title, rule, identity, text, scale);
+  }
+
+  /* The college plate sits a short, fixed distance under the title's rule (owner, 25 Nov 2026:
+     "theres too much gap here"). It used to be pinned at 64-68 % of the screen in a 180px box,
+     so a shorter title left a wide empty band. The plate now hugs its text and only ever moves
+     up from the stylesheet position, so it can never run into the brand footer. */
+  function placeEntryUnderTitle(title, rule, identity, text, scale) {
+    if (!title || !rule || identity.offsetParent !== title.offsetParent) return;
+    let ruleTop = 0;
+    for (let node = rule; node && node !== title; node = node.offsetParent) ruleTop += node.offsetTop || 0;
+    const ruleBottom = title.offsetTop + ruleTop + rule.offsetHeight;
+    const plate = Math.min(identity.clientHeight, Math.max(120 * scale, text.offsetHeight + 56 * scale));
+    identity.style.height = `${plate.toFixed(1)}px`;
+    const wanted = ruleBottom + 34 * scale;
+    if (Number.isFinite(wanted) && wanted < identity.offsetTop) identity.style.top = `${wanted.toFixed(1)}px`;
   }
 
   function fitRevealNameplate() {
@@ -877,7 +1019,11 @@ export function createStage({ root, backend, fx, sound }) {
     const entry = activeEntry();
     const pack = packForActive();
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
-    layers.dataset.typography = view.config.stageTypography === "original" ? "original" : "cinematic";
+    syncDip();
+    // Each theme has its own font choice (stageFonts.js): Bevan, or the theme's own lettering.
+    const stageFont = stageFontFor(view.config, entry ? entry.eventTypeId : null);
+    layers.dataset.typography = stageFont === "theme" ? "cinematic" : "bevan";
+    layers.classList.toggle("hide-fest-caption", !showRevealFestCaption(view.config));
     syncStickers();
 
     if (phase === PHASE.STANDBY || phase === PHASE.INTRO) {
@@ -897,7 +1043,8 @@ export function createStage({ root, backend, fx, sound }) {
       countdownToken: view.showState.countdownToken || 0,
     };
     const { festName, occasion, primaryBrand, footer, themeNames } = view.config;
-    const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames } });
+    // The font is part of the content: switching it re-measures the intro title and its plate.
+    const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames }, stageFont });
 
     const structural =
       signature.phase !== lastRendered.phase ||
@@ -925,6 +1072,25 @@ export function createStage({ root, backend, fx, sound }) {
       applySceneMusic(phase, pack);
       syncPause();
       lastRendered.content = content;
+      return;
+    }
+
+    // A manual Next from the intro (no Auto Show deadline to plan ahead): keep the intro on
+    // screen while it fades to black, then build the countdown under the black and fade in.
+    if (structural && phase === PHASE.SCORE_COUNTDOWN && lastRendered.phase === PHASE.INTRO && !dip?.preroll && !manualDipDone) {
+      if (!manualDipTimer) {
+        fadeDip(1, DIP.manualOutMs, DIP.outEasing);
+        music.setTransitionHold?.(true, DIP.manualOutMs / 1000);
+        manualDipTimer = setTimeout(() => {
+          manualDipTimer = null;
+          if (destroyed) return;
+          manualDipDone = true;
+          try { render(); } finally { manualDipDone = false; }
+          // The countdown keeps music silent; if the show moved elsewhere meanwhile, it returns.
+          music.setTransitionHold?.(false, 0.4);
+          fadeDip(0, DIP.manualInMs, DIP.inEasing);
+        }, DIP.manualOutMs);
+      }
       return;
     }
 
@@ -1106,6 +1272,8 @@ export function createStage({ root, backend, fx, sound }) {
       document.removeEventListener("visibilitychange", onVisibility);
       clearRevealTimers();
       stopStageCues();
+      cancelDip({ restore: false });
+      clearTimeout(manualDipTimer);
       if (countdown) countdown.destroy();
       if (film) film.destroy();
       if (offPreview) offPreview();

@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQUENCE_OPTIONS, COUNTDOWN_DURATION_MS } from "../src/show/stateMachine.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../src/theme/metroGlitter.js";
+import { isStageFont, normalizeStageFonts } from "../src/show/stageFonts.js";
 import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show/autoShow.js";
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
@@ -124,6 +125,8 @@ function normalizeConfig(base, current) {
   config.stageTypography = config.stageTypography === "original" ? "original" : "cinematic";
   config.sequenceSeconds = normalizeSequenceSeconds(config.sequenceSeconds);
   config.metroGlitter = normalizeMetroGlitter(config.metroGlitter);
+  config.stageFonts = normalizeStageFonts(current?.stageFonts);
+  config.revealFestCaption = current?.revealFestCaption !== false;
   config.speakerProfile = normalizeSpeakerProfileId(config.speakerProfile);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
   // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.
@@ -793,6 +796,15 @@ function handleConfig(body, actor) {
   if (Object.hasOwn(patch, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
     return { error: 'Stage typography must be "cinematic" or "original".', status: 400 };
   }
+  if (Object.hasOwn(patch, "stageFonts")) {
+    const fonts = patch.stageFonts;
+    if (!fonts || typeof fonts !== "object" || Array.isArray(fonts) || Object.values(fonts).some((font) => !isStageFont(font))) {
+      return { error: 'Stage font must be "bevan" or "theme" for each theme.', status: 400 };
+    }
+  }
+  if (Object.hasOwn(patch, "revealFestCaption") && typeof patch.revealFestCaption !== "boolean") {
+    return { error: "The score screen caption setting must be on or off.", status: 400 };
+  }
   if (Object.hasOwn(patch, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
     return { error: `Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`, status: 400 };
   }
@@ -807,11 +819,14 @@ function handleConfig(body, actor) {
     "scoreScale", "revealMode", "autoAdvance", "musicVolume", "musicMuted",
     "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
     "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
+    "revealFestCaption",
   ];
   for (const key of allowed) {
     if (patch[key] !== undefined) state.config[key] = patch[key];
   }
   state.config.sequenceSeconds = normalizeSequenceSeconds(state.config.sequenceSeconds);
+  // One theme's font can change without touching the others.
+  if (patch.stageFonts !== undefined) state.config.stageFonts = normalizeStageFonts({ ...before.stageFonts, ...patch.stageFonts });
   if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(before.themeNames, patch.themeNames);
   if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(before.musicLibrary, patch.musicLibrary);
   normalizeAudioConfigPatch(state.config, patch);

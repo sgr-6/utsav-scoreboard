@@ -185,16 +185,26 @@ export function resolve(phase, action, ctx = {}) {
   if (action === ACTION.RUN_AUTO) {
     if (context.phase !== PHASE.STANDBY) return reject("Return to Standby before starting Auto Show.");
     if (!context.hasEntry) return reject("Select a team first.");
+    // A team whose result is already published runs again with that same result (owner,
+    // 25 Nov 2026: "when we come back to the old team there shld be option to run the show again
+    // with the previously given score only"). Nothing is re-scored or republished: the reveal step
+    // re-shows the published scores ("replayReveal"), exactly like Replay this team.
+    if (context.hasPublishedReveal) return go(PHASE.STANDBY, { startAuto: true, paused: false, standbyMode: null });
     if (!context.allSlotsFilled || !context.judgeCount) return reject("Enter all judge scores before starting Auto Show.");
-    if (context.hasPublishedReveal) return reject("This team's result is already published. Re-open scoring before running it again.");
     // The countdown length comes from the chosen sequence profile, not from the selected
     // film's cue times: the stage draws it to that length (and retimes a fallback film).
     return go(PHASE.STANDBY, { startAuto: true, paused: false, standbyMode: null, effects: ["lockScores"] });
   }
   if (action === ACTION.REPLAY_INTRO) return go(PHASE.INTRO, { replay: true });
   if (action === ACTION.REPLAY_SHOW) {
-    if (context.phase !== PHASE.SCORE_REVEAL) return reject("Replay is available on the score screen.");
-    if (!context.hasEntry) return reject("No team is on the score screen.");
+    if (!context.hasEntry) return reject("Select a team first.");
+    // From the score screen, or later from Standby after coming back to a scored team.
+    const fromStandby = context.phase === PHASE.STANDBY && context.hasPublishedReveal;
+    if (context.phase !== PHASE.SCORE_REVEAL && !fromStandby) {
+      return reject(context.phase === PHASE.STANDBY
+        ? "This team has no published score yet. Use Run Auto Show."
+        : "Replay is available on the score screen, or from Standby for a team that has been scored.");
+    }
     return go(PHASE.INTRO, { replay: true, startAutoFrom: 1, paused: false });
   }
   const table = TRANSITIONS[context.phase];

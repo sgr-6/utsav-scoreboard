@@ -17,11 +17,18 @@ describe("Auto Show rules and clock", () => {
     expect(Object.values(PHASE)).toEqual(["STANDBY", "INTRO", "SCORE_COUNTDOWN", "SCORE_REVEAL"]);
   });
 
-  it("never forces an incomplete Auto Show or repeats a published result", () => {
+  it("never forces an incomplete Auto Show, and replays a published result without re-scoring it", () => {
     expect(resolve(PHASE.STANDBY, ACTION.RUN_AUTO, ready)).toMatchObject({ ok: true, startAuto: true, effects: ["lockScores"] });
+    // Coming back to a team that was already scored: its show runs again with that same result.
+    const replay = resolve(PHASE.STANDBY, ACTION.RUN_AUTO, { ...ready, hasPublishedReveal: true, allSlotsFilled: true });
+    expect(replay).toMatchObject({ ok: true, phase: PHASE.STANDBY, startAuto: true });
+    expect(replay.effects || []).toEqual([]); // no re-lock, no publish
+    // "Replay this team" also works from Standby once the team has a published score.
+    expect(resolve(PHASE.STANDBY, ACTION.REPLAY_SHOW, { ...ready, hasPublishedReveal: true })).toMatchObject({ ok: true, phase: PHASE.INTRO, startAutoFrom: 1, replay: true });
+    expect(resolve(PHASE.STANDBY, ACTION.REPLAY_SHOW, ready)).toMatchObject({ ok: false, reason: expect.stringMatching(/no published score/i) });
+    expect(resolve(PHASE.INTRO, ACTION.REPLAY_SHOW, { ...ready, hasPublishedReveal: true }).ok).toBe(false);
     for (const overrides of [
       { hasEntry: false }, { allSlotsFilled: false, filledCount: 2, force: true },
-      { hasPublishedReveal: true },
     ]) {
       expect(resolve(PHASE.STANDBY, ACTION.RUN_AUTO, { ...ready, ...overrides }).ok).toBe(false);
     }
@@ -213,7 +220,22 @@ describe("rehearsal Auto Show", () => {
     if (step >= 3) {
       await backend.updateEntries({ op: "select", id: entryId });
       await flush();
-      await expect(backend.action(ACTION.RUN_AUTO)).rejects.toThrow(/already published/i);
+      // Coming back to a scored team: its show runs again with the same published result.
+      const published = structuredClone(view.revealedScores[entryId]);
+      const scores = structuredClone(view.scores[entryId]);
+      const revealToken = view.showState.revealToken || 0;
+      await backend.action(ACTION.RUN_AUTO);
+      await flush();
+      expect(view.showState.autoShow).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(AUTO_SHOW_STEPS.reduce((sum, item) => sum + item.durationMs, 0) + 100);
+      expect(view.showState.phase).toBe(PHASE.SCORE_REVEAL);
+      expect(view.showState.entryId).toBe(entryId);
+      expect(view.revealedScores[entryId]).toEqual(published);
+      expect(view.scores[entryId]).toEqual(scores);
+      expect(view.showState.revealToken).toBe(revealToken + 1);
+      await backend.action(ACTION.BACK_TO_STANDBY);
+      await backend.updateEntries({ op: "select", id: entryId });
+      await flush();
       await expect(backend.reopenScore({ entryId, judgeId: "j1" })).rejects.toThrow(/published result/i);
       await backend.action(ACTION.REOPEN_SCORING);
       await flush();

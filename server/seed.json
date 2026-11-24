@@ -17,10 +17,10 @@
     "musicVolume": 1,
     "musicMuted": false,
     "countdownVideoVolume": 1,
-    "heartbeatVolume": 0.8,
-    "bangVolume": 0.8,
+    "heartbeatVolume": 1,
+    "bangVolume": 1,
     "bangMuted": false,
-    "applauseVolume": 0.8,
+    "applauseVolume": 1,
     "applauseMuted": false,
     "themeNames": {},
     "musicLibrary": {

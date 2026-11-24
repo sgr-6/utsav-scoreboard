@@ -1,4 +1,6 @@
-/** Local stage scenery; all artwork is decorative. */
+/** Local stage scenery; all artwork is decorative.
+ *  Pieces wrapped in "bd-judge-side" sit where the judges' scores appear on the score screen
+ *  (right of the badge, mid height) and step out while the score is up (style.css). */
 import { renderCinematicScenery } from "./cinematic.js";
 
 const LAYER_SETS = {
@@ -124,9 +126,9 @@ function folkSvg() {
         <circle r="7" fill="#d86c23"/><circle r="3" fill="#ffe095"/>
       </g>
     </defs>
-    <circle cx="90" cy="490" r="310" fill="url(#marigold-halo)"/><circle cx="1510" cy="490" r="310" fill="url(#marigold-halo)"/>
+    <circle cx="90" cy="490" r="310" fill="url(#marigold-halo)"/><g class="bd-judge-side"><circle cx="1510" cy="490" r="310" fill="url(#marigold-halo)"/></g>
     ${swag(false)}${swag(true)}
-    ${rosette(kind, 110, 320, 1.1)}${rosette(kind, 1490, 320, 1.1, -8)}
+    ${rosette(kind, 110, 320, 1.1)}<g class="bd-judge-side">${rosette(kind, 1490, 320, 1.1, -8)}</g>
     ${rosette(kind, 305, 785, 0.65, -4)}${rosette(kind, 1295, 785, 0.65, -12)}
     ${dhol(135, 772, -16, 0)}${dhol(1465, 772, 16, -0.6)}
     <path d="M0 875 Q190 798 380 867 M1220 867 Q1410 798 1600 875" fill="none" stroke="#efb84f" stroke-width="3" stroke-dasharray="3 13" opacity=".55"/>
@@ -158,10 +160,10 @@ function templeSvg() {
       <path d="M1312 835 V335 Q1316 245 1445 160 Q1575 245 1578 335 V835 M1332 835 V341 Q1336 263 1445 188 Q1555 263 1558 341 V835"/>
       <path d="M10 850 H305 M1295 850 H1590 M18 858 H295 M1305 858 H1582" stroke-width="5"/>
     </g>
-    <circle cx="155" cy="505" r="250" fill="url(#temple-halo)"/><circle cx="1445" cy="505" r="250" fill="url(#temple-halo)"/>
+    <circle cx="155" cy="505" r="250" fill="url(#temple-halo)"/><g class="bd-judge-side"><circle cx="1445" cy="505" r="250" fill="url(#temple-halo)"/></g>
     ${bell(102, 78, 1.15, 0)}${bell(273, 83, 0.8, -1.8)}${bell(1498, 78, 1.15, -2.6)}${bell(1327, 83, 0.8, -0.9)}
     <g transform="translate(155 342)"><g class="bd-lotus-medallion"><circle r="71" fill="none" stroke="#c69e62" stroke-width="2"/><circle r="62" fill="none" stroke="#c69e62" stroke-dasharray="2 8"/><use href="#temple-lotus" transform="scale(.78)"/></g></g>
-    <g transform="translate(1445 342)"><g class="bd-lotus-medallion" style="--beat-delay:-3s"><circle r="71" fill="none" stroke="#c69e62" stroke-width="2"/><circle r="62" fill="none" stroke="#c69e62" stroke-dasharray="2 8"/><use href="#temple-lotus" transform="scale(.78)"/></g></g>
+    <g class="bd-judge-side" transform="translate(1445 342)"><g class="bd-lotus-medallion" style="--beat-delay:-3s"><circle r="71" fill="none" stroke="#c69e62" stroke-width="2"/><circle r="62" fill="none" stroke="#c69e62" stroke-dasharray="2 8"/><use href="#temple-lotus" transform="scale(.78)"/></g></g>
     <g class="bd-light-sweep" fill="none" stroke="#efc77f" stroke-width="3" opacity=".45"><path d="M15 727 C306 699 265 430 56 480 C-78 515 104 708 321 609"/><path d="M1585 727 C1294 699 1335 430 1544 480 C1678 515 1496 708 1279 609"/></g>
     ${diya(80, 810, 1, 0)}${diya(278, 810, 0.8, -0.9)}${diya(1520, 810, 1, -1.7)}${diya(1322, 810, 0.8, -2.2)}
   </svg>`;
@@ -184,9 +186,9 @@ function classicalSvg() {
     </g></g>`;
   return `<svg class="bd-svg bd-svg-classical" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false" style="pointer-events:none">
     <defs>${metalDefs(kind)}${ghungrooDefs(kind)}</defs>
-    ${halo(154)}${halo(1446)}
-    ${palm(false)}${palm(true)}
-    <g class="bd-lotus-corner" opacity=".6"><use href="#classical-lotus" transform="translate(178 242) scale(.9)"/><use href="#classical-lotus" transform="translate(1422 242) scale(.9)"/></g>
+    ${halo(154)}<g class="bd-judge-side">${halo(1446)}</g>
+    ${palm(false)}<g class="bd-judge-side">${palm(true)}</g>
+    <g class="bd-lotus-corner" opacity=".6"><use href="#classical-lotus" transform="translate(178 242) scale(.9)"/><use class="bd-judge-side" href="#classical-lotus" transform="translate(1422 242) scale(.9)"/></g>
     ${ghungrooCluster(kind, 105, 831, 1.05, 0)}${ghungrooCluster(kind, 303, 808, 0.75, -1.2)}
     ${ghungrooCluster(kind, 1495, 831, 1.05, -2)}${ghungrooCluster(kind, 1297, 808, 0.75, -0.7)}
     <g opacity=".65"><use href="#classical-ghungroo" transform="translate(54 715) rotate(-17) scale(.8)"/><use href="#classical-ghungroo" transform="translate(1546 715) rotate(17) scale(.8)"/></g>
@@ -205,9 +207,10 @@ function chalkboardSvg() {
       ${repeat(30, (i) => `<path d="M${(i * 139) % 1600} ${80 + i * 25} l${100 + i % 5 * 30} -8 m-90 13 l135 -4"/>`)}
     </g>
     <g class="bd-chalk-strokes" fill="none" stroke="#F2EFE6" stroke-width="3" stroke-linecap="round" opacity=".35">
-      <path d="M86 373 q25 -37 43 0 t43 0 m-79 16 l76 -8 M1322 264 q24 -28 38 6 q17 -36 40 -5 m-74 14 l91 -9 M90 610 l30 -22 l29 22 l-29 19Z M1513 579 l-28 47 l55 -6Z"/>
-      <path d="M128 226 l18 -25 l18 25 m-30 -8 h21 M1360 573 q33 -25 62 3 t64 -2 M80 686 q40 -30 85 -6"/>
-      ${repeat(12, (i) => `<circle cx="${i % 2 ? 1480 - i * 6 : 90 + i * 8}" cy="${340 + i * 34}" r="${i % 3 + 1}" fill="#F2EFE6" stroke="none"/>`)}
+      <path d="M86 373 q25 -37 43 0 t43 0 m-79 16 l76 -8 M1322 264 q24 -28 38 6 q17 -36 40 -5 m-74 14 l91 -9 M90 610 l30 -22 l29 22 l-29 19Z"/>
+      <path d="M128 226 l18 -25 l18 25 m-30 -8 h21 M80 686 q40 -30 85 -6"/>
+      <path class="bd-judge-side" d="M1513 579 l-28 47 l55 -6Z M1360 573 q33 -25 62 3 t64 -2"/>
+      ${repeat(12, (i) => `<circle${i % 2 ? ' class="bd-judge-side"' : ""} cx="${i % 2 ? 1480 - i * 6 : 90 + i * 8}" cy="${340 + i * 34}" r="${i % 3 + 1}" fill="#F2EFE6" stroke="none"/>`)}
     </g>
     <g class="bd-graduation-cap" transform="translate(162 290)">
       <path d="M-73 -12 L0 -42 L73 -12 L0 19Z" fill="#2E5A4C" stroke="#F2EFE6" stroke-width="3"/>
@@ -218,7 +221,7 @@ function chalkboardSvg() {
       <path d="M-24 -50 L24 -50 L32 18 L0 70 L-32 18Z" fill="#E8B84A" stroke="#F2EFE6" stroke-width="2"/>
       <path d="M0 0 V65 M-32 18 L0 0 L32 18" fill="none" stroke="#1F3B33" stroke-width="3"/><circle r="7" fill="#1F3B33"/>
     </g>
-    <g class="bd-globe" transform="translate(1430 436)">
+    <g class="bd-globe bd-judge-side" transform="translate(1430 436)">
       <path d="M-55 -83 Q-138 0 -55 83 Q20 123 78 38 M0 90 V127 M-47 132 H47" fill="none" stroke="#E8B84A" stroke-width="5"/>
       <circle r="76" fill="url(#chalkboard-globe)" stroke="#F2EFE6" stroke-width="3"/>
       <g fill="none" stroke="#F2EFE6" stroke-width="1.5" opacity=".7"><ellipse rx="32" ry="76"/><ellipse rx="76" ry="24"/><path d="M-76 0 H76 M0 -76 V76"/></g>
@@ -254,7 +257,7 @@ function metroSvg() {
       ${[733, 762, 804, 860, 898].map((y) => `<path d="M0 ${y} H1600"/>`).join("")}
       <path d="M0 712 H1600" stroke="#B6FF3B" stroke-width="2"/>
     </g>
-    <g transform="translate(1468 441) scale(.75)"><g class="bd-vinyl-spin" style="--beat-delay:-5s"><use href="#metro-record"/></g></g>
+    <g class="bd-judge-side" transform="translate(1468 441) scale(.75)"><g class="bd-vinyl-spin" style="--beat-delay:-5s"><use href="#metro-record"/></g></g>
     <use href="#metro-cassette" transform="translate(153 759) rotate(-12)"/><use href="#metro-cassette" transform="translate(1447 759) rotate(12)"/>
     <g transform="translate(0 848)"><g class="bd-metro-train" opacity=".55">
       <path d="M0 -49 H395 Q437 -49 465 -16 L480 12 H0Z" fill="#171d2d" stroke="#D9DCE1" stroke-width="2"/>

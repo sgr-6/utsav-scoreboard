@@ -541,10 +541,10 @@ describe("show server totals", () => {
     let view = await request("/api/bootstrap");
     expect(view.config).toMatchObject({
       countdownVideoVolume: 1,
-      heartbeatVolume: 0.8,
-      bangVolume: 0.8,
+      heartbeatVolume: 1,
+      bangVolume: 1,
       bangMuted: false,
-      applauseVolume: 0.8,
+      applauseVolume: 1,
       applauseMuted: false,
     });
     expect(view.config).not.toHaveProperty("countdownMode");
@@ -566,7 +566,7 @@ describe("show server totals", () => {
       heartbeatVolume: 0,
       bangVolume: 0.55,
       bangMuted: true,
-      applauseVolume: 0.8,
+      applauseVolume: 1, // "loud" is invalid: back to the 100 % default
       applauseMuted: true,
     });
     expect(view.config).not.toHaveProperty("spotlight");

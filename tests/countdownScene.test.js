@@ -36,6 +36,15 @@ describe("drawn countdown timing", () => {
     expect(beatPlan(7, 7, 0.02)).toEqual([]);
   });
 
+  it("prepared ahead of its start (behind the intro's dip to black), the first beat still lands on time", () => {
+    // 0.7 s before the start: every beat waits, the first lub at exactly the start.
+    const plan = beatPlan(-0.7, 7, 0.02);
+    expect(plan.map((b) => b.at)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(plan[0].offset).toBe(0);
+    expect(plan[0].delay + 0.02).toBeCloseTo(0.7, 6);
+    expect(plan[6].delay + 0.02).toBeCloseTo(6.7, 6);
+  });
+
   it("matches each festival theme with its own design", () => {
     const themeFor = (theme) => sceneThemeFor(resolvePack({ pack: { theme } }));
     expect(themeFor("folk")).toBe("folk");

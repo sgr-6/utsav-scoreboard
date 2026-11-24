@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sound } from "../src/fx/audio.js";
+import { CEILING } from "../src/fx/stageLimiter.js";
 import { music } from "../src/fx/music.js";
 import { mountCountdown } from "../src/show/countdown.js";
 import { resolvePack } from "../src/theme/eventTypeRegistry.js";
@@ -110,7 +111,7 @@ describe("ceremony audio cues", () => {
     vi.unstubAllGlobals();
   });
 
-  it("trims lead-in silence and loudness-matches only the applause recording", () => {
+  it("trims the applause's lead-in silence and sets every cue to peak at -1 dBFS", () => {
     const rate = 1000;
     const data = new Float32Array(3000);
     for (let i = 1000; i < data.length; i++) data[i] = Math.sin(i) * 0.05;
@@ -127,8 +128,16 @@ describe("ceremony audio cues", () => {
     const firstSound = out.findIndex((value) => Math.abs(value) > 0.004);
     expect(firstSound).toBeGreaterThanOrEqual(0);
     expect(firstSound).toBeLessThan(40);
-    expect(Math.max(...out.map((value) => Math.abs(value)))).toBeLessThanOrEqual(0.95);
-    expect(sound.prepareCue("reveal_bang", buffer)).toBe(buffer);
+    const peakOf = (samples) => samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    expect(peakOf(out)).toBeCloseTo(CEILING, 5);
+    // Other cues keep their timing (no trim) but get the same full-level peak.
+    const bang = sound.prepareCue("reveal_bang", buffer);
+    expect(bang.length).toBe(buffer.length);
+    expect(peakOf(bang.getChannelData(0))).toBeCloseTo(CEILING, 5);
+    // A cue already at the ceiling is used as it is.
+    const full = new Float32Array(100).map((_, i) => (i === 50 ? CEILING : 0));
+    const ready = { duration: 0.1, sampleRate: rate, length: 100, numberOfChannels: 1, getChannelData: () => full };
+    expect(sound.prepareCue("score_sound", ready)).toBe(ready);
   });
 
   it("plays one bang and the entire applause cue at the source speed", async () => {

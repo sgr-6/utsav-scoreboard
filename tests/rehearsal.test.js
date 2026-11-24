@@ -382,7 +382,7 @@ describe("rehearsal backend", () => {
 
     expect(view.config.countdownVideoVolume).toBe(1);
     expect(view.config.heartbeatVolume).toBe(0);
-    expect(view.config.bangVolume).toBe(0.8);
+    expect(view.config.bangVolume).toBe(1); // an invalid value falls back to the 100 % default
     expect(view.config.bangMuted).toBe(true);
     expect(view.config.applauseVolume).toBe(0.4);
     expect(view.config.applauseMuted).toBe(true);

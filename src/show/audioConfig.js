@@ -7,9 +7,9 @@
 export const AUDIO_VOLUME_DEFAULTS = {
   musicVolume: 1,
   countdownVideoVolume: 1,
-  heartbeatVolume: 0.8,
-  bangVolume: 0.8,
-  applauseVolume: 0.8,
+  heartbeatVolume: 1,
+  bangVolume: 1,
+  applauseVolume: 1,
 };
 
 export const AUDIO_MUTE_KEYS = ["musicMuted", "bangMuted", "applauseMuted"];

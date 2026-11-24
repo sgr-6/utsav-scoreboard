@@ -5,9 +5,8 @@ import {
   SPEAKER_PROFILES,
   createCompactHeartbeatChain,
   createCompactMaster,
-  harmonicCurve,
+  compactBeatBuffer,
   normalizeSpeakerProfile,
-  softClipCurve,
 } from "../src/fx/speakerProfile.js";
 import { createHeartbeatChain, createProfileHeartbeatChain } from "../src/stage/heartbeatChain.js";
 import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
@@ -64,62 +63,57 @@ describe("speaker profiles", () => {
     expect(config.speakerProfile).toBe("standard");
   });
 
-  it("soft clipper is transparent below its knee and never reaches full scale", () => {
-    const curve = softClipCurve(0.7, 2001);
-    const at = (x) => curve[Math.round(((x + 1) / 2) * 2000)];
-    expect(at(0)).toBeCloseTo(0, 6);
-    expect(at(0.5)).toBeCloseTo(0.5, 3);
-    expect(at(-0.5)).toBeCloseTo(-0.5, 3);
-    expect(at(1)).toBeLessThan(0.95);
-    expect(at(1)).toBeGreaterThan(0.9);
-    for (let i = 1; i < curve.length; i++) expect(curve[i]).toBeGreaterThanOrEqual(curve[i - 1]);
-  });
-
-  it("harmonic curve passes silence through and is monotonic", () => {
-    const curve = harmonicCurve(0.25, 2001);
-    expect(curve[1000]).toBeCloseTo(0, 6);
-    expect(curve[2000]).toBeCloseTo(1, 6);
-    for (let i = 1; i < curve.length; i++) expect(curve[i]).toBeGreaterThan(curve[i - 1]);
-    // Asymmetric, so it adds even harmonics: the negative side saturates harder.
-    expect(Math.abs(curve[0])).toBeGreaterThan(1);
-  });
-
-  it("compact master cuts sub-bass, limits and soft-clips before the speakers", () => {
+  it("compact master is a tone chain (sub cut, EQ, glue) with no clipper, ending at its target", () => {
     const ctx = new Ctx();
-    const master = createCompactMaster(ctx);
+    const target = ctx.createGain();
+    const master = createCompactMaster(ctx, target);
     const chain = reach(master.input);
-    expect(chain[chain.length - 1]).toBe(ctx.destination);
+    expect(chain[chain.length - 1]).toBe(target);
     const highpasses = chain.filter((n) => n.kind === "biquad" && n.type === "highpass");
     expect(highpasses).toHaveLength(COMPACT_MASTER.subCutStages);
     expect(highpasses.every((n) => n.frequency.value === COMPACT_MASTER.subCutHz)).toBe(true);
-    expect(chain).toContain(master.finalInput);
-    expect(master.finalInput.threshold.value).toBe(COMPACT_MASTER.limiter.threshold);
-    const shaper = chain.find((n) => n.kind === "shaper");
-    expect(shaper.outputs).toEqual([ctx.destination]);
-    expect(shaper.oversample).toBe("4x");
+    // The old soft clipper distorted every peak above -3 dBFS; nothing may reshape the wave.
+    expect(chain.some((n) => n.kind === "shaper")).toBe(false);
+    expect(chain.filter((n) => n.kind === "compressor")).toEqual([master.glue]);
+    expect(master.glue.attack.value).toBeGreaterThanOrEqual(0.02); // slow enough not to ripple bass
+    master.disconnect();
+    expect(reach(master.input)).not.toContain(target);
   });
 
-  it("compact heartbeat keeps the bell cut, adds harmonics and drives into the target", () => {
+  it("compact heartbeat plays the rebuilt beat through a level into the target", () => {
     const ctx = new Ctx();
+    ctx.createBuffer = (channels, length, sampleRate) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return { numberOfChannels: channels, length, sampleRate, getChannelData: (c) => data[c] };
+    };
     const target = ctx.createGain();
     const hb = createCompactHeartbeatChain(ctx, target);
-    const chain = reach(hb.input);
-    const bellCut = chain.filter((n) => n.kind === "biquad" && n.type === "lowpass" && n.frequency.value === COMPACT_HEARTBEAT.bellCutHz);
-    expect(bellCut).toHaveLength(COMPACT_HEARTBEAT.bellCutStages);
-    expect(chain.find((n) => n.kind === "shaper")).toBeTruthy();
-    expect(chain).toContain(hb.level);
+    expect(hb.input.outputs).toEqual([hb.level]);
     expect(hb.level.outputs).toEqual([target]);
     expect(hb.driveDb).toBe(COMPACT_HEARTBEAT.driveDb);
     expect(hb.profile).toBe("compact");
+    // No real-time saturator any more: that is what turned the beat into a buzz.
+    expect(reach(hb.input).some((n) => n.kind === "shaper" || n.kind === "compressor")).toBe(false);
+
+    const sr = 8000;
+    const original = new Float32Array(sr);
+    for (let i = 0; i < 800; i++) original[i] = Math.sin((2 * Math.PI * 60 * i) / sr) * Math.exp(-i / 300);
+    const source = { numberOfChannels: 1, length: sr, sampleRate: sr, getChannelData: () => original };
+    const rebuilt = hb.bufferFor(source);
+    expect(rebuilt.length).toBe(sr);
+    expect(hb.bufferFor(source)).toBe(rebuilt); // built once
+    expect(compactBeatBuffer(ctx, source)).toBe(rebuilt);
   });
 
-  it("standard heartbeat is the original path, now with a chosen output", () => {
+  it("standard heartbeat is only a volume control: bell cut and level are prepared offline", () => {
     const ctx = new Ctx();
     const target = ctx.createGain();
     const hb = createHeartbeatChain(ctx, target);
     expect(hb.profile).toBe("standard");
-    expect(reach(hb.input)).toContain(target);
-    expect(reach(hb.input).filter((n) => n.kind === "shaper")).toHaveLength(0);
+    expect(hb.input.outputs).toEqual([hb.level]);
+    expect(hb.level.outputs).toEqual([target]);
+    expect(hb.driveDb).toBe(0);
+    expect(reach(hb.input).some((n) => n.kind === "shaper" || n.kind === "compressor" || n.kind === "biquad")).toBe(false);
     expect(createProfileHeartbeatChain(ctx, "compact", target).profile).toBe("compact");
     expect(createProfileHeartbeatChain(ctx, "anything", target).profile).toBe("standard");
   });
@@ -131,6 +125,7 @@ describe("stage output routing", () => {
     savedCtx = sound.ctx;
     sound.ctx = new Ctx();
     sound.output = null;
+    sound.post = null;
     sound.outputCtx = null;
     sound.master = null;
     sound.routedProfile = null;
@@ -145,10 +140,12 @@ describe("stage output routing", () => {
     sound.speakerProfile = "standard";
   });
 
-  it("standard sends the stage output straight to the speakers, unchanged", () => {
+  it("standard sends the stage output straight to the limiter input, with no tone chain", () => {
     const out = sound.outputNode();
-    expect(out.outputs).toEqual([sound.ctx.destination]);
-    expect(sound.heartbeatOutput()).toBe(out);
+    expect(out.outputs).toEqual([sound.post]);
+    // No worklet support in this fake context: post goes straight to the speakers.
+    expect(sound.post.outputs).toEqual([sound.ctx.destination]);
+    expect(sound.heartbeatOutput()).toBe(sound.post);
   });
 
   it("switching profile re-routes the same output node, both ways", () => {
@@ -156,12 +153,34 @@ describe("stage output routing", () => {
     sound.setAudioConfig({ speakerProfile: "compact" });
     expect(sound.outputNode()).toBe(out);
     expect(out.outputs).toEqual([sound.master.input]);
-    expect(sound.heartbeatOutput()).toBe(sound.master.finalInput);
-    expect(reach(out)).toContain(sound.ctx.destination);
+    expect(reach(out)).toContain(sound.post);
+    // The heartbeat is already finished for its profile: it skips the tone chain.
+    expect(sound.heartbeatOutput()).toBe(sound.post);
 
     sound.setAudioConfig({ speakerProfile: "standard" });
-    expect(out.outputs).toEqual([sound.ctx.destination]);
+    expect(out.outputs).toEqual([sound.post]);
     expect(sound.master).toBe(null);
+  });
+
+  it("loads the safety limiter worklet and puts it between post and the speakers", async () => {
+    const ctx = new Ctx();
+    let loaded;
+    ctx.audioWorklet = { addModule: vi.fn(() => new Promise((resolve) => { loaded = resolve; })) };
+    const created = [];
+    vi.stubGlobal("AudioWorkletNode", class extends Node {
+      constructor(context, name, options) { super("worklet", context); created.push({ name, options }); }
+    });
+    sound.ctx = ctx;
+    sound.outputNode();
+    expect(ctx.audioWorklet.addModule).toHaveBeenCalledTimes(1);
+    expect(sound.post.outputs).toEqual([ctx.destination]); // until the worklet is ready
+    loaded();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(created[0].name).toBe("stage-limiter");
+    expect(created[0].options.outputChannelCount).toEqual([2]);
+    expect(sound.post.outputs).toEqual([sound.limiterNode]);
+    expect(sound.limiterNode.outputs).toEqual([ctx.destination]);
+    vi.unstubAllGlobals();
   });
 
   it("a new audio context gets its own output", () => {

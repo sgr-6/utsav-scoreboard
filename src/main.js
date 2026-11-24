@@ -14,7 +14,7 @@ import { GlitterEngine } from "./fx/glitter.js";
 import { launchConfetti } from "./fx/confetti.js";
 import { sound } from "./fx/audio.js";
 import { music } from "./fx/music.js";
-import { playHeartbeatPreview } from "./stage/countdownScene.js";
+import { playHeartbeatPreview, prepareHeartbeat } from "./stage/countdownScene.js";
 
 const appRoot = document.getElementById("app-root");
 const particleCanvas = document.getElementById("particle-canvas");
@@ -110,6 +110,7 @@ async function boot() {
       if (view.config.musicVolume !== undefined) music.setVolume(view.config.musicVolume);
       if (view.config.musicMuted !== undefined) music.setMuted(view.config.musicMuted);
       sound.setAudioConfig(view.config);
+      if (document.body.dataset.route === "/stage") prepareHeartbeat(view.config.speakerProfile);
     }
     if (surface) surface.render(view);
     if (view && view.config && view.config.appTitle) document.title = view.config.appTitle;

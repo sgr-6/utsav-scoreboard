@@ -14,7 +14,8 @@
  */
 
 import { sound } from "../fx/audio.js";
-import { createProfileHeartbeatChain, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
+import { createProfileHeartbeatChain, standardBeatBuffer, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
+import { compactBeatBuffer } from "../fx/speakerProfile.js";
 
 /** Backdrop kind of an event-type pack -> scene design. */
 export const SCENE_THEME_BY_KIND = { marigold: "folk", temple: "classical", classical: "classical", chalkboard: "teachers", metro: "retrometro" };
@@ -85,6 +86,17 @@ export function loadCueHeartbeat() {
   return heartbeatLoad;
 }
 
+/** Build the selected profile's beat before a countdown needs it (tens of ms of work). */
+export function prepareHeartbeat(profile = "standard") {
+  if (typeof AudioBuffer !== "function") return Promise.resolve(false);
+  return loadCueHeartbeat().then((beat) => {
+    if (!beat) return false;
+    if (profile === "compact") compactBeatBuffer(null, beat.buffer);
+    else standardBeatBuffer(null, beat.buffer);
+    return true;
+  }).catch(() => false);
+}
+
 /**
  * Sound check: the countdown's own heartbeat, through the same path and speaker profile as
  * a real countdown, one lub-dub per second. Resolves to a stop function, or null when the
@@ -104,11 +116,12 @@ export async function playHeartbeatPreview({ beats = 3 } = {}) {
   const chain = createProfileHeartbeatChain(ctx, sound.speakerProfile, target);
   const level = sound.muted ? 0 : Math.min(1, Math.max(0, Number(sound.heartbeatVolume) || 0));
   chain.level.gain.value = level * 10 ** (chain.driveDb / 20);
+  const playable = chain.bufferFor ? chain.bufferFor(beat.buffer) : beat.buffer;
   const now = ctx.currentTime + 0.05;
   const sources = [];
   for (let i = 0; i < beats; i++) {
     const source = ctx.createBufferSource();
-    source.buffer = beat.buffer;
+    source.buffer = playable;
     source.connect(chain.input);
     source.start(now + i);
     sources.push(source);
@@ -337,8 +350,8 @@ const DESIGNS = {
     },
     spin: [0.035, -0.05],
     ring: (c) => ({ color: c.primary, glow: c.accent, width: 6 }),
-    digit(g, text, size, c, pulse) {
-      g.font = `700 ${size}px "Cinzel", "Bevan", Georgia, serif`;
+    digit(g, text, size, c, pulse, family) {
+      g.font = family ? `400 ${size}px ${family}` : `700 ${size}px "Cinzel", "Bevan", Georgia, serif`;
       const grad = g.createLinearGradient(0, -size / 2, 0, size / 2);
       grad.addColorStop(0, "#fff7dd");
       grad.addColorStop(0.55, rgba(c.primary, 1));
@@ -516,8 +529,8 @@ const DESIGNS = {
     },
     spin: [0.12, 0],
     ring: (c) => ({ color: c.primary, glow: c.secondary, width: 8 }),
-    digit(g, text, size, c, pulse) {
-      g.font = `400 ${size * 0.92}px "Audiowide", "Bevan", sans-serif`;
+    digit(g, text, size, c, pulse, family) {
+      g.font = family ? `400 ${size * 0.92}px ${family}` : `400 ${size * 0.92}px "Audiowide", "Bevan", sans-serif`;
       // Neon tube: wide blue glow, lime tube, white-hot core.
       g.shadowColor = rgba(c.secondary, 1);
       g.shadowBlur = size * (0.1 + 0.12 * pulse);
@@ -535,9 +548,12 @@ const DESIGNS = {
 
 /* ------------------------------------------------------------------ the player */
 
-export function createCountdownScene(container, { pack = null, loadHeartbeat = () => Promise.resolve(null) } = {}) {
+/* font: "bevan" draws every theme's numbers in the Teacher's Dance lettering (stageFonts.js);
+   "theme" keeps each design's own face. */
+export function createCountdownScene(container, { pack = null, loadHeartbeat = () => Promise.resolve(null), font = "theme" } = {}) {
   const themeName = sceneThemeFor(pack);
   const design = DESIGNS[themeName];
+  const digitFamily = font === "bevan" && design.font !== "Bevan" ? '"Bevan", Georgia, serif' : null;
   const palette = {
     primary: "#ffd23f", secondary: "#e01e5a", accent: "#ffd76d", ink: "#fff8ea", deep: "#160a14",
     ...(pack?.palette || {}),
@@ -572,10 +588,13 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
   let stopping = false;
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  const elapsedSec = () => {
+  // Signed: negative while the scene is prepared ahead of its start (the stage's dip to
+  // black from the intro), so the first beat is scheduled for the real start, not now.
+  const rawElapsedSec = () => {
     const at = paused && pausedAt ? pausedAt : Date.now();
-    return Math.max(0, (at - startedAt) / 1000);
+    return (at - startedAt) / 1000;
   };
+  const elapsedSec = () => Math.max(0, rawElapsedSec());
 
   /* -------------------------------------------------------------- audio */
 
@@ -632,7 +651,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
   function scheduleBeats() {
     if (!chain || !beat || paused || finished || revealed) return;
-    const elapsed = elapsedSec();
+    const elapsed = rawElapsedSec();
     const key = Math.round(elapsed * 10);
     if (key === plannedFrom && beatSources.length) return;
     stopBeats();
@@ -640,7 +659,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     const now = chain.ctx.currentTime;
     for (const { delay, offset } of beatPlan(elapsed, totalSec, beat.onsetSec)) {
       const source = chain.ctx.createBufferSource();
-      source.buffer = beat.buffer;
+      source.buffer = chain.bufferFor ? chain.bufferFor(beat.buffer) : beat.buffer;
       source.connect(chain.input);
       source.start(now + delay, offset);
       beatSources.push(source);
@@ -762,7 +781,9 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     if (!g) return;
     const { w, h, s } = fit();
     const state = countdownState(elapsedSec(), totalSec);
-    const pulse = pulseAt(state.sinceBeat);
+    // Before the start: a calm first number (no thump, no ripple) that comes alive on time.
+    const waiting = rawElapsedSec() < 0;
+    const pulse = waiting ? 0 : pulseAt(state.sinceBeat);
     const time = reduced ? 0 : state.t;
 
     design.background(g, w, h, s, palette, time);
@@ -785,7 +806,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     g.drawImage(ornament, -ornamentSize / 2, -ornamentSize / 2);
     g.restore();
 
-    drawRipples(g, w, h, s, state);
+    if (!waiting) drawRipples(g, w, h, s, state);
 
     // The sweep around the number fills once per second, so it closes on every beat.
     g.save();
@@ -805,7 +826,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     g.scale(thump, thump);
     g.textAlign = "center";
     g.textBaseline = "middle";
-    design.digit(g, String(state.digit), 300 * s, palette, pulse);
+    design.digit(g, String(state.digit), 300 * s, palette, pulse, digitFamily);
     g.restore();
 
     // A short flash into the bang as the countdown ends.
@@ -919,6 +940,21 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     retryPlayback() {
       if (finished) return;
       syncAudio();
+    },
+
+    /** Move the start to the server's exact time (a prepared scene is a few ms off). */
+    retime(nextStartedAt, durationMs) {
+      const next = Number(nextStartedAt);
+      if (finished || !Number.isFinite(next)) return;
+      const total = Number(durationMs) > 0 ? Math.max(0.5, Number(durationMs) / 1000) : totalSec;
+      if (next === startedAt && total === totalSec) return;
+      if (paused && pausedAt) pausedAt += next - startedAt;
+      startedAt = next;
+      totalSec = total;
+      if (!paused) {
+        stopBeats();
+        scheduleBeats();
+      }
     },
 
     isActive() {

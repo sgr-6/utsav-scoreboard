@@ -6,6 +6,11 @@
 
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
 import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
+import { CEILING } from "./stageLimiter.js";
+import limiterUrl from "./stageLimiter.js?url";
+
+/* Where the show starts each cue file (seconds); the level is measured from there. */
+export const CUE_PLAY_FROM_SEC = { score_sound: 0.2, score_sound_total: 0.1, reveal_bang_final: 2.45 };
 
 class SoundEffects {
   constructor() {
@@ -13,10 +18,13 @@ class SoundEffects {
     this.muted = false;
 
     // Every stage sound (cues, music, effects) connects to one output node per audio
-    // context. The speaker profile only re-routes that node: straight to the speakers
-    // ("standard", the original sound) or through the compact master chain.
+    // context. The speaker profile only re-routes that node: straight on ("standard") or
+    // through the compact master chain. Both then reach `post`, which feeds the look-ahead
+    // safety limiter (stageLimiter.js) and the speakers.
     this.speakerProfile = DEFAULT_SPEAKER_PROFILE;
     this.output = null;
+    this.post = null;
+    this.limiterNode = null;
     this.outputCtx = null;
     this.master = null;
     this.routedProfile = null;
@@ -38,17 +46,17 @@ class SoundEffects {
     this.hitVerbGain = null;
     this.noise = null;
 
-    // Ceremony cues (bang, applause, heartbeat) each have their own gain bus behind one
-    // shared limiter, so the countdown mute never silences a score reveal.
+    // Ceremony cues (bang, applause, heartbeat) each have their own gain bus into one mix
+    // point, so the countdown mute never silences a score reveal.
     this.cueLimiter = null;
     this.bangBus = null;
     this.applauseBus = null;
     this.heartbeatBus = null;
-    this.bangVolume = 0.8;
+    this.bangVolume = 1;
     this.bangMuted = false;
-    this.applauseVolume = 0.8;
+    this.applauseVolume = 1;
     this.applauseMuted = false;
-    this.heartbeatVolume = 0.8;
+    this.heartbeatVolume = 1;
     this.countdownVideoVolume = 1;
     this.cueBuffers = new Map();
     this.cueLoading = new Map();
@@ -70,18 +78,44 @@ class SoundEffects {
     if (!this.ctx) return null;
     if (this.outputCtx !== this.ctx || !this.output) {
       this.output = this.ctx.createGain();
+      this.post = this.ctx.createGain();
+      this.post.connect(this.ctx.destination);
       this.outputCtx = this.ctx;
       this.master = null;
+      this.limiterNode = null;
       this.routedProfile = null;
+      this.loadLimiter(this.ctx);
     }
     this.routeOutput();
     return this.output;
   }
 
-  /** Finished sources (the compact heartbeat) go straight to the final limiter. */
+  /** The heartbeat is already finished for its profile: it skips the compact tone chain. */
   heartbeatOutput() {
-    const output = this.outputNode();
-    return this.master ? this.master.finalInput : output;
+    this.outputNode();
+    return this.post;
+  }
+
+  /* The safety limiter runs as an AudioWorklet. Until it is ready (a few ms after the
+     context starts) post goes straight to the speakers; every source is already set to
+     peak at -1 dBFS on its own, so only overlapping sounds could need it. */
+  loadLimiter(ctx) {
+    if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function" || typeof AudioWorkletNode !== "function") return;
+    ctx.audioWorklet.addModule(limiterUrl).then(() => {
+      if (this.outputCtx !== ctx || this.limiterNode) return;
+      const node = new AudioWorkletNode(ctx, "stage-limiter", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: "explicit",
+        channelInterpretation: "speakers",
+      });
+      this.post.disconnect();
+      this.post.connect(node);
+      node.connect(ctx.destination);
+      this.limiterNode = node;
+    }).catch((err) => console.warn("[stage audio] Safety limiter unavailable:", err));
   }
 
   routeOutput() {
@@ -93,15 +127,15 @@ class SoundEffects {
     }
     if (this.speakerProfile === "compact") {
       try {
-        this.master = createCompactMaster(this.ctx);
+        this.master = createCompactMaster(this.ctx, this.post);
         this.output.connect(this.master.input);
       } catch {
         // A browser without these nodes still plays the original sound.
         this.master = null;
-        this.output.connect(this.ctx.destination);
+        this.output.connect(this.post);
       }
     } else {
-      this.output.connect(this.ctx.destination);
+      this.output.connect(this.post);
     }
     this.routedProfile = this.speakerProfile;
   }
@@ -134,12 +168,9 @@ class SoundEffects {
   ensureCueBuses() {
     if (!this.ctx) return null;
     if (!this.cueLimiter) {
-      this.cueLimiter = this.ctx.createDynamicsCompressor();
-      this.cueLimiter.threshold.value = -6;
-      this.cueLimiter.knee.value = 8;
-      this.cueLimiter.ratio.value = 8;
-      this.cueLimiter.attack.value = 0.003;
-      this.cueLimiter.release.value = 0.25;
+      // A plain mix point now (it was a -6 dB compressor that squashed every hit): each cue
+      // already peaks at -1 dBFS, and overlaps are caught by the stage safety limiter.
+      this.cueLimiter = this.ctx.createGain();
       this.cueLimiter.connect(this.outputNode());
     }
     const makeBus = (level) => {
@@ -213,39 +244,41 @@ class SoundEffects {
   }
 
   /**
-   * Applause is delivered as a raw recording: drop the lead-in silence and bring its
-   * loudness in line with the mastered ceremony cues. RMS-matched, then peak-capped.
+   * Every cue is set to peak at exactly -1 dBFS (the stage ceiling) over the part the show
+   * plays, so at 100 % volume it is as loud as it can be without the safety limiter ever
+   * acting on it: a plain gain change, no compression, no distortion. The applause recording
+   * also loses its lead-in silence.
    */
   prepareCue(name, buffer) {
-    if (name !== "applause" || !buffer || typeof buffer.getChannelData !== "function" || !this.ctx) return buffer;
+    if (!buffer || typeof buffer.getChannelData !== "function" || !this.ctx) return buffer;
     const channels = [];
     for (let c = 0; c < buffer.numberOfChannels; c++) channels.push(buffer.getChannelData(c));
     const length = buffer.length;
     if (!length || !channels.length) return buffer;
+    const sampleRate = buffer.sampleRate || this.ctx.sampleRate;
 
-    const silence = 0.004;
-    let firstSound = -1;
+    let trimStart = 0;
+    if (name === "applause") {
+      const silence = 0.004;
+      let firstSound = -1;
+      for (let i = 0; i < length && firstSound < 0; i++) {
+        for (const data of channels) if (Math.abs(data[i]) > silence) { firstSound = i; break; }
+      }
+      if (firstSound < 0) return buffer;
+      trimStart = Math.max(0, firstSound - Math.round(sampleRate * 0.02));
+    }
+
+    const playedFrom = Math.min(length - 1, trimStart + Math.round((CUE_PLAY_FROM_SEC[name] || 0) * sampleRate));
     let peak = 0;
-    let sum = 0;
-    for (let i = 0; i < length; i++) {
-      let heard = false;
-      for (const data of channels) {
+    for (const data of channels) {
+      for (let i = playedFrom; i < length; i++) {
         const value = Math.abs(data[i]);
         if (value > peak) peak = value;
-        sum += value * value;
-        if (value > silence) heard = true;
       }
-      if (heard && firstSound < 0) firstSound = i;
     }
-    if (firstSound < 0) return buffer;
-
-    const sampleRate = buffer.sampleRate || this.ctx.sampleRate;
-    const trimStart = Math.max(0, firstSound - Math.round(sampleRate * 0.02));
-    const rms = Math.sqrt(sum / (length * channels.length));
-    let gain = rms > 0.0001 ? 0.14 / rms : 1;
-    gain = Math.min(Math.max(gain, 0.35), 3.5);
-    if (peak * gain > 0.95) gain = 0.95 / peak;
-    if (trimStart === 0 && Math.abs(gain - 1) < 0.02) return buffer;
+    if (peak <= 0) return buffer;
+    const gain = CEILING / peak;
+    if (trimStart === 0 && Math.abs(gain - 1) < 0.001) return buffer;
 
     const out = this.ctx.createBuffer(channels.length, length - trimStart, sampleRate);
     for (let c = 0; c < channels.length; c++) {
@@ -297,23 +330,23 @@ class SoundEffects {
     const level = Math.min(Math.max(gain, 0), 1);
 
     if (kind === "start") {
-      return this.playCueTo("bang", "reveal_bang", { volume: level * 0.9, isCurrent }).then((node) => {
+      return this.playCueTo("bang", "reveal_bang", { volume: level, isCurrent }).then((node) => {
         if (!isCurrent()) return false;
         if (!node) this.playRevealRiser(1.85);
         return !node;
       });
     }
     if (kind === "burst") {
-      return this.playCueTo("bang", "reveal_bang_final", { volume: level, offset: 2.45, isCurrent }).then((node) => {
+      return this.playCueTo("bang", "reveal_bang_final", { volume: level, offset: CUE_PLAY_FROM_SEC.reveal_bang_final, isCurrent }).then((node) => {
         if (!node && isCurrent()) this.playRevealHit(1.4 * gain);
       });
     }
     if (kind === "total") {
-      return this.playCueTo("bang", "score_sound_total", { volume: level, offset: 0.1, isCurrent }).then((node) => {
+      return this.playCueTo("bang", "score_sound_total", { volume: level, offset: CUE_PLAY_FROM_SEC.score_sound_total, isCurrent }).then((node) => {
         if (!node && isCurrent()) this.playRevealHit(1.4 * gain);
       });
     }
-    return this.playCueTo("bang", "score_sound", { volume: level, offset: 0.2, isCurrent }).then((node) => {
+    return this.playCueTo("bang", "score_sound", { volume: level, offset: CUE_PLAY_FROM_SEC.score_sound, isCurrent }).then((node) => {
       if (!node && isCurrent()) this.playRevealHit(1 * gain);
     });
   }

@@ -105,11 +105,12 @@ describe("music library settings", () => {
     expect(trackGain(null, null, { trimDb: 0 })).toBe(1);
   });
 
-  it("only normalizes loudness when it was actually measured", () => {
-    const settings = { trimDb: 0 };
-    expect(trackGain(manifest, { loudnessLufs: null }, settings)).toBe(1);
-    expect(trackGain(manifest, { loudnessLufs: -26 }, settings)).toBeCloseTo(10 ** 0.5, 3);
-    expect(trackGain(manifest, { loudnessLufs: -26 }, { trimDb: -6 })).toBeCloseTo(10 ** 0.2, 3);
+  it("applies only the operator's trim: the player already sets every track to full level", () => {
+    // The old -16 LUFS target turned loud masters down (the standby loop by 10.4 dB).
+    expect(trackGain(manifest, { loudnessLufs: -5.6 }, { trimDb: 0 })).toBe(1);
+    expect(trackGain(manifest, { loudnessLufs: -26 }, { trimDb: 0 })).toBe(1);
+    expect(trackGain(manifest, { loudnessLufs: null }, { trimDb: -6 })).toBeCloseTo(10 ** (-6 / 20), 6);
+    expect(trackGain(manifest, {}, { trimDb: 3 })).toBeCloseTo(10 ** (3 / 20), 6);
   });
 });
 

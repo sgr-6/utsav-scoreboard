@@ -14,6 +14,7 @@ import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
+import { isStageFont, normalizeStageFonts } from "../show/stageFonts.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
 
 const REHEARSAL_PINS = { operator: "0000", scorer: "1111" };
@@ -23,7 +24,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-  "speakerProfile",
+  "speakerProfile", "revealFestCaption",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -35,6 +36,8 @@ function seedState() {
     stageTypography: fresh.config.stageTypography === "original" ? "original" : "cinematic",
     sequenceSeconds: normalizeSequenceSeconds(fresh.config.sequenceSeconds),
     metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
+    stageFonts: normalizeStageFonts(fresh.config.stageFonts),
+    revealFestCaption: fresh.config.revealFestCaption !== false,
     speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
     themeNames: normalizeThemeNames(fresh.config.themeNames),
@@ -349,6 +352,15 @@ export function createMemoryAdapter() {
       if (Object.hasOwn(patch || {}, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
         return fail('Stage typography must be "cinematic" or "original".');
       }
+      if (Object.hasOwn(patch || {}, "stageFonts")) {
+        const fonts = patch.stageFonts;
+        if (!fonts || typeof fonts !== "object" || Array.isArray(fonts) || Object.values(fonts).some((font) => !isStageFont(font))) {
+          return fail('Stage font must be "bevan" or "theme" for each theme.');
+        }
+      }
+      if (Object.hasOwn(patch || {}, "revealFestCaption") && typeof patch.revealFestCaption !== "boolean") {
+        return fail("The score screen caption setting must be on or off.");
+      }
       if (Object.hasOwn(patch || {}, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
         return fail(`Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
       }
@@ -364,6 +376,7 @@ export function createMemoryAdapter() {
       }
       Object.assign(state.config, next);
       state.config.sequenceSeconds = normalizeSequenceSeconds(state.config.sequenceSeconds);
+      if (patch.stageFonts !== undefined) state.config.stageFonts = normalizeStageFonts({ ...state.config.stageFonts, ...patch.stageFonts });
       if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(state.config.themeNames, patch.themeNames);
       if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(state.config.musicLibrary, patch.musicLibrary);
       normalizeAudioConfigPatch(state.config, next);
