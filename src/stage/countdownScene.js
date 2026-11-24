@@ -24,6 +24,8 @@ export function sceneThemeFor(pack) {
 }
 
 export const SCENE_TIMING = {
+  revealDissolveMs: 650,  // the final flash dissolves into the score screen (no hard cut)
+  beatFadeSec: 0.06,      // a heartbeat cut short (stop, abort) fades instead of clicking
   dubSec: 0.3,            // the heartbeat's lub-dub spacing (the film's own beat)
   rippleLifeSec: 1.7,     // how long a ripple travels outward before it fades
   bloomSec: 0.28,         // the final flash into the bang
@@ -590,7 +592,9 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
   // Signed: negative while the scene is prepared ahead of its start (the stage's dip to
   // black from the intro), so the first beat is scheduled for the real start, not now.
+  let holdFinal = false;    // revealing: keep drawing the countdown's last frame (the full flash)
   const rawElapsedSec = () => {
+    if (holdFinal) return totalSec;
     const at = paused && pausedAt ? pausedAt : Date.now();
     return (at - startedAt) / 1000;
   };
@@ -641,9 +645,23 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     scheduleBeats();
   }
 
-  function stopBeats() {
+  /* fadeSec > 0 when a beat may be cut mid-sound (reveal, abort, tear-down, pause): the whole
+     heartbeat input fades out first, so it ends smoothly instead of clicking. Re-planning (a
+     profile switch, retime) stops at once: its next beat may start within the fade. */
+  function stopBeats({ fadeSec = 0 } = {}) {
+    const ctx = chain?.ctx;
+    const input = chain?.input;
+    const fading = fadeSec > 0 && ctx && input?.gain && beatSources.length;
+    const at = fading ? ctx.currentTime + fadeSec : 0;
+    if (fading) {
+      const now = ctx.currentTime;
+      input.gain.cancelScheduledValues(now);
+      input.gain.setValueAtTime(input.gain.value, now);
+      input.gain.linearRampToValueAtTime(0, at);
+      input.gain.setValueAtTime(1, at + 0.02);
+    }
     for (const source of beatSources) {
-      try { source.stop(); } catch { /* already ended */ }
+      try { source.stop(at); } catch { /* already ended */ }
     }
     beatSources = [];
     plannedFrom = null;
@@ -853,7 +871,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     finished = true;
     offProfileChange?.();
     stopLoop();
-    stopBeats();
+    stopBeats({ fadeSec: SCENE_TIMING.beatFadeSec });
     watchedCtx?.removeEventListener?.("statechange", onContextState);
     watchedCtx = null;
     layer.hidden = true;
@@ -901,18 +919,42 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       return true;
     },
 
+    /* The countdown ends: hold its last frame (the flash at full) and dissolve it into the
+       score screen, which fades in underneath. The stage's bang marks the moment. */
     reveal() {
       if (finished || revealed) return;
       revealed = true;
-      stopBeats();
-      // The reveal owns the screen from this frame (the stage's bang marks the moment).
-      teardown();
+      stopBeats({ fadeSec: SCENE_TIMING.beatFadeSec });
+      if (layer.hidden) {
+        teardown();
+        return;
+      }
+      holdFinal = true;
+      frame = null;
+      draw();
+      stopLoop();
+      layer.style.transition = `opacity ${SCENE_TIMING.revealDissolveMs}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+      void layer.offsetWidth; // start the transition from the drawn frame
+      layer.style.opacity = "0";
+      setTimeout(() => { if (!finished) teardown(); }, SCENE_TIMING.revealDissolveMs + 60);
+    },
+
+    /** Keep a stage element (the team rail) on this layer so it dissolves with the picture. */
+    carry(element) {
+      if (!element || finished) return;
+      const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+      if (style) {
+        element.style.transform = style.transform;
+        element.style.opacity = style.opacity;
+      }
+      element.style.animation = "none";
+      layer.appendChild(element);
     },
 
     abort() {
       if (finished) return;
       stopping = true;
-      stopBeats();
+      stopBeats({ fadeSec: SCENE_TIMING.beatFadeSec * 2 });
       layer.style.transition = "opacity 300ms ease";
       layer.style.opacity = "0";
       setTimeout(() => { if (!finished) teardown(); }, 330);
@@ -925,7 +967,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       if (value) {
         pausedAt = Date.now();
         paused = true;
-        stopBeats();
+        stopBeats({ fadeSec: SCENE_TIMING.beatFadeSec });
         stopLoop();
         draw();
       } else {

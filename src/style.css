@@ -505,7 +505,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: absolute; inset: 0; display: block;
   width: 100%; height: 100%;
   pointer-events: none; z-index: 13;
-  opacity: var(--pk-border-intensity, 0.8);
+  /* Full strength (owner, 25 Nov 2026: "increase border opacity"); it was each theme's 80-90 %. */
+  opacity: 1;
   user-select: none; -webkit-user-drag: none;
 }
 
@@ -639,7 +640,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-orbit { top: 53%; opacity: .35; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-rays { opacity: .04; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-grain { opacity: .025; }
-.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .5; }
+.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .9; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-floor { bottom: 15%; }
 .stage-scene > .cinematic-intro { padding: 0; animation: none; }
 .cinema-header {
@@ -839,16 +840,12 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   text-shadow: 0 0 calc(2px * var(--stage-scale)) #0B0B0F, 0 0 calc(12px * var(--stage-scale)) rgba(182, 255, 59, 0.8), 0 0 calc(34px * var(--stage-scale)) rgba(182, 255, 59, 0.45);
 }
 .stage-root:is([data-backdrop="chalkboard"], [data-backdrop="metro"]) .phase-reveal .np-team { color: var(--pk-ink); }
-/* TEACHER'S DANCE on the score screen matches the score badge: its maroon lettering on its gold
-   band (maroon alone would vanish into the dark green board). */
-.stage-root[data-backdrop="chalkboard"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event {
-  padding: calc(2px * var(--stage-scale)) calc(34px * var(--stage-scale));
-  border-radius: calc(12px * var(--stage-scale));
-  background: linear-gradient(180deg, #f6d77a 0%, #E8B84A 55%, #d39d2f 100%);
-  border: calc(2px * var(--stage-scale)) solid #5d0f12;
-  box-shadow: 0 calc(8px * var(--stage-scale)) calc(24px * var(--stage-scale)) rgba(0, 0, 0, 0.45);
+/* TEACHER'S DANCE on the score screen in the score badge's maroon, with no band behind it (owner,
+   25 Nov 2026). A thin outline in the badge's gold keeps the dark letters legible on the green board. */
+.stage-root[data-backdrop="chalkboard"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event-label {
+  color: #5d0f12;
+  text-shadow: calc(2px * var(--stage-scale)) calc(0px * var(--stage-scale)) 0 #f3cf6c, calc(-2px * var(--stage-scale)) calc(0px * var(--stage-scale)) 0 #f3cf6c, calc(0px * var(--stage-scale)) calc(2px * var(--stage-scale)) 0 #f3cf6c, calc(0px * var(--stage-scale)) calc(-2px * var(--stage-scale)) 0 #f3cf6c, calc(1.4px * var(--stage-scale)) calc(1.4px * var(--stage-scale)) 0 #f3cf6c, calc(-1.4px * var(--stage-scale)) calc(1.4px * var(--stage-scale)) 0 #f3cf6c, calc(1.4px * var(--stage-scale)) calc(-1.4px * var(--stage-scale)) 0 #f3cf6c, calc(-1.4px * var(--stage-scale)) calc(-1.4px * var(--stage-scale)) 0 #f3cf6c, 0 0 calc(22px * var(--stage-scale)) rgba(243, 207, 108, 0.45);
 }
-.stage-root[data-backdrop="chalkboard"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event-label { color: #5d0f12; text-shadow: none; }
 .intro-stickers { position: absolute; inset: 0; pointer-events: none; z-index: 12; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s; }
 .intro-stickers.is-active { opacity: 1; visibility: visible; transition-delay: 0s; }
 .intro-sticker-stage { position: absolute; top: 50%; left: 50%; width: calc(1920px * var(--stage-scale)); height: calc(1080px * var(--stage-scale)); transform: translate(-50%, -50%); }
@@ -996,19 +993,19 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 @keyframes cardLand { from { opacity: 0; } to { opacity: 1; } }
 .sr-card-face {
   position: relative; display: flex; align-items: center; justify-content: space-between; gap: calc(26px * var(--stage-scale));
-  min-width: calc(404px * var(--stage-scale)); padding: calc(13px * var(--stage-scale)) calc(30px * var(--stage-scale));
+  min-width: calc(470px * var(--stage-scale)); padding: calc(13px * var(--stage-scale)) calc(30px * var(--stage-scale));
   border-radius: calc(17px * var(--stage-scale)); background: var(--bg-card);
   border: 1px solid var(--pk-glow); box-shadow: 0 calc(18px * var(--stage-scale)) calc(60px * var(--stage-scale)) rgba(0, 0, 0, 0.6);
   border-top: 2px solid; border-top-left-radius: 0; border-top-right-radius: 0;
   border-image: linear-gradient(90deg, transparent, var(--pk-border-mid, #f7d774) 25%, var(--pk-border-light, #fff7d6) 50%, var(--pk-border-mid, #f7d774) 75%, transparent) 1;
 }
-.sr-judge { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: calc(29px * var(--stage-scale)); color: var(--pk-ink); }
+.sr-judge { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: calc(38px * var(--stage-scale)); color: var(--pk-ink); white-space: nowrap; }
 .sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
 .sr-total {
   position: relative; display: flex; flex-direction: column; align-items: center;
-  width: calc(520px * var(--stage-scale));
+  width: calc(540px * var(--stage-scale));
 }
 @keyframes totalSlam { 0% { opacity: 1; transform: scale(1.12); } 35% { transform: scale(0.96); } 100% { opacity: 1; transform: scale(1); } }
 
@@ -1029,7 +1026,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .sr-total-value {
   position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
   text-align: center; color: #5d0f12;
-  font-family: var(--font-digital); font-weight: 900; font-size: calc(148px * var(--stage-scale)); line-height: 1;
+  font-family: var(--font-digital); font-weight: 400; font-size: calc(128px * var(--stage-scale)); line-height: 1;
 }
 /* Supplied badge artwork (Teacher's Dance): its white score window is only ~40% of the badge
    and has FINAL SCORE baked into its top, so the badge is larger and the total smaller and lower. */

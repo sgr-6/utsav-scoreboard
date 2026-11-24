@@ -74,6 +74,14 @@ The intro dips to black before the countdown (`src/stage/introDip.js`). In an Au
 - **Standby:** the Swamiji portrait is about 15 % larger.
 - **Replay a scored team:** select a team that already has a published score (from the running order) and the run button reads **Replay show (saved score)**. It runs that team's full show again with its published result; no score is re-entered, re-locked or republished. **Replay this team** also works from Standby for such a team. To change a published score, use Re-open scoring as before.
 
+### Countdown to score screen, sound fades, reset and reconnecting
+
+- **Countdown → score screen:** the countdown holds its final flash and dissolves into the score screen over 0.65 s (the score screen fades in underneath, the team rail fades with the countdown, the final bang lands on the switch). No hard cut.
+- **Sound fades:** nothing starts or stops with a click. Every cue starts with a 6 ms fade-in; the reveal riser fades out over its last 0.12 s where it is cut; leaving the score screen fades the remaining cues over 0.25 s (the applause tail still finishes); a pause fades cues out and back in over 40 ms; a heartbeat cut short (pause, abort, standby) fades over 60-120 ms. Music fades with the intro's dip to black and returns with Standby, as before.
+- **Score badge:** the lettering band is about twice as wide, so the theme name and BGS UTSAV 2026 are set much larger; the judge labels are 38 px.
+- **Reset:** Reset whole show is in the top bar (it still asks to confirm); Hold to reset team is in the main row next to Go to Standby (still a 1.5 s hold).
+- **After a server restart:** sign-ins live in the server's memory, so a restart forgets them. An open control panel (or judge screen) now notices and returns to the PIN screen with "The show server restarted. Sign in again" instead of showing "online" with empty scores and refusing every action. The server pings every 25 s and screens reopen a link that has been silent for a minute, so a sleeping phone or a Wi-Fi blip reconnects by itself.
+
 ### Stage audio level (both speaker setups)
 
 Every stage sound is set to peak at exactly −1 dBFS at 100 % volume, measured from the decoded audio: cues over the part the show plays (`prepareCue`), music tracks as they are decoded (`normalizePeak` in `src/fx/music.js`), and the heartbeat when it is prepared. That is a plain gain change, so it adds no distortion. The per-track **trim** in the music library still applies on top (the old −16 LUFS target, which turned the mastered standby loop down by 10.4 dB, is gone). The volume sliders default to 100 %; at 80 % everything is 1.9 dB quieter.

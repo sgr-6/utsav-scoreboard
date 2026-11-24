@@ -67,6 +67,7 @@ export function createControl({ root, backend, onRequireReload }) {
           <div class="head-tools">
             <select class="mode-select" aria-label="Backend mode"></select>
             <a class="btn btn-ghost" href="#/stage" target="_blank" rel="noopener">Open stage</a>
+            <button class="btn btn-danger" data-act="reset-all" title="Clears every entered score and published result. Asks to confirm.">Reset whole show</button>
             <button class="btn btn-ghost" data-act="logout">Sign out</button>
           </div>
         </header>
@@ -97,6 +98,10 @@ export function createControl({ root, backend, onRequireReload }) {
           <button class="btn" data-act="pause">Pause</button>
           <button class="btn" data-act="${ACTION.REPLAY_SHOW}">Replay this team</button>
           <button class="btn btn-danger" data-act="${ACTION.BACK_TO_STANDBY}">Go to Standby</button>
+          <button class="btn btn-danger btn-hold" type="button" data-hold="${ACTION.RESET_ENTRY}" title="Press and hold for 1.5 s">
+            <span class="hold-fill" aria-hidden="true"></span>
+            <span class="hold-label">Hold to reset team</span>
+          </button>
           <span class="auto-show-status" aria-live="polite"></span>
         </section>
         <p class="sound-check-hint">Confirm all scores, then run once: <span class="sequence-plan-text"></span>. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. A team that already has a score can be selected again at any time and replayed with that same score. Click once anywhere on the stage screen before the show so it can play sound.</p>
@@ -111,10 +116,6 @@ export function createControl({ root, backend, onRequireReload }) {
           <button class="btn" data-act="${ACTION.SKIP}">Skip</button>
           <button class="btn btn-accent" data-act="${ACTION.REVEAL_NOW}">Reveal scores</button>
           <button class="btn" data-act="${ACTION.REOPEN_SCORING}">Re-open scoring</button>
-          <button class="btn btn-danger btn-hold" type="button" data-hold="${ACTION.RESET_ENTRY}" title="Press and hold for 1.5 s">
-            <span class="hold-fill" aria-hidden="true"></span>
-            <span class="hold-label">Hold to reset entry</span>
-          </button>
           <label class="force-toggle"><input type="checkbox" data-act="force" /> Force manual reveal (ignore missing scores)</label>
           </section>
         </details>
@@ -191,7 +192,6 @@ export function createControl({ root, backend, onRequireReload }) {
               <a class="btn btn-ghost" data-act="export" href="#">Export CSV</a>
               <a class="btn btn-ghost" data-act="backup" href="#">Download backup (JSON)</a>
               <button class="btn btn-ghost" data-act="print">Print standings (PDF)</button>
-              <button class="btn btn-danger" data-act="reset-all">Reset whole show</button>
             </div>
           </section>
         </main>
@@ -1151,6 +1151,13 @@ export function createControl({ root, backend, onRequireReload }) {
     label.textContent = status;
   });
 
+  // The show server restarted (it forgets sign-ins): back to the PIN screen, with the reason.
+  const offAuthLost = backend.onAuthLost?.(() => {
+    showGate();
+    gateError.hidden = false;
+    gateError.textContent = "The show server restarted. Sign in again with the operator PIN.";
+  });
+
   if (backend.isAuthenticated() && backend.getRole() === "operator") showPanel();
   else showGate();
 
@@ -1160,6 +1167,7 @@ export function createControl({ root, backend, onRequireReload }) {
       if (!body.hidden) paint();
     },
     destroy() {
+      offAuthLost?.();
       cancelHold();
       clearTimeout(networkTimer);
       clearTimeout(audioTimer);

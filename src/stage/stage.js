@@ -541,7 +541,10 @@ export function createStage({ root, backend, fx, sound }) {
       </div>`;
     }
     const text = String(label || "").trim();
-    const arcSize = text.length > 15 ? 27 : text.length > 11 ? 32 : 36;
+    // 25 Nov 2026 (owner: "the text utsav is very small"): the lettering band is about twice
+    // as wide (radius 178-256, was 196-236) with a slimmer patterned rim, so the theme name and
+    // BGS UTSAV 2026 are set much larger. Baselines sit so each line is centred in the band.
+    const arcSize = text.length > 15 ? 40 : text.length > 11 ? 44 : 48;
     return `
       <svg class="score-badge-art" viewBox="0 0 600 600" aria-hidden="true">
         <defs>
@@ -555,26 +558,26 @@ export function createStage({ root, backend, fx, sound }) {
             <path d="M15 3 L27 15 L15 27 L3 15 Z" fill="#c37405"/>
             <path d="M15 9 L21 15 L15 21 L9 15 Z" fill="#ffd23f"/>
           </pattern>
-          <path id="scoreTopArc" d="M 96 300 A 204 204 0 1 1 504 300"/>
-          <path id="scoreInnerArc" d="M 162 300 A 138 138 0 1 1 438 300"/>
-          <path id="scoreBottomArc" d="M 72 300 A 228 228 0 0 0 528 300"/>
+          <path id="scoreTopArc" d="M 98 300 A 202 202 0 1 1 502 300"/>
+          <path id="scoreInnerArc" d="M 154 300 A 146 146 0 1 1 446 300"/>
+          <path id="scoreBottomArc" d="M 69 300 A 231 231 0 0 0 531 300"/>
           <g id="scoreStar"><path d="M0 -15 L3.4 -4.7 L14.3 -4.7 L5.5 1.7 L8.8 12 L0 5.6 L-8.8 12 L-5.5 1.7 L-14.3 -4.7 L-3.4 -4.7 Z"/></g>
         </defs>
         <g class="score-badge-rim">
           <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeGold)"/>
           <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeRim)"/>
         </g>
-        <circle cx="300" cy="300" r="250" fill="url(#scoreBadgeGold)"/>
-        <circle cx="300" cy="300" r="248" fill="none" stroke="#5d0f12" stroke-width="3"/>
-        <circle cx="300" cy="300" r="236" fill="none" stroke="#5d0f12" stroke-width="1.5"/>
-        <circle cx="300" cy="300" r="196" fill="#fdf0c8"/>
-        <circle cx="300" cy="300" r="196" fill="none" stroke="#5d0f12" stroke-width="4"/>
-        <circle cx="300" cy="300" r="180" fill="none" stroke="#5d0f12" stroke-width="2" stroke-dasharray="1 9" stroke-linecap="round"/>
+        <circle cx="300" cy="300" r="268" fill="url(#scoreBadgeGold)"/>
+        <circle cx="300" cy="300" r="266" fill="none" stroke="#5d0f12" stroke-width="3"/>
+        <circle cx="300" cy="300" r="258" fill="none" stroke="#5d0f12" stroke-width="1.5"/>
+        <circle cx="300" cy="300" r="178" fill="#fdf0c8"/>
+        <circle cx="300" cy="300" r="178" fill="none" stroke="#5d0f12" stroke-width="4"/>
+        <circle cx="300" cy="300" r="164" fill="none" stroke="#5d0f12" stroke-width="2" stroke-dasharray="1 9" stroke-linecap="round"/>
         <text class="score-badge-text" font-size="${arcSize}"><textPath href="#scoreTopArc" startOffset="50%" text-anchor="middle">${escapeHtml(text)}</textPath></text>
-        <text class="score-badge-text score-badge-text--small" font-size="19"><textPath href="#scoreInnerArc" startOffset="50%" text-anchor="middle">FINAL SCORE</textPath></text>
-        <text class="score-badge-text score-badge-text--bottom" font-size="23"><textPath href="#scoreBottomArc" startOffset="50%" text-anchor="middle">BGS UTSAV 2026</textPath></text>
-        <use href="#scoreStar" transform="translate(66 300)" fill="#5d0f12"/>
-        <use href="#scoreStar" transform="translate(534 300)" fill="#5d0f12"/>
+        <text class="score-badge-text score-badge-text--small" font-size="21"><textPath href="#scoreInnerArc" startOffset="50%" text-anchor="middle">FINAL SCORE</textPath></text>
+        <text class="score-badge-text score-badge-text--bottom" font-size="40"><textPath href="#scoreBottomArc" startOffset="50%" text-anchor="middle">BGS UTSAV 2026</textPath></text>
+        <use href="#scoreStar" transform="translate(83 300) scale(1.25)" fill="#5d0f12"/>
+        <use href="#scoreStar" transform="translate(517 300) scale(1.25)" fill="#5d0f12"/>
       </svg>`;
   }
 
@@ -637,16 +640,37 @@ export function createStage({ root, backend, fx, sound }) {
     timeline = null;
   }
 
+  /* A cue ending early fades out instead of stopping dead (a mid-sound stop clicks). Returns
+     the audio time it ends at. Without a real gain (a stand-in) it just stops. */
+  const CUE_STOP_FADE_SEC = 0.25;
+  const CUE_PAUSE_FADE_SEC = 0.04;
+  function fadeOutCue(cue, fadeSec) {
+    const param = cue.gain && cue.gain.gain;
+    const ctx = sound.ctx;
+    if (!param || !ctx || typeof param.linearRampToValueAtTime !== "function") {
+      try { cue.source.stop(); } catch { /* already ended */ }
+      return 0;
+    }
+    const now = ctx.currentTime;
+    param.cancelScheduledValues?.(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(0, now + fadeSec);
+    try { cue.source.stop(now + fadeSec + 0.01); } catch { /* already ended */ }
+    return now + fadeSec;
+  }
+
   // Track recorded sources so an emergency stop also cancels the riser's future boom.
   function stopStageCues({ keepApplause = false } = {}) {
     cueEpoch += 1;
     for (const cue of activeCues) {
       if (keepApplause && cue.bus === "applause") continue;
-      cue.source.onended = null;
-      try { cue.source.stop(); cue.source.disconnect(); cue.gain.disconnect(); } catch { /* already ended */ }
+      const source = cue.source;
+      const gain = cue.gain;
+      source.onended = () => { try { source.disconnect(); gain.disconnect(); } catch { /* already gone */ } };
+      fadeOutCue(cue, CUE_STOP_FADE_SEC);
       activeCues.delete(cue);
     }
-    if (!keepApplause) sound.stopApplause(0.05);
+    if (!keepApplause) sound.stopApplause(CUE_STOP_FADE_SEC);
   }
 
   function attachCue(cue) {
@@ -713,15 +737,32 @@ export function createStage({ root, backend, fx, sound }) {
       cueEpoch += 1;
       for (const cue of activeCues) {
         if (paused) {
+          // Pause: a quick fade out; the cue resumes from the pause point and fades back in.
           cue.offset += Math.max(0, sound.ctx.currentTime - cue.startedAt);
-          cue.source.onended = null;
-          try { cue.source.stop(); cue.source.disconnect(); } catch { /* ignore */ }
+          const old = cue.source;
+          old.onended = () => { try { old.disconnect(); } catch { /* ignore */ } };
+          fadeOutCue(cue, CUE_PAUSE_FADE_SEC);
         } else if (cue.offset < (cue.end || cue.source.buffer.duration)) {
           const source = sound.ctx.createBufferSource();
           source.buffer = cue.source.buffer;
           source.connect(cue.gain);
           cue.source = source;
           attachCue(cue);
+          // Resume: fade back in, and a cut cue (the riser) still fades out at its cut point.
+          const param = cue.gain && cue.gain.gain;
+          if (param && typeof param.linearRampToValueAtTime === "function") {
+            const now = sound.ctx.currentTime;
+            const level = Number.isFinite(cue.level) ? cue.level : 1;
+            param.cancelScheduledValues?.(now);
+            param.setValueAtTime(0, now);
+            param.linearRampToValueAtTime(level, now + CUE_PAUSE_FADE_SEC);
+            if (cue.end) {
+              const remaining = cue.end - cue.offset;
+              const tail = Math.min(0.12, remaining / 3);
+              param.setValueAtTime(level, now + Math.max(CUE_PAUSE_FADE_SEC, remaining - tail));
+              param.linearRampToValueAtTime(0, now + remaining);
+            }
+          }
           // A cut cue (the riser) still stops at its cut point after a resume.
           if (cue.end) source.start(sound.ctx.currentTime, cue.offset, cue.end - cue.offset);
           else source.start(sound.ctx.currentTime, cue.offset);
@@ -1099,7 +1140,9 @@ export function createStage({ root, backend, fx, sound }) {
 
     if (film) {
       if (phase === PHASE.SCORE_REVEAL && lastRendered.phase === PHASE.SCORE_COUNTDOWN) {
-        // Crossfade the picture into the reveal and let the film's sound tail finish.
+        // The countdown's last frame dissolves into the score screen; its team rail goes with it
+        // instead of vanishing when the scene below is replaced.
+        film.carry?.(scene.querySelector(".countdown-entry"));
         film.reveal();
       } else if (phase === PHASE.INTRO) {
         film.abort();

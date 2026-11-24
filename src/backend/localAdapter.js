@@ -34,12 +34,32 @@ export function createLocalAdapter() {
   let lastView = null;
   let status = "connecting";
   let failures = 0;
+  let reopenTimer = null;
+  /* The server pings every 25 s. A link that hears nothing for 60 s is half-open (a sleeping
+     phone, a Wi-Fi blip, a proxy holding a dead connection): reopen it. */
+  const STALE_STREAM_MS = 60000;
+  let lastHeard = Date.now();
+  let watchdog = null;
 
   const viewHandlers = new Set();
   const statusHandlers = new Set();
   const soundCheckHandlers = new Set();
   const previewHandlers = new Set();
   const stageReportHandlers = new Set();
+  const authLostHandlers = new Set();
+
+  /* Sign-ins live in the server's memory, so a server restart forgets them. A screen still
+     holding one then got the public stage view (no scores, every action refused) while showing
+     "online". Drop the stale sign-in and tell the screen, so it asks for the PIN again. */
+  function signInLost() {
+    if (!token) return;
+    token = "";
+    role = "stage";
+    writeStored(TOKEN_KEY, "");
+    writeStored(ROLE_KEY, "");
+    for (const handler of authLostHandlers) handler();
+    openStream();
+  }
 
   const setStatus = (next) => {
     if (next === status) return;
@@ -64,12 +84,18 @@ export function createLocalAdapter() {
     }
 
     const data = await res.json().catch(() => ({}));
+    if ((res.status === 401 || res.status === 403) && token && path !== "/api/login") signInLost();
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     failures = 0;
     return data;
   }
 
   function openStream() {
+    clearTimeout(reopenTimer);
+    lastHeard = Date.now();
+    if (!watchdog && typeof setInterval === "function") {
+      watchdog = setInterval(() => { if (stream && Date.now() - lastHeard > STALE_STREAM_MS) openStream(); }, 10000);
+    }
     if (stream) stream.close();
     const params = new URLSearchParams({ surface: currentPath().slice(1) });
     if (token) params.set("token", token);
@@ -79,18 +105,34 @@ export function createLocalAdapter() {
       failures = 0;
       setStatus("online");
     };
+    const current = stream;
     stream.onerror = () => {
       failures += 1;
       setStatus(failures > 2 ? "offline" : "reconnecting");
+      // The browser retries a dropped connection by itself, but an error response (a proxy
+      // while the show server restarts) closes the stream for good. Reopen it ourselves.
+      if (current.readyState === 2 && stream === current) {
+        clearTimeout(reopenTimer);
+        reopenTimer = setTimeout(() => { if (stream === current) openStream(); }, Math.min(10000, 1000 * failures));
+      }
     };
+    stream.addEventListener("ping", () => { lastHeard = Date.now(); });
     stream.addEventListener("state", (event) => {
       failures = 0;
+      lastHeard = Date.now();
       setStatus("online");
+      let view;
       try {
-        emit(JSON.parse(event.data));
+        view = JSON.parse(event.data);
       } catch {
-        /* ignore malformed frame */
+        return; /* ignore malformed frame */
       }
+      // The server answers a sign-in it does not know with the public view.
+      if (token && role !== "stage" && view && view.role === "stage") {
+        signInLost();
+        return;
+      }
+      emit(view);
     });
     stream.addEventListener("soundcheck", (event) => {
       let payload;
@@ -130,6 +172,9 @@ export function createLocalAdapter() {
     },
 
     disconnect() {
+      clearTimeout(reopenTimer);
+      clearInterval(watchdog);
+      watchdog = null;
       window.removeEventListener("hashchange", openStream);
       if (stream) stream.close();
       stream = null;
@@ -201,6 +246,10 @@ export function createLocalAdapter() {
     getStatus: () => status,
     getLastView: () => lastView,
     getRole: () => role,
+    onAuthLost(handler) {
+      authLostHandlers.add(handler);
+      return () => authLostHandlers.delete(handler);
+    },
     isAuthenticated: () => Boolean(token),
   };
 }

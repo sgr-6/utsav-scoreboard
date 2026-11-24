@@ -79,3 +79,114 @@ describe("stage sound-check subscriptions", () => {
     adapter = null;
   });
 });
+
+describe("sign-in lost after a server restart", () => {
+  function setup(stored) {
+    const streams = [];
+    const writes = new Map();
+    vi.stubGlobal("window", { location: { hash: "#/control" }, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal("localStorage", { getItem: (key) => stored[key] ?? null, setItem: (key, value) => writes.set(key, value), removeItem: (key) => writes.set(key, null) });
+    vi.stubGlobal("EventSource", class {
+      constructor(url) { this.url = url; this.handlers = new Map(); this.close = vi.fn(); streams.push(this); }
+      addEventListener(name, handler) { this.handlers.set(name, handler); }
+      emit(name, data) { this.handlers.get(name)?.({ data: JSON.stringify(data) }); }
+    });
+    adapter = createLocalAdapter();
+    adapter.connect();
+    return { streams, writes };
+  }
+
+  it("drops a sign-in the server no longer knows and asks the screen for the PIN", () => {
+    const { streams, writes } = setup({ "bgputsav.token": "old-token", "bgputsav.role": "operator" });
+    const lost = vi.fn();
+    const views = [];
+    adapter.onAuthLost(lost);
+    adapter.onView((view) => views.push(view));
+    expect(streams.at(-1).url).toContain("token=old-token");
+
+    // A real operator view keeps the sign-in.
+    streams.at(-1).emit("state", { role: "operator", showState: { phase: "STANDBY" }, config: {} });
+    expect(lost).not.toHaveBeenCalled();
+    expect(adapter.isAuthenticated()).toBe(true);
+
+    // After a restart the server answers with the public view.
+    streams.at(-1).emit("state", { role: "stage", showState: { phase: "STANDBY" }, config: {} });
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(adapter.isAuthenticated()).toBe(false);
+    expect(adapter.getRole()).toBe("stage");
+    expect(writes.get("bgputsav.token")).toBeNull(); // removed from storage
+    expect(views).toHaveLength(1); // the public view never reaches the operator panel
+    expect(streams.at(-1).url).not.toContain("token=");
+  });
+
+  it("treats a refused action the same way", async () => {
+    setup({ "bgputsav.token": "old-token", "bgputsav.role": "operator" });
+    const lost = vi.fn();
+    adapter.onAuthLost(lost);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: "Operator PIN required." }) })));
+    await expect(adapter.action("NEXT")).rejects.toThrow(/Operator PIN required/);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(adapter.isAuthenticated()).toBe(false);
+  });
+
+  it("does nothing for a stage screen that never signed in", () => {
+    const { streams } = setup({});
+    const lost = vi.fn();
+    adapter.onAuthLost(lost);
+    streams.at(-1).emit("state", { role: "stage", showState: { phase: "STANDBY" }, config: {} });
+    expect(lost).not.toHaveBeenCalled();
+  });
+});
+
+describe("stream closed for good", () => {
+  it("reopens the stream itself after an error response closes it", () => {
+    vi.useFakeTimers();
+    const streams = [];
+    vi.stubGlobal("window", { location: { hash: "#/control" }, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+    vi.stubGlobal("EventSource", class {
+      constructor(url) { this.url = url; this.handlers = new Map(); this.readyState = 0; this.close = vi.fn(); streams.push(this); }
+      addEventListener(name, handler) { this.handlers.set(name, handler); }
+    });
+    adapter = createLocalAdapter();
+    adapter.connect();
+    expect(streams).toHaveLength(1);
+    // A dropped connection the browser will retry: no extra stream.
+    streams[0].onerror();
+    vi.advanceTimersByTime(15000);
+    expect(streams).toHaveLength(1);
+    // Closed for good: reopened after a short wait.
+    streams[0].readyState = 2;
+    streams[0].onerror();
+    vi.advanceTimersByTime(2100);
+    expect(streams).toHaveLength(2);
+    vi.useRealTimers();
+  });
+});
+
+describe("half-open stream", () => {
+  it("reopens a link that has heard nothing for a minute, and keeps one that is pinged", () => {
+    vi.useFakeTimers();
+    const streams = [];
+    vi.stubGlobal("window", { location: { hash: "#/stage" }, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+    vi.stubGlobal("EventSource", class {
+      constructor(url) { this.url = url; this.handlers = new Map(); this.close = vi.fn(); streams.push(this); }
+      addEventListener(name, handler) { this.handlers.set(name, handler); }
+      emit(name) { this.handlers.get(name)?.({ data: "{}" }); }
+    });
+    adapter = createLocalAdapter();
+    adapter.connect();
+    // Pinged every 25 s: never reopened.
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(25000);
+      streams.at(-1).emit("ping");
+    }
+    expect(streams).toHaveLength(1);
+    // Silent for over a minute: reopened.
+    vi.advanceTimersByTime(71000);
+    expect(streams).toHaveLength(2);
+    expect(streams[0].close).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});

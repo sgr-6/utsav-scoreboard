@@ -123,6 +123,16 @@ export function createJudge({ root, backend }) {
     if (view && !body.hidden) paint();
   });
 
+  // The show server restarted (it forgets sign-ins): back to the PIN screen, with the reason.
+  const offAuthLost = backend.onAuthLost?.(() => {
+    if (scoreEntry) scoreEntry.destroy();
+    scoreEntry = null;
+    body.hidden = true;
+    gate.hidden = false;
+    gateError.hidden = false;
+    gateError.textContent = "The show server restarted. Sign in again with the PIN.";
+  });
+
   if (backend.isAuthenticated()) {
     showForm();
   } else {
@@ -136,6 +146,7 @@ export function createJudge({ root, backend }) {
       if (!body.hidden) paint();
     },
     destroy() {
+      offAuthLost?.();
       if (scoreEntry) scoreEntry.destroy();
       root.innerHTML = "";
     },

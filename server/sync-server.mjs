@@ -1050,7 +1050,8 @@ const server = http.createServer(async (req, res) => {
       clients.add(client);
       client.send(viewFor(role));
 
-      const heartbeat = setInterval(() => res.write(": ping\n\n"), 25000);
+      // A named event (not a comment) so screens can tell a live link from a half-open one.
+      const heartbeat = setInterval(() => res.write("event: ping\ndata: {}\n\n"), 25000);
       req.on("close", () => {
         clearInterval(heartbeat);
         clients.delete(client);

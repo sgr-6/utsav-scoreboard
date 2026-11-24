@@ -9,6 +9,10 @@ import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE }
 import { CEILING } from "./stageLimiter.js";
 import limiterUrl from "./stageLimiter.js?url";
 
+/* Cue envelopes: a click-free start, and a smooth end for a cue that is cut short. */
+export const CUE_FADE_IN_SEC = 0.006;
+export const CUE_CUT_FADE_SEC = 0.12;
+
 /* Where the show starts each cue file (seconds); the level is measured from there. */
 export const CUE_PLAY_FROM_SEC = { score_sound: 0.2, score_sound_total: 0.1, reveal_bang_final: 2.45 };
 
@@ -304,13 +308,22 @@ class SoundEffects {
       const now = this.ctx.currentTime;
       const start = Math.min(Math.max(offset, 0), Math.max(0, buffer.duration - 0.05));
       const level = Math.min(Math.max(volume, 0), 1);
-      gain.gain.setValueAtTime(level, now);
+      // Cues start mid-file (a score sound from its swish, the final bang from its boom), so a
+      // 6 ms fade-in keeps the first sample from clicking; a cue cut short (the reveal riser
+      // stops before its own boom) fades out over its last moments instead of stopping dead.
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(level, now + CUE_FADE_IN_SEC);
+      if (duration > 0) {
+        const tail = Math.min(CUE_CUT_FADE_SEC, duration / 3);
+        gain.gain.setValueAtTime(level, now + duration - tail);
+        gain.gain.linearRampToValueAtTime(0, now + duration);
+      }
       source.connect(gain);
       gain.connect(bus);
       if (duration > 0) source.start(now, start, duration);
       else source.start(now, start);
       source.onended = () => { try { gain.disconnect(); } catch {} };
-      return { source, gain };
+      return { source, gain, level };
     });
   }
 
