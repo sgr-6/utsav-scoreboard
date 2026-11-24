@@ -1,16 +1,24 @@
 # Retro Metro cast credits
 
 Source: AI-generated images supplied by the event owner (Gemini, 2026-11-23) from
-`problem stmts/themewise images/retro metro/`. Untouched originals are kept in
-`backups/sticker-originals/2026-11-22T18-57-03-669Z/retrometro/` (gitignored).
+`problem stmts/themewise images/retro metro/`:
 
-Cut-outs and pairings were prepared offline at prep time; the stage only reads the
-composed WebPs below. No runtime/CDN requests and no external people photography.
+- `Gemini_Generated_Image_dssb2kdssb2kdssb.png` (male dancer)
+- `Gemini_Generated_Image_yktsiuyktsiuykts.png` (female dancer)
 
-| File | Composed from |
+The owner selected exactly these two images for the Retro Metro theme; every other
+generated image in that folder is unused. No runtime/CDN requests and no external
+people photography.
+
+| File | Content |
 | --- | --- |
-| `retrometro-cast-01.webp` | `Gemini_Generated_Image_ncqkm8ncqkm8ncqk.png` |
-| `retrometro-cast-02.webp` | `Gemini_Generated_Image_43fhk743fhk743fh.png` + `Gemini_Generated_Image_ts1xiots1xiots1x.png` |
-| `retrometro-cast-03.webp` | `Gemini_Generated_Image_8q735r8q735r8q73.png` + `Gemini_Generated_Image_8d5ns38d5ns38d5n.png` |
+| `retrometro-cast-01.webp` | Both dancers side by side in one scene (owner request, 23 Nov 2026) |
 
-Each scene is 1200 x 800, transparent WebP, under 130 KB.
+The studio-grey background and floor shadow were keyed out at prep time. On 23 Nov 2026
+the owner asked for the two dancers to appear together, like the folk and classical
+duos, instead of one after the other: the two cut-outs were trimmed, scaled to the same
+height (0.988x, so no enlargement) and placed on one floor line, his reaching hand
+meeting her raised hand in the middle. The scene is 1200 x 800, transparent WebP,
+about 95 KB; the lower third ends at 0.78 of the width, clear of the intro's college
+card. The previous single-dancer scenes are kept in `backups/retrometro-cast-2026-11-23/`
+(gitignored).

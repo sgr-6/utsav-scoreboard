@@ -240,7 +240,7 @@ function metroSvg() {
       <g id="metro-record"><circle r="82" fill="#101016" stroke="#2F6BFF" stroke-width="3"/><g fill="none" stroke="#D9DCE1" opacity=".25"><circle r="67"/><circle r="58"/><circle r="49"/><path d="M-59 -20 A63 63 0 0 1 -20 -59 M20 59 A63 63 0 0 1 59 20" stroke-width="7"/></g><circle r="25" fill="#B6FF3B"/><circle r="6" fill="#0B0B0F"/><path d="M-16 -9 H15 M-16 9 H12" stroke="#0B0B0F" stroke-width="2"/></g>
       <g id="metro-cassette"><rect x="-92" y="-48" width="184" height="96" rx="9" fill="#172445" stroke="#2F6BFF" stroke-width="3"/><rect x="-76" y="-33" width="152" height="43" rx="4" fill="#D9DCE1"/><circle cx="-43" cy="-10" r="16" fill="#0B0B0F" stroke="#2F6BFF" stroke-width="3"/><circle cx="43" cy="-10" r="16" fill="#0B0B0F" stroke="#2F6BFF" stroke-width="3"/><path d="M-26 -10 H26 M-56 34 L-40 18 H40 L56 34Z" fill="none" stroke="#B6FF3B" stroke-width="3"/><circle cx="-78" cy="34" r="3" fill="#D9DCE1"/><circle cx="78" cy="34" r="3" fill="#D9DCE1"/></g>
     </defs>
-    <g transform="translate(800 185)">
+    <g class="bd-disco" transform="translate(800 185)">
       <g class="bd-disco-beams" opacity=".08" fill="#2F6BFF"><path d="M0 0 L-720 680 L-200 710Z M0 0 L720 680 L200 710Z"/><path d="M0 0 L-690 270 L-690 450Z M0 0 L690 270 L690 450Z" fill="#B6FF3B"/></g>
       <path d="M0 -185 V-65" stroke="#D9DCE1" stroke-width="2"/>
       <g class="bd-disco-ball"><circle r="62" fill="url(#metro-ball)" stroke="#D9DCE1" stroke-width="2"/><g fill="none" stroke="#0B0B0F" stroke-width="2" opacity=".5"><ellipse rx="24" ry="62"/><ellipse rx="47" ry="62"/><ellipse rx="62" ry="25"/><ellipse rx="62" ry="47"/><path d="M-62 0 H62 M0 -62 V62"/></g><path d="M-26 -44 L-13 -44 L-13 -31 L-26 -31Z M12 6 H27 V21 H12Z M-42 1 H-28 V15 H-42Z" fill="#D9DCE1"/></g>
@@ -254,8 +254,7 @@ function metroSvg() {
       ${[733, 762, 804, 860, 898].map((y) => `<path d="M0 ${y} H1600"/>`).join("")}
       <path d="M0 712 H1600" stroke="#B6FF3B" stroke-width="2"/>
     </g>
-    <g transform="translate(132 441)"><g class="bd-vinyl-spin"><use href="#metro-record"/></g></g>
-    <g transform="translate(1468 441)"><g class="bd-vinyl-spin" style="--beat-delay:-5s"><use href="#metro-record"/></g></g>
+    <g transform="translate(1468 441) scale(.75)"><g class="bd-vinyl-spin" style="--beat-delay:-5s"><use href="#metro-record"/></g></g>
     <use href="#metro-cassette" transform="translate(153 759) rotate(-12)"/><use href="#metro-cassette" transform="translate(1447 759) rotate(12)"/>
     <g transform="translate(0 848)"><g class="bd-metro-train" opacity=".55">
       <path d="M0 -49 H395 Q437 -49 465 -16 L480 12 H0Z" fill="#171d2d" stroke="#D9DCE1" stroke-width="2"/>

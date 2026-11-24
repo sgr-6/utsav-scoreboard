@@ -1,4 +1,5 @@
 import { escapeHtml } from "../util/html.js";
+import { sequenceTimings } from "../show/stateMachine.js";
 
 const ASSETS = {
   marigold: "/assets/bgs/dancers/folk-duo-v1.webp",
@@ -6,15 +7,15 @@ const ASSETS = {
   classical: "/assets/bgs/dancers/semiclassical-duo-v1.webp",
 };
 
-const INTRO_SECONDS = 12;
+// The cinematic intro is paced to the Auto Show intro step of the chosen 20/25/30 s sequence;
+// CSS reads it via --intro-duration.
+// One scene per theme, with every dancer together in it (like the folk/classical duos).
 const CAST_SCENES = {
   chalkboard: [
     "/assets/themes/teachers/cast/teachers-cast-01.webp",
   ],
   metro: [
     "/assets/themes/retrometro/cast/retrometro-cast-01.webp",
-    "/assets/themes/retrometro/cast/retrometro-cast-02.webp",
-    "/assets/themes/retrometro/cast/retrometro-cast-03.webp",
   ],
 };
 
@@ -72,6 +73,7 @@ function performers(asset, tiles, extraStyle = "") {
 export function renderCinematicIntro({ pack, label, config = {}, entry = {} }) {
   const asset = cinematicAsset(pack);
   const cast = cinematicCast(pack);
+  const INTRO_SECONDS = sequenceTimings(config.sequenceSeconds).introMs / 1000;
   const hasDance = /\bdance\s*$/i.test(label || "Dance");
   const heading = hasDance ? String(label || "Dance").replace(/\s*dance\s*$/i, "").trim() : "";
   const word = hasDance ? "Dance" : String(label || "Dance");
@@ -84,7 +86,7 @@ export function renderCinematicIntro({ pack, label, config = {}, entry = {} }) {
     ? `<div class="cinema-cast" data-count="${cast.length}">${cast.map((src, index) => performers(src, tiles, `;--scene-delay:${(index * INTRO_SECONDS / cast.length).toFixed(3)}s`)).join("")}</div>`
     : asset ? performers(asset, tiles) : "";
   const introClass = cast.length ? " cast-intro" : asset ? "" : " theme-intro";
-  return `<div class="phase-intro cinematic-intro${introClass}" data-intro-duration="${INTRO_SECONDS}">
+  return `<div class="phase-intro cinematic-intro${introClass}" data-intro-duration="${INTRO_SECONDS}" style="--intro-duration:${INTRO_SECONDS}s">
     <header class="cinema-header">
       ${escapeHtml([config.occasion, config.festName].filter(Boolean).join(" & "))}
     </header>
@@ -95,8 +97,8 @@ export function renderCinematicIntro({ pack, label, config = {}, entry = {} }) {
         <div class="cinema-title-dance"><span class="cinema-title-word">Dance</span></div>` : `<h1 class="cinema-title-dance cinema-title-full"><span class="cinema-title-word">${escapeHtml(word)}</span></h1>`}
         <div class="cinema-title-rule" aria-hidden="true"><span></span><i></i><span></span></div>
       </div>
-      ${entry.teamName ? `<div class="cinema-entry"><div class="cinema-entry-text">
-        <h2 class="cinema-team">${escapeHtml(entry.teamName)}</h2>
+      ${entry.college ? `<div class="cinema-entry"><div class="cinema-entry-text">
+        <h2 class="cinema-team">${escapeHtml(entry.college)}</h2>
       </div></div>` : ""}
     </div>
     <div class="cinema-brand">

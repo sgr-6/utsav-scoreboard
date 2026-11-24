@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-23T02:55:31.661Z",
+  "generatedAt": "2026-11-24T03:07:11.425Z",
   "source": "themewise audio",
   "targetLoudnessLufs": -16,
   "defaultThemeId": "semiclassical",
@@ -21,62 +21,18 @@
       "name": "Semi Classical Dance",
       "order": 1,
       "kind": "theme",
-      "defaultTrackId": "classical-loop",
+      "defaultTrackId": "semi-classical-2",
       "tracks": [
-        {
-          "id": "classical-loop",
-          "theme": "semiclassical",
-          "fileName": "classical_loop.ogg",
-          "path": "/audio/themes/semiclassical/classical_loop.ogg",
-          "trackNo": 1,
-          "format": "ogg",
-          "durationSec": 58.182,
-          "loudnessLufs": -6.6,
-          "name": "Classical Loop"
-        },
         {
           "id": "semi-classical-2",
           "theme": "semiclassical",
           "fileName": "semi_classical_2.ogg",
           "path": "/audio/themes/semiclassical/semi_classical_2.ogg",
-          "trackNo": 2,
+          "trackNo": 1,
           "format": "ogg",
           "durationSec": 13.294,
           "loudnessLufs": -13.6,
           "name": "Semi Classical 2"
-        },
-        {
-          "id": "semi-classical-3",
-          "theme": "semiclassical",
-          "fileName": "semi_classical_3.ogg",
-          "path": "/audio/themes/semiclassical/semi_classical_3.ogg",
-          "trackNo": 3,
-          "format": "ogg",
-          "durationSec": 280.009,
-          "loudnessLufs": -12.7,
-          "name": "Semi Classical 3"
-        },
-        {
-          "id": "semi-classical-4",
-          "theme": "semiclassical",
-          "fileName": "semi_classical_4.ogg",
-          "path": "/audio/themes/semiclassical/semi_classical_4.ogg",
-          "trackNo": 4,
-          "format": "ogg",
-          "durationSec": 315.757,
-          "loudnessLufs": -13.6,
-          "name": "Semi Classical 4"
-        },
-        {
-          "id": "semi-classical-5",
-          "theme": "semiclassical",
-          "fileName": "semi_classical_5.mp3",
-          "path": "/audio/themes/semiclassical/semi_classical_5.mp3",
-          "trackNo": 5,
-          "format": "mp3",
-          "durationSec": 136.255,
-          "loudnessLufs": -12.2,
-          "name": "Semi Classical 5"
         }
       ]
     },
@@ -86,7 +42,7 @@
       "name": "Folk Dance",
       "order": 2,
       "kind": "theme",
-      "defaultTrackId": "folk-loop",
+      "defaultTrackId": "folk-2",
       "tracks": [
         {
           "id": "folk-2",
@@ -98,50 +54,6 @@
           "durationSec": 13.507,
           "loudnessLufs": -15.2,
           "name": "Folk 2"
-        },
-        {
-          "id": "folk-4",
-          "theme": "folk",
-          "fileName": "folk_4.ogg",
-          "path": "/audio/themes/folk/folk_4.ogg",
-          "trackNo": 2,
-          "format": "ogg",
-          "durationSec": 99.477,
-          "loudnessLufs": -15,
-          "name": "Folk 4"
-        },
-        {
-          "id": "folk-5",
-          "theme": "folk",
-          "fileName": "folk_5.ogg",
-          "path": "/audio/themes/folk/folk_5.ogg",
-          "trackNo": 3,
-          "format": "ogg",
-          "durationSec": 191.833,
-          "loudnessLufs": -14,
-          "name": "Folk 5"
-        },
-        {
-          "id": "folk-6",
-          "theme": "folk",
-          "fileName": "folk_6.mp3",
-          "path": "/audio/themes/folk/folk_6.mp3",
-          "trackNo": 4,
-          "format": "mp3",
-          "durationSec": 62.772,
-          "loudnessLufs": -12,
-          "name": "Folk 6"
-        },
-        {
-          "id": "folk-loop",
-          "theme": "folk",
-          "fileName": "folk_loop.ogg",
-          "path": "/audio/themes/folk/folk_loop.ogg",
-          "trackNo": 5,
-          "format": "ogg",
-          "durationSec": 60,
-          "loudnessLufs": -6.9,
-          "name": "Folk Loop"
         }
       ]
     },
@@ -173,7 +85,19 @@
       "order": 4,
       "kind": "theme",
       "defaultTrackId": null,
-      "tracks": []
+      "tracks": [
+        {
+          "id": "teachers-dance",
+          "theme": "teachers",
+          "fileName": "teachers dance.mpeg",
+          "path": "/audio/themes/teachers/teachers dance.mpeg",
+          "trackNo": 1,
+          "format": "mpeg",
+          "durationSec": 8.438,
+          "loudnessLufs": null,
+          "name": "Teachers Dance"
+        }
+      ]
     },
     {
       "id": "retrometro",
@@ -182,12 +106,22 @@
       "order": 5,
       "kind": "theme",
       "defaultTrackId": null,
-      "tracks": []
+      "tracks": [
+        {
+          "id": "retro-metro",
+          "theme": "retrometro",
+          "fileName": "retro metro.mpeg",
+          "path": "/audio/themes/retrometro/retro metro.mpeg",
+          "trackNo": 1,
+          "format": "mpeg",
+          "durationSec": 10.606,
+          "loudnessLufs": null,
+          "name": "Retro Metro"
+        }
+      ]
     }
   ],
   "warnings": [
-    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again.",
-    "Theme \"teachers\": no supported audio (.ogg, .m4a, .mp3, .wav).",
-    "Theme \"retrometro\": no supported audio (.ogg, .m4a, .mp3, .wav)."
+    "ffmpeg is not on PATH: loudness is not measured. Install ffmpeg and run npm run audio:scan again."
   ]
 }

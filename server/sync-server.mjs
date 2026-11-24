@@ -15,14 +15,14 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { resolve, PHASE, ACTION, isScoreEntryOpen } from "../src/show/stateMachine.js";
+import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQUENCE_OPTIONS, COUNTDOWN_DURATION_MS } from "../src/show/stateMachine.js";
+import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../src/theme/metroGlitter.js";
 import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show/autoShow.js";
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
-import { countdownDurationMs, mergeCountdownVideos, normalizeCountdownVideos } from "../src/show/countdownVideoConfig.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -34,20 +34,6 @@ const SNAPSHOT_DIR = path.join(__dirname, ".show-snapshots");
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOT_KEEP = 72;
 
-/** Countdown-video manifest, re-read only when the file changes (a rescan while running). */
-let videoManifestCache = { file: null, mtimeMs: 0, data: null };
-function readVideoManifest() {
-  for (const file of [path.join(DIST, "video-manifest.json"), path.join(ROOT, "public", "video-manifest.json")]) {
-    try {
-      const stat = fs.statSync(file);
-      if (videoManifestCache.file === file && videoManifestCache.mtimeMs === stat.mtimeMs) return videoManifestCache.data;
-      const data = JSON.parse(fs.readFileSync(file, "utf8"));
-      videoManifestCache = { file, mtimeMs: stat.mtimeMs, data };
-      return data;
-    } catch {}
-  }
-  return null;
-}
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -148,8 +134,11 @@ function loadSeed() {
 function normalizeConfig(base, current) {
   const config = { ...base, ...(current || {}) };
   config.stageTypography = config.stageTypography === "original" ? "original" : "cinematic";
+  config.sequenceSeconds = normalizeSequenceSeconds(config.sequenceSeconds);
+  config.metroGlitter = normalizeMetroGlitter(config.metroGlitter);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
-  config.countdownVideos = normalizeCountdownVideos(config.countdownVideos, readVideoManifest());
+  // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.
+  delete config.countdownVideos;
   delete config.countdownMode;
   config.themeNames = normalizeThemeNames(current && current.themeNames);
   config.musicLibrary = normalizeMusicLibrary(current && current.musicLibrary);
@@ -167,53 +156,144 @@ function reconcileEventTypes(savedTypes, seedTypes, entries) {
   return types;
 }
 
+/* An unreadable live file is never overwritten: it is renamed aside for manual recovery,
+   and the show resumes from the newest readable snapshot (at most five minutes old).
+   Only with no readable snapshot does the server fall back to the seed. */
 function loadState() {
-  if (fs.existsSync(DATA_FILE)) {
+  if (!fs.existsSync(DATA_FILE)) return { state: loadSeed(), recovered: false };
+  try {
+    return { state: hydrateState(JSON.parse(fs.readFileSync(DATA_FILE, "utf8"))), recovered: false };
+  } catch (err) {
+    const kept = `${DATA_FILE}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     try {
-      const saved = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-      for (const reveal of Object.values(saved.revealedScores || {})) {
-        const { total, count } = computeTotal(reveal.scores.map((score) => score.value));
-        reveal.total = total;
-        reveal.totalLabel = formatScore(total);
-        reveal.judgeCount = count;
-        delete reveal.average;
-        delete reveal.averageLabel;
-      }
-      const seed = loadSeed();
-      const state = {
-        ...seed,
-        ...saved,
-        config: normalizeConfig(seed.config, saved.config),
-        eventTypes: reconcileEventTypes(saved.eventTypes || [], seed.eventTypes, saved.entries || []),
-      };
-      const known = new Set(state.eventTypes.map((type) => type.id));
-      const orphaned = (state.entries || []).filter((entry) => !known.has(entry.eventTypeId));
-      if (orphaned.length) {
-        console.warn(`[show] ${orphaned.length} entr${orphaned.length === 1 ? "y" : "ies"} reference an event type that is no longer configured.`);
-      }
-      return state;
-    } catch (err) {
-      console.warn("[show] Saved state unreadable, starting from seed:", err.message);
+      fs.renameSync(DATA_FILE, kept);
+    } catch {
+      // If it can't be moved (locked on Windows), a copy still preserves it. If even that
+      // fails the server stops here rather than ever writing over the only copy.
+      fs.copyFileSync(DATA_FILE, kept);
     }
+    console.error("");
+    console.error(`  !!! Saved show data was unreadable (${err.message}).`);
+    console.error(`  !!! The damaged file was kept, untouched, at: ${kept}`);
+    const snapshot = newestReadableSnapshot();
+    if (snapshot) {
+      console.error(`  !!! Show restored from snapshot ${snapshot.file} (taken ${snapshot.exportedAt}).`);
+      console.error("  !!! Check the latest scores in the operator panel before continuing.");
+      console.error("");
+      return { state: snapshot.state, recovered: true };
+    }
+    console.error("  !!! No readable snapshot was found; starting from the seed show.");
+    console.error("");
+    return { state: loadSeed(), recovered: true };
   }
-  return loadSeed();
 }
 
-let state = loadState();
+function newestReadableSnapshot() {
+  let files = [];
+  try {
+    files = fs.readdirSync(SNAPSHOT_DIR).filter((name) => /^show-.*\.json$/.test(name)).sort().reverse();
+  } catch {
+    return null;
+  }
+  for (const name of files) {
+    const file = path.join(SNAPSHOT_DIR, name);
+    try {
+      const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!payload || !payload.state || typeof payload.state !== "object") continue;
+      return { file, exportedAt: payload.exportedAt || "unknown time", state: hydrateState(payload.state) };
+    } catch {
+      // A snapshot cut short by a crash is skipped; the next older one is tried.
+    }
+  }
+  return null;
+}
+
+function hydrateState(saved) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("not a saved show object");
+  for (const reveal of Object.values(saved.revealedScores || {})) {
+    const { total, count } = computeTotal(reveal.scores.map((score) => score.value));
+    reveal.total = total;
+    reveal.totalLabel = formatScore(total);
+    reveal.judgeCount = count;
+    delete reveal.average;
+    delete reveal.averageLabel;
+  }
+  const seed = loadSeed();
+  const state = {
+    ...seed,
+    ...saved,
+    config: normalizeConfig(seed.config, saved.config),
+    eventTypes: reconcileEventTypes(saved.eventTypes || [], seed.eventTypes, saved.entries || []),
+  };
+  const known = new Set(state.eventTypes.map((type) => type.id));
+  const orphaned = (state.entries || []).filter((entry) => !known.has(entry.eventTypeId));
+  if (orphaned.length) {
+    console.warn(`[show] ${orphaned.length} entr${orphaned.length === 1 ? "y" : "ies"} reference an event type that is no longer configured.`);
+  }
+  return state;
+}
+
+const loaded = loadState();
+let state = loaded.state;
 recoverShowClock(state.showState);
 let saveTimer = null;
+let saving = false;
+let saveAgain = false;
 
 function persist() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    fs.writeFile(DATA_FILE, JSON.stringify(state, null, 2), (err) => {
-      if (err) console.warn("[show] Could not persist state:", err.message);
-    });
-  }, 150);
+  saveTimer = setTimeout(saveState, 150);
 }
 
-/* Timestamped restore points beside the live data. Never reads them back automatically;
-   the operator restores by hand only if the live file is ever lost. */
+/* Write a complete copy beside the live file, flush it to disk, then swap it in with a
+   rename, so a crash or power cut mid-save leaves either the old or the new show intact,
+   never a truncated file. Saves run one at a time so an older write can't land last. */
+async function writeStateFile() {
+  const tmp = `${DATA_FILE}.tmp`;
+  const handle = await fs.promises.open(tmp, "w");
+  try {
+    await handle.writeFile(JSON.stringify(state, null, 2));
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    await fs.promises.rename(tmp, DATA_FILE);
+  } catch (err) {
+    // Windows refuses the swap while another program (antivirus, backup, an editor) holds
+    // the live file open; a plain copy still saves the show rather than dropping the change.
+    if (!["EPERM", "EACCES", "EBUSY"].includes(err.code)) throw err;
+    await fs.promises.copyFile(tmp, DATA_FILE);
+    await fs.promises.rm(tmp, { force: true });
+  }
+}
+
+async function saveState() {
+  if (saving) {
+    saveAgain = true;
+    return;
+  }
+  saving = true;
+  try {
+    await writeStateFile();
+  } catch (err) {
+    console.warn("[show] Could not persist state:", err.message);
+  } finally {
+    saving = false;
+    if (saveAgain) {
+      saveAgain = false;
+      saveState();
+    }
+  }
+}
+
+// A recovered or replaced show is written straight away, so a second restart reads it
+// back instead of finding no live file.
+if (loaded.recovered) persist();
+
+/* Timestamped restore points beside the live data. They are read back automatically only
+   when the live file is unreadable at startup (see loadState); otherwise the operator
+   restores by hand. */
 function backupPayload() {
   return { app: "BGS UTSAV 2026", exportedAt: new Date().toISOString(), state };
 }
@@ -289,9 +369,10 @@ function activeEntry() {
   return state.entries.find((e) => e.id === state.showState.entryId) || null;
 }
 
-/** Department data stays stored but is never read, shown, or exported. */
+/** Department and team-name data stay stored but are never read, shown, or exported:
+    the college is the only name the application uses for an entry. */
 const publicEntry = (entry) => {
-  const { department, ...rest } = entry;
+  const { department, teamName, ...rest } = entry;
   return rest;
 };
 
@@ -435,6 +516,7 @@ function transitionContext() {
     hasEntry: Boolean(entry),
     hasPublishedReveal: Boolean(state.revealedScores[state.showState.entryId]),
     countdownDurationMs: activeCountdownDurationMs(),
+    sequenceSeconds: normalizeSequenceSeconds(state.config.sequenceSeconds),
     filledCount: summary.filledCount,
     judgeCount: summary.judgeCount,
     allSlotsFilled: summary.allSlotsFilled,
@@ -525,7 +607,7 @@ function handleAction(body, actor, automatic = false) {
   }
 
   const clockTime = automatic && before.autoShow ? before.autoShow.deadlineAt : Date.now();
-  updateShowClock(state.showState, before, result, action, clockTime, ctx.countdownDurationMs);
+  updateShowClock(state.showState, before, result, action, clockTime, ctx.countdownDurationMs, ctx.sequenceSeconds);
   scheduleShowAdvance();
 
   commit(actor, {
@@ -540,9 +622,9 @@ function handleAction(body, actor, automatic = false) {
 
 let showAutoTimer = null;
 
+/** A manual countdown runs the standard 7 s; an Auto Show run uses its sequence profile. */
 function activeCountdownDurationMs() {
-  const entry = activeEntry();
-  return countdownDurationMs(readVideoManifest(), state.config, entry ? entry.eventTypeId : null);
+  return COUNTDOWN_DURATION_MS;
 }
 
 function scheduleShowAdvance() {
@@ -641,7 +723,10 @@ function handleEntries(body, actor) {
   }
 
   if (op === "update" || op === "create") {
-    const patch = body.entry || {};
+    const patch = { ...(body.entry || {}) };
+    // The college is the entry's only name on every screen and report, so it can't be blank.
+    if (patch.college !== undefined) patch.college = String(patch.college).trim();
+    if ((op === "create" || patch.college !== undefined) && !patch.college) return { error: "College is required.", status: 400 };
     let entry;
     if (op === "update") {
       entry = state.entries.find((e) => e.id === patch.id);
@@ -651,7 +736,6 @@ function handleEntries(body, actor) {
         id: `e${Date.now().toString(36)}`,
         order: orderedEntries().length + 1,
         eventTypeId: patch.eventTypeId || state.eventTypes[0].id,
-        teamName: "",
         college: "",
         logoUrl: null,
         performers: [],
@@ -661,7 +745,7 @@ function handleEntries(body, actor) {
       state.entries.push(entry);
     }
     const before = { ...entry };
-    for (const key of ["eventTypeId", "teamName", "college", "logoUrl", "durationSec", "status"]) {
+    for (const key of ["eventTypeId", "college", "logoUrl", "durationSec", "status"]) {
       if (patch[key] !== undefined) entry[key] = patch[key];
     }
     if (Array.isArray(patch.performers)) entry.performers = patch.performers;
@@ -711,11 +795,17 @@ function handleEntries(body, actor) {
 function handleConfig(body, actor) {
   const before = { ...state.config };
   const patch = body.config || {};
-  if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "countdownVideos"].some((key) => Object.hasOwn(patch, key))) {
-    return { error: "Return to Standby before changing scoring or countdown settings.", status: 409 };
+  if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "sequenceSeconds"].some((key) => Object.hasOwn(patch, key))) {
+    return { error: "Return to Standby before changing scoring, countdown or sequence-time settings.", status: 409 };
+  }
+  if (Object.hasOwn(patch, "sequenceSeconds") && !SEQUENCE_OPTIONS.includes(Number(patch.sequenceSeconds))) {
+    return { error: `Sequence time must be ${SEQUENCE_OPTIONS.join(", ")} seconds.`, status: 400 };
   }
   if (Object.hasOwn(patch, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
     return { error: 'Stage typography must be "cinematic" or "original".', status: 400 };
+  }
+  if (Object.hasOwn(patch, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
+    return { error: `Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`, status: 400 };
   }
   if (Object.hasOwn(patch, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
     return { error: 'Countdown video must be "video-1" or "video-2".', status: 400 };
@@ -724,22 +814,14 @@ function handleConfig(body, actor) {
     "festName", "occasion", "appTitle", "primaryBrand", "footerBrand", "judgeCount",
     "scoreScale", "revealMode", "autoAdvance", "musicVolume", "musicMuted",
     "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
-    "bangVolume", "bangMuted", "applauseVolume", "applauseMuted",
+    "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
   ];
   for (const key of allowed) {
     if (patch[key] !== undefined) state.config[key] = patch[key];
   }
+  state.config.sequenceSeconds = normalizeSequenceSeconds(state.config.sequenceSeconds);
   if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(before.themeNames, patch.themeNames);
   if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(before.musicLibrary, patch.musicLibrary);
-  if (patch.countdownVideos !== undefined) {
-    if (!patch.countdownVideos || typeof patch.countdownVideos !== "object" || Array.isArray(patch.countdownVideos)) {
-      return { error: "countdownVideos must be an object keyed by category.", status: 400 };
-    }
-    state.config.countdownVideos = normalizeCountdownVideos(
-      mergeCountdownVideos(before.countdownVideos, patch.countdownVideos),
-      readVideoManifest()
-    );
-  }
   normalizeAudioConfigPatch(state.config, patch);
   if (Number.isFinite(Number(patch.judgeCount))) {
     const wanted = Math.min(Math.max(Number(patch.judgeCount), 1), 8);
@@ -777,7 +859,7 @@ function handleConfig(body, actor) {
     }
   }
   // Video selection is presentation-only: leave the running show's state and clock untouched.
-  commit(actor, { action: "config.updated", target: "config", before, after: { ...state.config } }, !Object.hasOwn(patch, "countdownVideo") && !Object.hasOwn(patch, "countdownVideos"));
+  commit(actor, { action: "config.updated", target: "config", before, after: { ...state.config } }, !Object.hasOwn(patch, "countdownVideo"));
   return { ok: true, view: operatorView() };
 }
 
@@ -805,14 +887,13 @@ const csvCell = (value) => {
 };
 
 function exportCsv() {
-  const rows = [["Event", "Order", "Team", "College", ...state.judges.map((j) => j.label), "Total score", "Revealed"]];
+  const rows = [["Event", "Order", "College", ...state.judges.map((j) => j.label), "Total score", "Revealed"]];
   for (const entry of orderedEntries()) {
     const type = state.eventTypes.find((t) => t.id === entry.eventTypeId);
     const revealed = state.revealedScores[entry.id];
     rows.push([
       type ? type.label : entry.eventTypeId,
       entry.order,
-      entry.teamName,
       entry.college,
       ...state.judges.map((j) => {
         const record = (state.scores[entry.id] || {})[j.id];
@@ -848,7 +929,6 @@ function serveStatic(req, res, url) {
 
   const ext = path.extname(filePath).toLowerCase();
   const isMedia = [".mp4", ".mp3", ".mpeg", ".ogg", ".wav", ".m4a"].includes(ext);
-  const stream = fs.createReadStream(filePath);
   const headers = {
     "Content-Type": MIME[ext] || "application/octet-stream",
     "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=300",
@@ -861,14 +941,32 @@ function serveStatic(req, res, url) {
     const match = /bytes=(\d*)-(\d*)/.exec(range);
     const start = match && match[1] ? Number(match[1]) : 0;
     const end = match && match[2] ? Number(match[2]) : size - 1;
-    res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
-    stream.destroy();
+    sendFile(res, filePath, 206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 }, { start, end });
     return;
   }
 
-  res.writeHead(200, headers);
-  stream.pipe(res);
+  sendFile(res, filePath, 200, headers);
+}
+
+/* A file can vanish between the existence check and the read: `npm run build` empties
+   dist/ while the show is live. Headers go out only once the file is open, and a read
+   error answers that one request instead of crashing the show server. */
+function sendFile(res, filePath, status, headers, options) {
+  const stream = fs.createReadStream(filePath, options);
+  stream.on("open", () => {
+    res.writeHead(status, headers);
+    stream.pipe(res);
+  });
+  stream.on("error", (err) => {
+    console.warn(`[show] Could not serve ${path.relative(DIST, filePath)}: ${err.code || err.message}`);
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "2" });
+    res.end("This file is briefly unavailable (the app may be rebuilding). Refresh in a moment.");
+  });
+  res.on("close", () => stream.destroy());
 }
 
 const server = http.createServer(async (req, res) => {

@@ -19,7 +19,7 @@ owns the backend connection, audio unlock gesture, and shared effects.
 
 ```
 src/
-  main.js, router.js          boot, routing, audio gate
+  main.js, router.js          boot, routing, audio unlock on first gesture
   backend/
     client.js                 backend-mode selection and localStorage
     localAdapter.js           REST writes + SSE stream for the real show server
@@ -98,7 +98,9 @@ validation and view shaping; do not duplicate scoring or totals in a surface.
 
 - `server/.show-data.json` — live show state.
 - `server/.show-secrets.json` — operator/scorer PINs.
-- `server/.show-snapshots/` — startup and 5-minute restore points.
+- `server/.show-snapshots/` — startup and 5-minute restore points. If the live file is unreadable
+  at startup it is renamed to `.show-data.json.corrupt-<ISO>` and the newest readable snapshot is
+  restored automatically. Saves go through `.show-data.json.tmp` and an atomic rename.
 - `public/audio/themes/` and `public/audio-manifest.json` — generated from the source folders.
 
 Back up the first three privately before any server or data change.

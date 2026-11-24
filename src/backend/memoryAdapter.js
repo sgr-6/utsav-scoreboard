@@ -7,14 +7,14 @@
  */
 
 import seed from "../../server/seed.json";
-import { resolve, PHASE, ACTION, isScoreEntryOpen } from "../show/stateMachine.js";
+import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQUENCE_OPTIONS, COUNTDOWN_DURATION_MS } from "../show/stateMachine.js";
 import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
 import { normalizeAudioConfigPatch } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
+import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
-import { countdownDurationMs, mergeCountdownVideos, normalizeCountdownVideos, loadVideoManifest } from "../show/countdownVideoConfig.js";
 
 const REHEARSAL_PINS = { operator: "0000", scorer: "1111" };
 
@@ -22,7 +22,7 @@ const CONFIG_KEYS = new Set([
   "festName", "occasion", "appTitle", "primaryBrand", "footerBrand", "judgeCount",
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
-  "bangVolume", "bangMuted", "applauseVolume", "applauseMuted",
+  "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -32,8 +32,9 @@ function seedState() {
   fresh.config = {
     ...fresh.config,
     stageTypography: fresh.config.stageTypography === "original" ? "original" : "cinematic",
+    sequenceSeconds: normalizeSequenceSeconds(fresh.config.sequenceSeconds),
+    metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
-    countdownVideos: normalizeCountdownVideos(fresh.config.countdownVideos, null),
     themeNames: normalizeThemeNames(fresh.config.themeNames),
     musicLibrary: normalizeMusicLibrary(fresh.config.musicLibrary),
   };
@@ -46,8 +47,6 @@ export function createMemoryAdapter() {
   let role = "stage";
   let status = "online";
   let lastView = null;
-  let videoManifest = null;
-  loadVideoManifest().then((manifest) => { videoManifest = manifest; }).catch(() => {});
 
   const viewHandlers = new Set();
   const statusHandlers = new Set();
@@ -57,9 +56,10 @@ export function createMemoryAdapter() {
   const orderedEntries = () => [...state.entries].sort((a, b) => a.order - b.order);
   const activeEntry = () => state.entries.find((e) => e.id === state.showState.entryId) || null;
 
-  /** Department data stays stored but is never read, shown, or exported. */
+  /** Department and team-name data stay stored but are never read, shown, or exported:
+      the college is the only name the application uses for an entry. */
   const publicEntry = (entry) => {
-    const { department, ...rest } = entry;
+    const { department, teamName, ...rest } = entry;
     return rest;
   };
 
@@ -143,6 +143,7 @@ export function createMemoryAdapter() {
       hasEntry: Boolean(entry),
       hasPublishedReveal: Boolean(state.revealedScores[state.showState.entryId]),
       countdownDurationMs: activeCountdownDurationMs(),
+      sequenceSeconds: normalizeSequenceSeconds(state.config.sequenceSeconds),
       filledCount: summary.filledCount,
       judgeCount: summary.judgeCount,
       allSlotsFilled: summary.allSlotsFilled,
@@ -181,9 +182,9 @@ export function createMemoryAdapter() {
   const fail = (message) => Promise.reject(new Error(message));
 
   let autoTimer = null;
+  // Countdown films are retired; a manual countdown runs the standard 7 s.
   function activeCountdownDurationMs() {
-    const entry = activeEntry();
-    return countdownDurationMs(videoManifest, state.config, entry ? entry.eventTypeId : null);
+    return COUNTDOWN_DURATION_MS;
   }
   function scheduleAuto() {
     clearTimeout(autoTimer);
@@ -214,7 +215,7 @@ export function createMemoryAdapter() {
       }
     }
     const clockTime = automatic && before.autoShow ? before.autoShow.deadlineAt : Date.now();
-    updateShowClock(state.showState, before, result, name, clockTime, ctx.countdownDurationMs);
+    updateShowClock(state.showState, before, result, name, clockTime, ctx.countdownDurationMs, ctx.sequenceSeconds);
     scheduleAuto();
     audit("Rehearsal", `show.${name.toLowerCase()}`, state.showState.entryId);
     broadcast();
@@ -287,6 +288,10 @@ export function createMemoryAdapter() {
     updateEntries(payload) {
       if (role !== "operator") return fail("Operator only.");
       if (state.showState.autoShow) return fail("Return to Standby before changing the running order.");
+      if (payload.op === "create" || payload.op === "update") {
+        const college = payload.entry && payload.entry.college;
+        if ((payload.op === "create" || college !== undefined) && !String(college || "").trim()) return fail("College is required.");
+      }
       if (payload.op === "reorder") {
         payload.ids.forEach((id, i) => {
           const entry = state.entries.find((e) => e.id === id);
@@ -295,16 +300,17 @@ export function createMemoryAdapter() {
       } else if (payload.op === "update") {
         const entry = state.entries.find((e) => e.id === payload.entry.id);
         if (entry) {
-          const { department, ...patch } = payload.entry;
+          const { department, teamName, ...patch } = payload.entry;
           Object.assign(entry, patch);
         }
       } else if (payload.op === "create") {
+        const { department, teamName, ...fields } = payload.entry;
         state.entries.push({
           id: `e${Date.now().toString(36)}`,
           order: orderedEntries().length + 1,
-          eventTypeId: payload.entry.eventTypeId || state.eventTypes[0].id,
-          teamName: "", college: "", logoUrl: null, performers: [], durationSec: null, status: "pending",
-          ...payload.entry,
+          eventTypeId: fields.eventTypeId || state.eventTypes[0].id,
+          college: "", logoUrl: null, performers: [], durationSec: null, status: "pending",
+          ...fields,
         });
       } else if (payload.op === "select") {
         const entry = state.entries.find((e) => e.id === payload.id);
@@ -332,11 +338,17 @@ export function createMemoryAdapter() {
 
     updateConfig(patch) {
       if (role !== "operator") return fail("Operator only.");
-      if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "countdownVideos"].some((key) => Object.hasOwn(patch, key))) {
-        return fail("Return to Standby before changing scoring or countdown settings.");
+      if (state.showState.autoShow && ["judgeCount", "scoreScale", "countdownVideo", "sequenceSeconds"].some((key) => Object.hasOwn(patch, key))) {
+        return fail("Return to Standby before changing scoring, countdown or sequence-time settings.");
+      }
+      if (Object.hasOwn(patch || {}, "sequenceSeconds") && !SEQUENCE_OPTIONS.includes(Number(patch.sequenceSeconds))) {
+        return fail(`Sequence time must be ${SEQUENCE_OPTIONS.join(", ")} seconds.`);
       }
       if (Object.hasOwn(patch || {}, "stageTypography") && !["cinematic", "original"].includes(patch.stageTypography)) {
         return fail('Stage typography must be "cinematic" or "original".');
+      }
+      if (Object.hasOwn(patch || {}, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
+        return fail(`Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
       }
       if (Object.hasOwn(patch || {}, "countdownVideo") && !COUNTDOWN_VIDEOS.some((video) => video.id === patch.countdownVideo)) {
         return fail('Countdown video must be "video-1" or "video-2".');
@@ -346,18 +358,9 @@ export function createMemoryAdapter() {
         if (CONFIG_KEYS.has(key)) next[key] = value;
       }
       Object.assign(state.config, next);
+      state.config.sequenceSeconds = normalizeSequenceSeconds(state.config.sequenceSeconds);
       if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(state.config.themeNames, patch.themeNames);
       if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(state.config.musicLibrary, patch.musicLibrary);
-      if (patch.countdownVideos !== undefined) {
-        if (!patch.countdownVideos || typeof patch.countdownVideos !== "object" || Array.isArray(patch.countdownVideos)) {
-          return fail("countdownVideos must be an object keyed by category.");
-        }
-        state.config.countdownVideos = normalizeCountdownVideos(
-          mergeCountdownVideos(state.config.countdownVideos, patch.countdownVideos),
-          videoManifest
-        );
-        loadVideoManifest({ force: true }).then((manifest) => { videoManifest = manifest; }).catch(() => {});
-      }
       normalizeAudioConfigPatch(state.config, next);
       if (Number.isFinite(Number(patch.judgeCount))) {
         const wanted = Math.min(Math.max(Number(patch.judgeCount), 1), 8);
@@ -385,7 +388,7 @@ export function createMemoryAdapter() {
       }
       audit("Rehearsal", "config.updated", "config");
       // Video selection is presentation-only: leave the running show's state and clock untouched.
-      broadcast(!Object.hasOwn(patch, "countdownVideo") && !Object.hasOwn(patch, "countdownVideos"));
+      broadcast(!Object.hasOwn(patch, "countdownVideo"));
       return Promise.resolve({ ok: true });
     },
 

@@ -4,8 +4,6 @@ import { defineConfig } from "vite";
 
 function copyShowPublicAssets() {
   const omitted = new Set([
-    "assets/audio.mpeg",
-    "assets/audio.mp3",
     "assets/ise-dept-logo-clean.png",
     "assets/sjbit-logo-clean.png",
     "audio/themes/standby/royal_loop.ogg",

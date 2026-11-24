@@ -27,8 +27,6 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 const root = fileURLToPath(new URL("../", import.meta.url));
 const publicDir = resolve(root, "public");
 const omitted = [
-  "assets/audio.mpeg",
-  "assets/audio.mp3",
   "assets/ise-dept-logo-clean.png",
   "assets/sjbit-logo-clean.png",
   "audio/themes/standby/royal_loop.ogg",
@@ -71,8 +69,9 @@ describe("show footprint", () => {
     expect(created).toEqual([sound.countdownSourceUrl]);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/assets/audio/reveal_bang.ogg",
-      "/assets/audio/reveal_bang_boom_only.ogg",
       "/assets/audio/reveal_bang_final.ogg",
+      "/assets/audio/score_sound.ogg",
+      "/assets/audio/score_sound_total.ogg",
       "/assets/audio/applause.ogg",
       "/assets/audio/heartbeat_countdown_ramp.ogg",
     ]);
@@ -102,7 +101,6 @@ describe("show footprint", () => {
       expect(options.filter(resolve(publicDir, directory))).toBe(true);
     }
     expect(options.filter(resolve(publicDir, "assets/audio/royal_loop.ogg"))).toBe(true);
-    expect(options.filter(resolve(publicDir, "assets/audio/royal_loop.mp3"))).toBe(true);
 
     const outputManifest = resolve(outDir, "audio-manifest.json");
     expect(readFile).toHaveBeenCalledWith(outputManifest, "utf8");

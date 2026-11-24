@@ -21,6 +21,15 @@
   font-display: swap;
 }
 
+/* Owner-supplied inscription face for the official event title (SIL OFL, bundled locally). */
+@font-face {
+  font-family: "Cinzel";
+  src: url("/assets/fonts/cinzel-regular.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @font-face {
   font-family: "Audiowide";
   src: url("/assets/fonts/audiowide.ttf") format("truetype");
@@ -569,14 +578,20 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 
 /* Photographic stage presentation; score numerals keep the approved Bevan face. */
 .stage-root {
-  --cinema-display: "Cormorant Garamond", Georgia, serif;
+  --cinema-display: "Cinzel", "Cormorant Garamond", Georgia, serif;
   --cinema-script: "Great Vibes", Georgia, serif;
 }
 .stage-root[data-typography="original"] {
   --cinema-display: "Bevan", Georgia, serif;
   --cinema-script: "Bevan", Georgia, serif;
 }
-.stage-root[data-typography="cinematic"] .stage-brand-fest { font-family: var(--cinema-display); }
+.stage-root[data-typography="cinematic"] .stage-brand-fest { font-family: var(--cinema-display); font-weight: 400; }
+.stage-root[data-typography="cinematic"] .stage-brand-occasion {
+  font-family: var(--cinema-display); font-style: normal; font-weight: 400; letter-spacing: .06em;
+}
+.stage-root[data-typography="cinematic"] .cinema-header { font-weight: 400; }
+.stage-root[data-typography="cinematic"] .cinema-title-category { font-weight: 400; }
+.stage-root[data-typography="cinematic"] .cinema-brand { font-weight: 400; }
 .cinema-scenery { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .cinema-aura {
   position: absolute; inset: 0;
@@ -655,12 +670,11 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .cinema-cast .cinema-performers {
   position: absolute; inset: 0; width: auto; aspect-ratio: auto; opacity: 0;
   animation-name: cinemaCameraPush, cinemaCastCycle1;
-  animation-duration: 4.7s, 12s;
+  animation-duration: 4.7s, var(--intro-duration, 6s);
   animation-timing-function: cubic-bezier(.16, 1, .3, 1), linear;
   animation-delay: var(--scene-delay, 0s), var(--scene-delay, 0s);
   animation-fill-mode: both, forwards;
 }
-.cinema-cast[data-count="3"] .cinema-performers { animation-name: cinemaCameraPush, cinemaCastCycle3; }
 .cinema-cast .cinema-photo-solid { animation-delay: calc(1.65s + var(--scene-delay, 0s)); }
 .cinema-cast .cinema-photo-tiles { animation-delay: calc(1.72s + var(--scene-delay, 0s)); }
 .cinema-cast .cinema-photo-tile { animation-delay: calc(var(--tile-delay) + var(--scene-delay, 0s)); }
@@ -699,8 +713,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .cinema-title-word { display: inline-block; }
 /* Keep team identity above the brand footer at both projector resolutions. */
 .cinematic-intro:has(.cinema-entry) .cinema-title { top: 29%; }
-/* Long dance headings render a shorter block; drop them closer to the nameplate. */
-.cinematic-intro:has(.cinema-entry) .cinema-title-long { top: 31.5%; }
+/* The long-heading block is shorter, so it sits lower to centre on the mandala (centre 53%). */
+.cinematic-intro:has(.cinema-entry) .cinema-title-long { top: 40.5%; }
 .cinema-entry {
   position: absolute; left: 54%; top: 68%; width: 39%; height: calc(180px * var(--stage-scale));
   display: flex; align-items: center; justify-content: center; padding: calc(10px * var(--stage-scale));
@@ -746,7 +760,6 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 @keyframes cinemaTilesFinish { to { visibility: hidden; } }
 @keyframes cinemaCameraPush { from { transform: translateX(-1.5%) scale(.955); } to { transform: translateX(0) scale(1.025); } }
 @keyframes cinemaCastCycle1 { 0%, 100% { opacity: 1; } }
-@keyframes cinemaCastCycle3 { 0%, 33.333% { opacity: 1; } 36.666%, 100% { opacity: 0; } }
 @keyframes cinemaLightPass { 0% { opacity: 0; background-position: 100% 0; } 15% { opacity: .8; } 90%, 100% { opacity: 0; background-position: 0 0; } }
 @keyframes cinemaLetterIn { from { opacity: 0; transform: translateY(25%); filter: blur(5px); } to { opacity: 1; transform: none; filter: blur(0); } }
 @keyframes cinemaDanceIn { from { opacity: 0; transform: translateY(14%) scale(.97); } to { opacity: 1; transform: none; } }
@@ -798,6 +811,20 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .cast-intro .cinema-title-full .cinema-title-word { display: block; max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 .cast-intro .cinema-header { font-size: calc(34px * var(--stage-scale)); letter-spacing: .12em; font-weight: 400; }
 .stage-root[data-backdrop="metro"] .np-event { font-family: var(--pk-font-title); font-weight: 400; }
+/* RETRO METRO score screen: the disco ball hangs right behind the title and team name, so it
+   and its beams step back while the score is up, and the title reads as a neon sign on a dark plate. */
+.bd-disco { transition: opacity .6s ease; }
+.stage-root[data-backdrop="metro"][data-phase="SCORE_REVEAL"] .bd-disco { opacity: .12; }
+.stage-root[data-backdrop="metro"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event {
+  padding: calc(10px * var(--stage-scale)) calc(36px * var(--stage-scale));
+  background: rgba(11, 11, 15, 0.78); border: calc(2px * var(--stage-scale)) solid var(--pk-secondary);
+  border-radius: calc(14px * var(--stage-scale));
+  box-shadow: 0 0 calc(26px * var(--stage-scale)) rgba(47, 107, 255, 0.45), inset 0 0 calc(18px * var(--stage-scale)) rgba(47, 107, 255, 0.25);
+}
+.stage-root[data-backdrop="metro"][data-phase="SCORE_REVEAL"] .phase-reveal .np-event-label {
+  color: var(--pk-primary);
+  text-shadow: 0 0 calc(2px * var(--stage-scale)) #0B0B0F, 0 0 calc(12px * var(--stage-scale)) rgba(182, 255, 59, 0.8), 0 0 calc(34px * var(--stage-scale)) rgba(182, 255, 59, 0.45);
+}
 .stage-root:is([data-backdrop="chalkboard"], [data-backdrop="metro"]) .phase-reveal .np-team { color: var(--pk-ink); }
 .intro-stickers { position: absolute; inset: 0; pointer-events: none; z-index: 12; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s; }
 .intro-stickers.is-active { opacity: 1; visibility: visible; transition-delay: 0s; }
@@ -811,6 +838,16 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .intro-sticker img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 12px #0006); animation: stickerSway 8s ease-in-out calc(var(--sticker-delay) + .7s) infinite; }
 :is(.is-tab-hidden, .is-paused) .intro-stickers * { animation-play-state: paused !important; }
 @keyframes chalkRise { from { opacity: 0; transform: translateY(30px) scale(.96); } to { opacity: 1; transform: none; } }
+/* RETRO METRO glitter: rising colourful lights between the backdrop (z 10) and the
+   stickers/content (12+). Additive light, so the disco scenery still reads through it. */
+.stage-rising-lights {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 11; pointer-events: none;
+  opacity: 0; transition: opacity .6s ease;
+}
+.stage-rising-lights.is-active { opacity: 1; }
+.stage-root[data-phase="SCORE_COUNTDOWN"] .stage-rising-lights.is-active { opacity: .7; }
+.stage-root[data-phase="SCORE_REVEAL"] .stage-rising-lights.is-active { opacity: .85; }
+
 @keyframes metroSlide { from { opacity: 0; transform: translateX(100px) skewX(-4deg); } to { opacity: 1; transform: none; } }
 @keyframes chalkDustDrift { to { transform: translate3d(20px, -35px, 0); } }
 @keyframes chalkPageTurn { 0%, 20% { transform: scaleX(1); } 70%, 100% { transform: scaleX(-.95); } }
@@ -834,6 +871,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 /* 16:9 content letterboxed on black; never cropped. Kept inside a small safe
    margin so the mandala and burst never touch frame edges or projector overscan. */
 .stage-film-video { width: 100%; height: 100%; object-fit: contain; background: #000; transform: scale(0.92); }
+/* Live-drawn themed countdown: the canvas is sized to the real device pixels in JS. */
+.stage-countdown-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 /* countdown */
 .phase-countdown { justify-content: center; }
@@ -851,6 +890,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: absolute; left: 50%; top: calc(100% - 120px * var(--stage-scale));
   transform: translate(-50%, -50%) scale(1); transform-origin: center center;
   width: max-content; max-width: calc(460px * var(--stage-scale)); z-index: 31;
+  text-align: center;
   animation: countdownEntryRail 2.2s var(--pk-easing) 0.2s forwards, countdownEntryAppear 0.6s var(--pk-easing) both;
 }
 @keyframes countdownEntryAppear { from { opacity: 0; } }
@@ -886,13 +926,14 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 .phase-reveal .nameplate-compact .np-event-icon { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
 .phase-reveal .nameplate-compact .np-team { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
-/* Warm pool of light behind the badge and a soft edge vignette; both sit under the
-   content so the score stays legible while the theme scenery still shows through. */
+/* The reveal keeps the theme artwork at full brightness; the cards and score carry
+   their own contrast, so no dark mask sits over the backdrop. */
+.stage-root[data-phase="SCORE_REVEAL"] .bd-vignette { background: none; }
+/* Warm pool of light behind the badge so the score stays legible while the theme
+   scenery shows through untouched: no dark ring around the edges. */
 .reveal-aura {
   position: absolute; inset: 4% 4% 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(52% 48% at 50% 58%, rgba(255, 205, 110, 0.18) 0%, rgba(255, 176, 66, 0.07) 46%, transparent 72%),
-    radial-gradient(78% 68% at 50% 50%, transparent 54%, rgba(10, 2, 14, 0.4) 100%);
+  background: radial-gradient(52% 48% at 50% 58%, rgba(255, 205, 110, 0.18) 0%, rgba(255, 176, 66, 0.07) 46%, transparent 72%);
 }
 .reveal-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
@@ -943,6 +984,21 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   text-align: center; color: #5d0f12;
   font-family: var(--font-digital); font-weight: 900; font-size: calc(148px * var(--stage-scale)); line-height: 1;
 }
+/* Supplied badge artwork (Teacher's Dance): its white score window is only ~40% of the badge
+   and has FINAL SCORE baked into its top, so the badge is larger and the total smaller and lower. */
+.sr-total--image { width: calc(620px * var(--stage-scale)); }
+.score-badge-image { position: relative; user-select: none; }
+.score-badge-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Only the outer border turns (one slow clockwise turn a minute, like the medallion ring);
+   the labels, total and centre stay still. */
+.score-badge-rim { transform-origin: 300px 300px; animation: scoreRimTurn 60s linear infinite; }
+.score-badge-ring { animation: scoreRimTurn 60s linear infinite; }
+@keyframes scoreRimTurn { to { transform: rotate(360deg); } }
+:is(.is-tab-hidden, .is-paused) :is(.score-badge-rim, .score-badge-ring) { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .score-badge-rim, .score-badge-ring { animation: none; }
+}
+.sr-total--image .sr-total-value { top: 50%; font-size: calc(100px * var(--stage-scale)); color: #3a1008; }
 /* Full-size judge score shown over the badge before it flies into its card. */
 .sr-big {
   position: absolute; inset: 0; z-index: 4;
@@ -985,13 +1041,6 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-override button { padding: 8px; background: #0d1626; color: var(--text); border: 1px solid #24344d; border-radius: 8px; cursor: pointer; font-size: 12px; }
 .stage-override-close { margin-top: 10px; width: 100%; }
 
-.audio-gate { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: rgba(2, 4, 8, 0.82); cursor: auto; }
-.audio-gate-btn {
-  font-family: var(--font-display); letter-spacing: 0.2em; text-transform: uppercase;
-  padding: 18px 34px; font-size: 16px; color: var(--gold); background: transparent;
-  border: 1px solid var(--gold); border-radius: 999px; cursor: pointer;
-}
-
 /* --------------------------------------------------------------- panel */
 
 .panel, .scorer { height: 100%; overflow: auto; }
@@ -1033,6 +1082,50 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .paused-badge { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; background: rgba(255, 51, 102, 0.14); border: 1px solid var(--live-red); color: var(--live-red); }
 
 .mode-select { background: #0a1220; color: var(--text); border: 1px solid #24344d; border-radius: 8px; padding: 7px 9px; font-size: 12px; }
+
+/* Sequence time: three switches (20 / 25 / 30 s per team) and a proportional timeline. */
+.sequence-picker { margin: 14px 0 0; padding: 12px 14px 14px; border: 1px solid var(--bg-card-border); border-radius: 12px; background: var(--bg-card); }
+.sequence-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.sequence-title { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted); }
+.sequence-note { font-size: 11px; letter-spacing: 0.06em; color: var(--accent-cyan); }
+.sequence-picker.is-locked .sequence-note { color: var(--gold); }
+.sequence-switches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.seq-switch {
+  display: flex; align-items: baseline; justify-content: center; gap: 6px; min-height: 48px; padding: 8px 10px;
+  border-radius: 10px; border: 1px solid #2a3b55; background: #0d1626; color: var(--text-muted); cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.seq-switch:hover:not(:disabled) { border-color: var(--accent-cyan); color: var(--text); }
+.seq-switch:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.seq-switch .seq-num { font-family: var(--font-digital); font-size: 22px; line-height: 1; }
+.seq-switch .seq-unit { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+.seq-switch.is-active {
+  color: var(--text); border-color: var(--accent-cyan);
+  background: linear-gradient(135deg, rgba(63, 216, 255, 0.24), rgba(34, 224, 122, 0.18));
+  box-shadow: 0 0 0 1px rgba(63, 216, 255, 0.35), 0 6px 18px rgba(63, 216, 255, 0.12);
+}
+.seq-switch:disabled { cursor: not-allowed; opacity: 0.55; }
+.seq-switch.is-active:disabled { opacity: 0.85; }
+.sequence-plan { display: flex; gap: 3px; margin-top: 10px; height: 30px; }
+.seq-step {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 8px; overflow: hidden;
+  border-radius: 6px; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
+  background: rgba(148, 163, 184, 0.14); color: var(--text-muted); transition: flex-grow 0.25s ease;
+}
+.seq-step-time { color: var(--text); font-weight: 600; }
+/* The 1 s hand-off is too narrow for a name in any profile: show just its time (full name in the tooltip). */
+.seq-step-standby { justify-content: center; padding: 0 4px; }
+.seq-step-standby .seq-step-name { display: none; }
+.seq-step-score_countdown { background: rgba(255, 215, 0, 0.16); }
+.seq-step-score_reveal { background: rgba(34, 224, 122, 0.16); }
+.seq-step-intro { background: rgba(63, 216, 255, 0.16); }
+.sequence-plan-text { color: var(--text); }
+@media (max-width: 560px) {
+  .seq-switch { flex-direction: column; align-items: center; gap: 2px; }
+  .seq-step { padding: 0 4px; }
+  .seq-step-name { display: none; }
+  .seq-step { justify-content: center; }
+}
 
 .transport { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 0; align-items: center; }
 .btn { font-family: var(--font-display); font-size: 13px; letter-spacing: 0.06em; padding: 10px 16px; border-radius: 10px; border: 1px solid #2a3b55; background: #0d1626; color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }

@@ -18,7 +18,7 @@ export function buildStandingsHtml(view) {
       (row, index) => `
         <tr>
           <td class="rank">${index + 1}</td>
-          <td><strong>${escapeHtml(row.teamName)}</strong><div class="meta">${escapeHtml(row.eventTypeLabel)} · ${escapeHtml(row.college || "")}</div></td>
+          <td><strong>${escapeHtml(row.college || "")}</strong><div class="meta">${escapeHtml(row.eventTypeLabel)}</div></td>
           <td class="score">${row.label}</td>
         </tr>`
     )
@@ -49,7 +49,7 @@ export function buildStandingsHtml(view) {
   <h1>${festName}</h1>
   <p class="sub">${occasion}${occasion ? " · " : ""}Standings</p>
   <table>
-    <thead><tr><th>#</th><th>Team</th><th>Total score</th></tr></thead>
+    <thead><tr><th>#</th><th>College</th><th>Total score</th></tr></thead>
     <tbody>${body}</tbody>
   </table>
   <footer>Printed ${escapeHtml(new Date().toLocaleString())}</footer>

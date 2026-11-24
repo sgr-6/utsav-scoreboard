@@ -18,7 +18,6 @@ import { music } from "./fx/music.js";
 const appRoot = document.getElementById("app-root");
 const particleCanvas = document.getElementById("particle-canvas");
 const glitterCanvas = document.getElementById("glitter-canvas");
-const audioGate = document.getElementById("audio-gate");
 const prefersReducedMotion =
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -34,11 +33,6 @@ async function boot() {
 
   let surface = null;
 
-  function showAudioGate(show) {
-    if (!audioGate) return;
-    audioGate.hidden = !show;
-  }
-
   // Tell the operator panel whether this stage screen can actually make sound.
   function reportStageAudio() {
     if (document.body.dataset.route !== "/stage") return;
@@ -47,25 +41,31 @@ async function boot() {
     Promise.resolve(backend.reportStage({ type: "audio", unlocked })).catch(() => {});
   }
 
+  const audioRunning = () => Boolean(sound.ctx && sound.ctx.state === "running");
+
   function unlockAudio() {
     sound.init();
     music.unlock();
     surface?.retryMedia?.();
-    if (sound.ctx && sound.ctx.state === "running") reportStageAudio();
-    else if (sound.ctx && typeof sound.ctx.resume === "function") {
-      sound.ctx.resume().then(reportStageAudio).catch(() => {});
+    if (audioRunning()) {
+      reportStageAudio();
+      stopListeningForGesture();
+    } else if (sound.ctx && typeof sound.ctx.resume === "function") {
+      sound.ctx.resume().then(() => {
+        reportStageAudio();
+        if (audioRunning()) stopListeningForGesture();
+      }).catch(() => {});
     }
   }
 
-  if (audioGate) {
-    audioGate.addEventListener("click", () => {
-      unlockAudio();
-      showAudioGate(false);
-    });
+  // Browsers block audio until a gesture. There is no on-screen prompt (owner, 24 Nov):
+  // any click, tap or key press on the stage unlocks it, and the operator panel shows
+  // "Stage audio: needs one click on the stage screen" until it does.
+  const GESTURES = ["pointerdown", "keydown", "touchstart"];
+  function stopListeningForGesture() {
+    for (const type of GESTURES) window.removeEventListener(type, unlockAudio, true);
   }
-
-  // Browsers block audio until a gesture; arm the engine on the first one anywhere.
-  window.addEventListener("pointerdown", unlockAudio, { once: true });
+  for (const type of GESTURES) window.addEventListener(type, unlockAudio, true);
 
   function mount(path) {
     if (surface) {
@@ -86,10 +86,15 @@ async function boot() {
     if (onStage) {
       fx.particles.start();
       surface = createStage({ root: host, backend, fx, sound });
-      showAudioGate(true);
+      // Audio often starts silently once the browser has seen a gesture this session;
+      // if it is still locked, tell the operator panel (nothing is drawn on the stage).
+      unlockAudio();
+      setTimeout(() => {
+        if (document.body.dataset.route !== "/stage") return;
+        reportStageAudio();
+      }, 600);
     } else {
       fx.particles.stop();
-      showAudioGate(false);
       surface = path === "/control"
         ? createControl({ root: host, backend, onRequireReload: () => window.location.reload() })
         : createJudge({ root: host, backend });

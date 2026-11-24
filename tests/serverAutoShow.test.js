@@ -77,7 +77,7 @@ afterEach(async () => {
 });
 
 describe("server-authoritative Auto Show", () => {
-  it("runs at 1/13/20 seconds without controller requests, publishes once and stays on the score screen", async () => {
+  it("runs at 1/7/14 seconds (20 s in all) without controller requests, publishes once and stays on the score screen", async () => {
     const entryId = await enterScores();
     const run = await request("/api/action", { action: "RUN_AUTO" });
     expect(run.status).toBe(200);
@@ -85,7 +85,7 @@ describe("server-authoritative Auto Show", () => {
     expect(run.showState.autoShow.deadlineAt).toBe(startedAt + 1000);
     expect(Object.values(run.view.scores[entryId]).every((record) => record.locked)).toBe(true);
     expect((await request("/api/bootstrap", undefined, null)).revealedScores[entryId]).toBeUndefined();
-    const boundaries = [["INTRO", 1000, 12000], ["SCORE_COUNTDOWN", 13000, 7000], ["SCORE_REVEAL", 20000, 10000]];
+    const boundaries = [["INTRO", 1000, 6000], ["SCORE_COUNTDOWN", 7000, 7000], ["SCORE_REVEAL", 14000, 6000]];
     for (const [phase, at, duration] of boundaries) {
       await expect.poll(async () => (await request("/api/bootstrap", undefined, null)).showState.phase, { timeout: 15000, interval: 40 }).toBe(phase);
       const stage = await request("/api/bootstrap", undefined, null);
@@ -94,13 +94,13 @@ describe("server-authoritative Auto Show", () => {
         expect(stage.showState.autoShow.stepStartedAt).toBe(startedAt + at);
         expect(stage.showState.autoShow.deadlineAt).toBe(startedAt + at + duration);
       }
-      if (at < 20000) expect(stage.revealedScores[entryId]).toBeUndefined();
+      if (at < 14000) expect(stage.revealedScores[entryId]).toBeUndefined();
       else expect(stage.revealedScores[entryId]).toMatchObject({ total: 270, totalLabel: "270", revealToken: 1, revealedBy: "auto" });
     }
     await expect.poll(async () => (await request("/api/bootstrap", undefined, null)).showState.autoShow, { timeout: 15000, interval: 40 }).toBeNull();
     const finished = await request("/api/bootstrap");
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(30000);
-    expect(Date.now() - startedAt).toBeLessThan(31500);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(20000);
+    expect(Date.now() - startedAt).toBeLessThan(21500);
     expect(finished.showState).toMatchObject({ phase: "SCORE_REVEAL", entryId, autoShow: null });
     expect(finished.auditLog.filter((item) => item.action === "reveal.published")).toHaveLength(1);
   }, 50000);
@@ -120,7 +120,7 @@ describe("server-authoritative Auto Show", () => {
       ["/api/entries", { op: "select", id: "e2" }],
       ["/api/entries", { op: "delete", id: entryId }],
       ["/api/config", { config: { judgeCount: 1, festName: "Must not change" } }],
-      ["/api/config", { config: { countdownVideos: { "folk-dance": { revealCue: 8 } } } }],
+      ["/api/config", { config: { countdownVideo: "video-2" } }],
       ["/api/reset", { scope: "all" }],
     ]) expect((await request(route, body)).status).toBe(409);
     expect((await request("/api/backup.json")).state).toEqual(before);
@@ -192,7 +192,7 @@ describe("server-authoritative Auto Show", () => {
     expect(view.showState.phase).toBe(phase === "RESULT_HOLD" ? "SCORE_REVEAL" : "INTRO");
     expect(view.showState.entryId).toBe(entryId);
     expect(view.scores).toEqual(saved.scores);
-    expect(view.entries).toEqual(saved.entries.map(({ department, ...entry }) => entry));
+    expect(view.entries).toEqual(saved.entries.map(({ department, teamName, ...entry }) => entry));
     expect(await fs.readFile(path.join(directory, ".show-data.json"), "utf8")).toBe(original);
     expect((await request("/api/action", { action: "BACK_TO_STANDBY" })).status).toBe(200);
   });

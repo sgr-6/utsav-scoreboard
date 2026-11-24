@@ -1,6 +1,8 @@
-import { ACTION, AUTO_SHOW_STEPS, PHASE, normalizePhase } from "./stateMachine.js";
+import { ACTION, autoShowSteps, PHASE, normalizePhase } from "./stateMachine.js";
 
-export function updateShowClock(show, before, result, action, now, countdownDurationMs) {
+/** sequenceSeconds picks the Auto Show profile (20/25/30 s); it cannot change mid-run. */
+export function updateShowClock(show, before, result, action, now, countdownDurationMs, sequenceSeconds) {
+  const AUTO_SHOW_STEPS = autoShowSteps(sequenceSeconds);
   if (result.startAuto) {
     show.autoShow = { step: 0, startedAt: now, stepStartedAt: now, deadlineAt: now + AUTO_SHOW_STEPS[0].durationMs, pausedAt: null };
   } else if (result.startAutoFrom !== undefined) {

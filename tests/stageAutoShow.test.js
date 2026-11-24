@@ -4,7 +4,7 @@ import { PHASE } from "../src/show/stateMachine.js";
 import { createStage, createStageTimeline } from "../src/stage/stage.js";
 import { renderCinematicIntro } from "../src/stage/cinematic.js";
 import { music } from "../src/fx/music.js";
-import { preloadFilm, createCountdownFilm } from "../src/stage/countdownFilm.js";
+import { createCountdownScene, loadCueHeartbeat } from "../src/stage/countdownScene.js";
 import { STICKER_THEMES, loadStickerManifest, normalizeStickers, renderIntroStickers } from "../src/stage/stickers.js";
 
 vi.mock("../src/stage/stickers.js", async (importOriginal) => ({
@@ -12,18 +12,14 @@ vi.mock("../src/stage/stickers.js", async (importOriginal) => ({
 }));
 
 vi.mock("../src/fx/music.js", () => ({ music: {
-  setScene: vi.fn(), resumeForApplause: vi.fn(), previewStop: vi.fn(), dispose: vi.fn(),
+  setScene: vi.fn(), previewStop: vi.fn(), dispose: vi.fn(),
 } }));
 vi.mock("../src/show/musicLibrary.js", async (importOriginal) => ({
   ...await importOriginal(), loadManifest: vi.fn(async () => null),
 }));
-vi.mock("../src/show/countdownVideoConfig.js", async (importOriginal) => ({
-  ...await importOriginal(), loadVideoManifest: vi.fn(async () => ({})),
-  resolveCountdownVideo: vi.fn(() => ({ video: { path: "/test-film.mp4", mtimeMs: 1 }, durationMs: 7000, startOffset: 0 })),
-}));
-vi.mock("../src/stage/countdownFilm.js", () => ({
-  preloadFilm: vi.fn(async () => "blob:test"),
-  createCountdownFilm: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn() })),
+vi.mock("../src/stage/countdownScene.js", () => ({
+  loadCueHeartbeat: vi.fn(async () => null),
+  createCountdownScene: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn(), retryPlayback: vi.fn() })),
 }));
 
 // Focused stage-host double; no browser/server, external assets or DOM dependency.
@@ -193,35 +189,35 @@ afterEach(() => {
 });
 
 describe("stage-only Auto Show", () => {
-  it("renders the escaped team name in a twelve-second cinematic intro without a college line", () => {
+  it("renders the escaped college, never the team name, in a six-second cinematic intro", () => {
     const html = renderCinematicIntro({ pack: { backdrop: { kind: "marigold" } }, label: "Folk Dance", config: { primaryBrand: "BGS" }, entry });
-    expect(html).toContain('data-intro-duration="12"');
-    expect(html).toContain('class="cinema-team">Team &lt;Seven&gt;');
+    expect(html).toContain('data-intro-duration="6"');
+    expect(html).toContain('class="cinema-team">BGS &amp; College');
     expect(html).not.toContain("cinema-college");
-    expect(html).not.toContain("BGS &amp; College");
+    expect(html).not.toContain("Seven");
     expect(html).toContain('class="cinema-header"');
     expect(html).toContain('class="cinema-brand-logo" src="/assets/bgs/brand/bgs-sjb-emblem.webp"');
     expect(html).toContain('class="cinema-brand-name">BGS</span>');
     expect(html.match(/class="cinema-photo-tile"/g)).toHaveLength(24);
   });
 
-  it("normalizes legacy phases and keeps non-cinematic intros free of the college line", async () => {
+  it("normalizes legacy phases and shows only the college on non-cinematic intros", async () => {
     setup(); await flush();
     const next = view("PERFORMANCE");
     next.eventTypes[0].pack = { backdrop: { kind: "deco" } };
     emit(next);
     expect(layers.dataset.phase).toBe(PHASE.INTRO);
-    expect(scene.innerHTML).toContain("Team &lt;Seven&gt;");
+    expect(scene.innerHTML).toContain('class="np-team">BGS &amp; College');
+    expect(scene.innerHTML).not.toContain("Seven");
     expect(scene.innerHTML).not.toContain("np-college");
   });
 
-  it("warms the active film and cues during standby, then intro", async () => {
+  it("warms the ceremony cues during standby, then intro", async () => {
     setup(); await flush();
     emit(view(PHASE.STANDBY));
-    expect(preloadFilm).toHaveBeenCalled();
-    expect(sound.preloadCues).toHaveBeenCalled();
+    expect(sound.preloadCues).toHaveBeenCalledTimes(1);
     emit(view(PHASE.INTRO));
-    expect(preloadFilm).toHaveBeenCalledTimes(2);
+    expect(sound.preloadCues).toHaveBeenCalledTimes(2);
   });
 
   it("fits long reveal headings without changing the badge or portrait size", async () => {
@@ -230,7 +226,7 @@ describe("stage-only Auto Show", () => {
     const plate = scene.querySelector(".phase-reveal > .nameplate");
     Object.defineProperty(plate, "offsetHeight", { get: () => 350 * Number(plate.style.getPropertyValue("--reveal-name-fit") || 1) });
     const next = view(PHASE.SCORE_REVEAL);
-    next.entries = [{ ...entry, teamName: "A long team name that needs another line" }];
+    next.entries = [{ ...entry, college: "A long college name that needs another line" }];
     emit(next);
     expect(Number(plate.style.getPropertyValue("--reveal-name-fit"))).toBeLessThan(1);
     expect(plate.offsetHeight).toBeLessThanOrEqual(300);
@@ -277,9 +273,34 @@ describe("stage-only Auto Show", () => {
     expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(false);
     emit({ ...next, serverTime: now(), showState: { ...next.showState, autoShow: { ...next.showState.autoShow, stepStartedAt: now() - 2500, deadlineAt: now() + 4500 } } });
     expect(animation.play).toHaveBeenCalledOnce();
-    expect(sources.at(-1).start.mock.calls[0][1]).toBeCloseTo(2.5);
+    // The first judge's score sound started 0.23 s early from 0.2 s in, so at 2.5 s it is
+    // 1.08 s into the file; the riser (cut at 1.8 s) is past its end and stays stopped.
+    expect(sources.at(-1).start.mock.calls[0][1]).toBeCloseTo(1.08);
+    expect(sources.at(-1).start.mock.calls[0]).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(2800);
     expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("lands each supplied score sound on its number and cuts the riser before its own boom", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL));
+    const calls = () => sound.playCueTo.mock.calls.map(([bus, name, options]) => ({ bus, name, offset: options.offset, duration: options.duration }));
+    expect(calls()).toEqual([
+      { bus: "bang", name: "reveal_bang_final", offset: 2.45, duration: 0 },
+      { bus: "bang", name: "reveal_bang", offset: 0, duration: 1.8 },
+    ]);
+    // The first judge appears at 1.85 s; its sound starts 0.23 s early so the hit lands with it.
+    await vi.advanceTimersByTimeAsync(1619);
+    expect(calls().map((call) => call.name)).not.toContain("score_sound");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls().at(-1)).toMatchObject({ name: "score_sound", offset: 0.2 });
+    // The total appears at 5.3 s; its swell starts 0.5 s early.
+    await vi.advanceTimersByTimeAsync(4800 - 1620 - 1);
+    expect(calls().map((call) => call.name)).not.toContain("score_sound_total");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls().at(-1)).toMatchObject({ name: "score_sound_total", offset: 0.1 });
+    expect(calls().filter((call) => call.name === "score_sound")).toHaveLength(3);
+    expect(calls().map((call) => call.name)).not.toContain("reveal_bang_boom_only");
   });
 
   it("keeps the supplied applause tail through the auto reveal into the next standby", async () => {
@@ -287,7 +308,8 @@ describe("stage-only Auto Show", () => {
     emit(view(PHASE.SCORE_REVEAL));
     await vi.advanceTimersByTimeAsync(5950);
     const applause = sources.at(-1);
-    expect(music.resumeForApplause).toHaveBeenCalledOnce();
+    expect(sound.playCueTo.mock.calls.map(([, name]) => name)).toContain("applause");
+    expect(music).not.toHaveProperty("resumeForApplause");   // the theme music stays off after the reveal; only the applause plays
     await vi.advanceTimersByTimeAsync(1050);
     const calls = sound.playCueTo.mock.calls.length;
     const nextStandby = view(PHASE.STANDBY, { auto: false });
@@ -302,16 +324,33 @@ describe("stage-only Auto Show", () => {
     expect(applause.stop).toHaveBeenCalled();
   });
 
-  it("cancels the riser's future boom and all delayed cues on emergency standby", async () => {
+  it("cancels the countdown bang, the riser's future boom and all delayed cues on emergency standby", async () => {
     setup(); await flush();
     emit(view(PHASE.SCORE_REVEAL)); await flush();
-    const riser = sources[0];
+    expect(sound.playCueTo.mock.calls.map(([, name]) => name)).toEqual(["reveal_bang_final", "reveal_bang"]);
+    const [bang, riser] = sources;
     await vi.advanceTimersByTimeAsync(500);
     emit(view(PHASE.STANDBY, { auto: false }));
+    expect(bang.stop).toHaveBeenCalledOnce();
     expect(riser.stop).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(20000);
-    expect(sound.playCueTo).toHaveBeenCalledOnce();
-    expect(music.resumeForApplause).not.toHaveBeenCalled();
+    expect(sound.playCueTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("bangs at full level the moment the countdown ends, but never on a stage that joins mid-reveal", async () => {
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL)); await flush();
+    const [bus, name, options] = sound.playCueTo.mock.calls[0];
+    expect([bus, name]).toEqual(["bang", "reveal_bang_final"]);
+    expect(options).toMatchObject({ volume: 1, offset: 2.45 });
+    // The bang starts in the same instant as the riser, before any judge boom.
+    expect(sound.playCueTo.mock.calls[1][1]).toBe("reveal_bang");
+    stage.destroy();
+    vi.clearAllMocks();
+
+    setup(); await flush();
+    emit(view(PHASE.SCORE_REVEAL, { elapsed: 3000 })); await flush();
+    expect(sound.playCueTo.mock.calls.map(([, cue]) => cue)).not.toContain("reveal_bang_final");
   });
 
   it("rejects a decode that resolves after emergency standby", async () => {
@@ -340,7 +379,6 @@ describe("stage-only Auto Show", () => {
     expect(isCurrent()).toBe(false);
     complete(null); await flush();
     expect(sound.playApplause).not.toHaveBeenCalled();
-    expect(music.resumeForApplause).not.toHaveBeenCalled();
   });
 
   it("skips uncancellable riser/applause fallbacks when recorded cues are missing", async () => {
@@ -350,7 +388,6 @@ describe("stage-only Auto Show", () => {
     await vi.advanceTimersByTimeAsync(5950);
     expect(sound.playBang.mock.calls.every(([kind]) => kind !== "start")).toBe(true);
     expect(sound.playApplause).not.toHaveBeenCalled();
-    expect(music.resumeForApplause).not.toHaveBeenCalled();
     expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
   });
 
@@ -365,17 +402,84 @@ describe("stage-only Auto Show", () => {
     expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
   });
 
-  it("does not let a stale film failure destroy a later countdown", async () => {
+  it("plays the full reveal again for Replay this team, while reloads during or after it stay silent", async () => {
+    const cueNames = () => sound.playCueTo.mock.calls.map(([, name]) => name);
+    // The result was published ten minutes ago and the team's run is over.
+    const settled = view(PHASE.SCORE_REVEAL, { auto: false });
+    settled.revealedScores.e7.revealedAt = new Date(now() - 600000).toISOString();
+    setup(); emit(settled); await flush();
+    expect(sound.playCueTo).not.toHaveBeenCalled();
+
+    // Replay this team: same published result (same revealedAt), new reveal token, and the
+    // Auto Show reveal step starting now.
+    const replay = view(PHASE.SCORE_REVEAL);
+    replay.revealedScores.e7.revealedAt = settled.revealedScores.e7.revealedAt;
+    replay.showState.revealToken = 2;
+    emit(replay); await flush();
+    expect(cueNames()).toEqual(["reveal_bang_final", "reveal_bang"]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(cueNames()).toContain("applause");
+
+    // A stage reloading during the replay does not fire it a second time...
+    stage.destroy(); stage = null;
+    sound.playCueTo.mockClear();
+    setup(); emit(replay); await flush();
+    expect(sound.playCueTo).not.toHaveBeenCalled();
+    // ...nor once the replay has finished.
+    stage.destroy(); stage = null;
+    setup(); emit({ ...replay, showState: { ...replay.showState, autoShow: null } }); await flush();
+    expect(sound.playCueTo).not.toHaveBeenCalled();
+    expect(scene.querySelector(".sr-total").classes.has("is-revealed")).toBe(true);
+  });
+
+  it("draws the countdown live in the entry's theme, timed by the server's countdown", async () => {
+    setup(); await flush();
+    const countdown = view(PHASE.SCORE_COUNTDOWN);
+    countdown.showState.countdownStartedAt = now() - 1200;
+    countdown.showState.countdownDurationMs = 7000;
+    emit(countdown); await flush();
+    expect(createCountdownScene).toHaveBeenCalledOnce();
+    const [, options] = createCountdownScene.mock.calls[0];
+    expect(options.pack.backdrop.kind).toBe("marigold");
+    const scenePlayer = createCountdownScene.mock.results[0].value;
+    expect(scenePlayer.start).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 7000, startedAt: now() - 1200, paused: false }));
+    // The heartbeat is the saved film beat, never a film.
+    expect(options.loadHeartbeat).toBe(loadCueHeartbeat);
+    emit(view(PHASE.SCORE_REVEAL)); await flush();
+    expect(scenePlayer.reveal).toHaveBeenCalledOnce();
+  });
+
+  it.each([[20, 7000], [25, 7000], [30, 7000]])("counts down from 7 for the %s s sequence (%s ms) during Auto Show", async (seconds, countdownMs) => {
+    setup(); await flush();
+    const countdown = view(PHASE.SCORE_COUNTDOWN);
+    countdown.config.sequenceSeconds = seconds;
+    emit(countdown); await flush();
+    const scenePlayer = createCountdownScene.mock.results.at(-1).value;
+    expect(scenePlayer.start).toHaveBeenCalledWith(expect.objectContaining({ durationMs: countdownMs }));
+  });
+
+  it("drops a drawn scene that cannot start and reports the standard countdown", async () => {
+    const reportStage = vi.fn(async () => {});
+    setup({ reportStage }); await flush();
+    const failed = { start: vi.fn(async () => false), destroy: vi.fn(), setPaused: vi.fn() };
+    createCountdownScene.mockReturnValueOnce(failed);
+    emit(view(PHASE.SCORE_COUNTDOWN)); await flush();
+    expect(failed.destroy).toHaveBeenCalledOnce();
+    expect(reportStage).toHaveBeenCalledWith({ type: "warning", message: "Drawn countdown unavailable. Standard countdown in use." });
+  });
+
+  it("does not let a stale countdown failure destroy a later countdown", async () => {
     setup(); await flush();
     let fail;
     const old = { start: vi.fn(() => new Promise((done) => { fail = done; })), destroy: vi.fn(), setPaused: vi.fn() };
-    createCountdownFilm.mockReturnValueOnce(old);
+    createCountdownScene.mockReturnValueOnce(old);
     emit(view(PHASE.SCORE_COUNTDOWN));
     emit(view(PHASE.STANDBY, { auto: false }));
     emit(view(PHASE.SCORE_COUNTDOWN, { startedAt: 900001 }));
-    const latest = createCountdownFilm.mock.results.at(-1).value;
+    const latest = createCountdownScene.mock.results.at(-1).value;
     fail(false); await flush();
     expect(latest.destroy).not.toHaveBeenCalled();
+    expect(old.destroy).toHaveBeenCalled();
   });
 
   it.each([[1920, 1080, "1.0000"], [1366, 768, "0.7111"]])("shares the 16:9 design scale at %sx%s", async (width, height, scale) => {
@@ -385,7 +489,7 @@ describe("stage-only Auto Show", () => {
     expect(scene.innerHTML).toContain('class="cinema-team"');
   });
 
-  it("keeps a countdown preview on standby only and clears it when the show advances", async () => {
+  it("ignores retired countdown-film preview cues", async () => {
     let cue;
     setup({ onPreview: (handler) => { cue = handler; return () => {}; } });
     await flush();
@@ -393,15 +497,8 @@ describe("stage-only Auto Show", () => {
     const filmHost = layers.children[2];
     expect(filmHost.className).toBe("stage-film-host");
     cue({ kind: "countdown", action: "start", categoryId: "folk" });
-    expect(filmHost.children).toHaveLength(1);
-    expect(filmHost.children[0].className).toContain("stage-film-preview");
-
-    emit(view(PHASE.INTRO));
-    expect(filmHost.children[0].removed).toBe(true);
-
-    emit(view(PHASE.SCORE_REVEAL));
-    cue({ kind: "countdown", action: "start", categoryId: "folk" });
-    expect(filmHost.children.filter((child) => !child.removed)).toHaveLength(0);
+    expect(filmHost.children).toHaveLength(0);
+    expect(music.previewStop).not.toHaveBeenCalled();
   });
 
   it("preserves approved reveal geometry and leaves only four override screens", () => {
@@ -422,7 +519,7 @@ describe("stage-only Auto Show", () => {
 describe("persistent intro stickers", () => {
   it("loads each supported manifest once and keeps the scene/frame/film/sticker hosts in order", async () => {
     setup(); await flush();
-    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers"]);
+    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers", "stage-rising-lights"]);
     const hosts = [...layers.children];
     const stickers = hosts[3];
     expect(stickers.attributes["aria-hidden"]).toBe("true");
@@ -447,7 +544,7 @@ describe("persistent intro stickers", () => {
       expect(image.attributes).toMatchObject({ alt: "", "aria-hidden": "true", draggable: "false" });
     }
     expect(scene.innerHTML).toContain('class="phase-intro cinematic-intro cast-intro"');
-    expect(scene.innerHTML).toContain('data-intro-duration="12"');
+    expect(scene.innerHTML).toContain('data-intro-duration="6"');
     expect(scene.innerHTML).toContain(`/assets/themes/${type.theme}/cast/${type.theme}-cast-01.webp`);
     if (type.theme === "teachers") {
       expect(scene.innerHTML).toContain('aria-label="TEACHER&#39;S"');
@@ -457,8 +554,8 @@ describe("persistent intro stickers", () => {
       expect(scene.innerHTML).toContain('class="cinema-title-word">RETRO METRO</span>');
       expect(scene.innerHTML).not.toContain('class="cinema-title-word">Dance</span>');
     }
-    expect(scene.innerHTML).toContain('class="cinema-team">Team &lt;Seven&gt;');
-    expect(scene.innerHTML).not.toMatch(/cinema-college|np-college|BGS &amp; College/);
+    expect(scene.innerHTML).toContain('class="cinema-team">BGS &amp; College');
+    expect(scene.innerHTML).not.toMatch(/cinema-college|np-college|Seven/);
     expect(layers.dataset.backdrop).toBe(type.backdrop);
     expect(particles.setPalette).toHaveBeenLastCalledWith(expect.any(Array), expect.any(Number), type.particleType);
   });

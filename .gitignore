@@ -10,6 +10,8 @@ firebase-debug.log
 
 # Local show runtime: generated PINs and the live show state must never be committed
 server/.show-data.json
+# In-flight saves (.tmp) and damaged files set aside at startup (.corrupt-*)
+server/.show-data.json.*
 server/.show-secrets.json
 server/.show-snapshots/
 

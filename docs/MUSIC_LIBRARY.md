@@ -10,16 +10,21 @@ from it. No internet is used.
   semiclassical/   ← Semi Classical Dance (classical-dance) theme
   folk/            ← Folk Dance theme
   standby/         ← STANDBY music (royal loop)
-  teachers/        ← TEACHER'S DANCE; empty until owner supplies tracks
-  retrometro/      ← RETRO METRO; empty until owner supplies tracks
+  teachers/        ← TEACHER'S DANCE (teachers dance.mpeg)
+  retrometro/      ← RETRO METRO (retro metro.mpeg)
 ```
+
+Since 24 Nov 2026 each folder holds only the owner's selected track (Semi Classical 2,
+Folk 2, the royal loop, and the two supplied `.mpeg` files); the other tracks were removed
+to keep the project small. To offer more choices again, drop files back in and rescan.
 
 The scanner's default source is the **sibling** `themewise audio/` directory, not a folder
 inside this project. `SHOW_AUDIO_DIR` can override it. Files are copied into local public
 assets by the scanner; the browser never reads the source folder or a remote URL.
 
-- The **folder** decides the theme. Any `.ogg`, `.m4a`, `.mp3` or `.wav` is picked up; more than
-  one file per folder is fine. The owner can add 3–4 approved instrumental tracks to each new folder.
+- The **folder** decides the theme. Any `.ogg`, `.m4a`, `.mp3`, `.mpeg` or `.wav` is picked up; more than
+  one file per folder is fine. `.mpeg` is treated as a legacy MP3 container and only used when a
+  folder has no newer format. The owner can add 3–4 approved instrumental tracks to each new folder.
 - The folder names, theme ids and the event-type → theme mapping live in
   `audio-themes.json`. `standby` uses `"kind": "standby"`.
 - Rescan after adding or renaming files:
@@ -43,39 +48,40 @@ without it every track plays at 1.00× gain and `/control` shows a warning.
 - **Preview** — plays on the control device. Tick **Also play preview on stage** to hear it on
   the projector; the stage fades its show track out, plays the preview loop, and resumes on stop.
 
-Audio needs one click/tap per browser tab before it can start (the stage shows an “Enable
-audio” gate; control previews ask you to press Preview/Play).
+Audio needs one click, tap or key press per browser tab before it can start (browser rule). The stage shows no
+button for this: click once anywhere on the stage screen; `/control` shows “Stage audio: needs one click on the stage
+screen” until it is unlocked. Control previews ask you to press Preview/Play.
 
 ## 3. What plays when
 
 | Phase | Music |
 | --- | --- |
 | STANDBY | Standby theme (royal loop) |
-| INTRO | The selected team's theme track; royal-loop fallback for empty teachers/retrometro folders |
-| SCORE_COUNTDOWN | Theme music is silent; the selected countdown film carries its own audio |
-| SCORE_REVEAL | Silent until the applause cue actually starts, then the theme returns |
+| INTRO | The selected team's theme track (teachers/retrometro use the supplied `.mpeg` file; the royal loop only if a folder has no audio). It is decoded during Standby and starts with the intro screen (0.25 s handover) |
+| SCORE_COUNTDOWN | Theme music is silent; the drawn countdown plays one heartbeat per number (the supplied films' own lub-dub, saved as `/assets/audio/heartbeat_beat.wav`) |
+| SCORE_REVEAL | Theme music off. Each judge's number lands on the supplied score sound, the total on the total-score swell, then the applause (10 s); music returns with the next Standby |
 
 The live flow is STANDBY → INTRO → SCORE_COUNTDOWN → SCORE_REVEAL → **Go to Standby**.
 Scores can be entered in STANDBY/INTRO before Auto Show. PERFORMANCE/JUDGING are retired
-saved-phase aliases of INTRO, and RESULT_HOLD is an alias of SCORE_REVEAL. Older instructions
-about a silent PERFORMANCE phase or `original`-mode 25% ducking are historical, not live
-controls; `countdownMode` is removed during configuration normalization. This theme addition
-preserves that source behavior rather than restoring the old modes.
+saved-phase aliases of INTRO, and RESULT_HOLD is an alias of SCORE_REVEAL.
 
-Both new categories default to the same folk countdown film, from 3 s to the 10 s reveal cue
-(seven seconds). Explicit per-category film/cue/volume choices or no-film choices remain respected.
+Every countdown is drawn live in its theme and always counts down from 7. The per-category
+countdown films, their selector, the countdown video sound and the heartbeat volume slider
+were removed on 24 Nov 2026; if a drawn countdown ever fails to start, a plain numbered
+countdown is shown instead.
 
-Music volume and mute are in `/control` → Audio. Ordinary INTRO updates and replay of the same
-track do not restart the music.
+Music volume and mute are in `/control` → Audio (with Bang and Applause). Ordinary INTRO
+updates and replay of the same track do not restart the music.
 
 ## 4. Saving, sync, and failures
 
 - Track choices, trim, loop settings and theme names are saved in the show data and survive a
   server restart. Two control devices can edit different themes without erasing each other;
   every change reaches the stage live.
-- If the manifest is missing: `/control` warns and the stage uses the pack's local fallback.
-- Empty `teachers`/`retrometro` folders produce the existing missing-track warning, not an error;
-  both packs use `/assets/audio/royal_loop.ogg` until approved tracks are scanned and selected.
+- If the manifest is missing: `/control` warns and the stage uses the pack's local fallback
+  (the royal loop).
+- If a folder is emptied and rescanned, that theme shows the missing-track warning (not an
+  error) and falls back to `/assets/audio/royal_loop.ogg` until a replacement is scanned.
 - If the selected track disappears after a rescan: the theme default is used and the panel names
   the missing track.
 - If a file cannot be decoded: the mp3 sibling is tried, then the current loop keeps playing.

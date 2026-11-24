@@ -7,7 +7,7 @@
  * the server publishes a reveal.
  */
 
-import { PHASE, normalizePhase } from "../show/stateMachine.js";
+import { PHASE, normalizePhase, COUNTDOWN_DURATION_MS, sequenceTimings } from "../show/stateMachine.js";
 import { packFor, applyPackVars } from "../theme/eventTypeRegistry.js";
 import {
   loadManifest,
@@ -23,9 +23,10 @@ import { shouldPlayReveal } from "./revealGuard.js";
 import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
 import { STICKER_THEMES, loadStickerManifest, renderIntroStickers } from "./stickers.js";
 import { mountCountdown } from "../show/countdown.js";
-import { createCountdownFilm, preloadFilm } from "./countdownFilm.js";
-import { loadVideoManifest, resolveCountdownVideo, findCountdownVideo } from "../show/countdownVideoConfig.js";
+import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
 import { music } from "../fx/music.js";
+import { RisingLights } from "../fx/risingLights.js";
+import { normalizeMetroGlitter } from "../theme/metroGlitter.js";
 import { escapeHtml } from "../util/html.js";
 
 /* The reveal hit may fire exactly once per published reveal; these guards survive a
@@ -38,6 +39,16 @@ const REVEAL_HOLD_MS = 650;
 const REVEAL_FLY_MS = 400;
 const REVEAL_TOTAL_MS = 5300;
 const CUE_MAX_DELAY_MS = 200;
+// The supplied riser is cut just before its own boom: the score sound lands there instead.
+const REVEAL_RISER_CUT_SEC = 1.8;
+/* Supplied score cues (measured 24 Nov). Each starts `lead` seconds early, from `from`
+   seconds into the file, so its hit lands on the frame the number appears:
+   score_sound      — 0.22 s swish, transient at 0.43 s, rings out by ~1.4 s.
+   score_sound_total — swell from 0.10 s that crests at 0.60–0.64 s, tail to 3.1 s. */
+export const SCORE_CUES = {
+  judge: { name: "score_sound", from: 0.2, lead: 0.23, volume: 1 },
+  total: { name: "score_sound_total", from: 0.1, lead: 0.5, volume: 1 },
+};
 
 function readGuard(key) {
   try {
@@ -114,11 +125,9 @@ export function createStageTimeline({ elapsedMs = 0, paused = false } = {}) {
 export function createStage({ root, backend, fx, sound }) {
   let view = null;
   let manifest = null;
-  let videoManifest = null;
   let countdown = null;
+  // The live drawn countdown scene (countdownScene.js) while SCORE_COUNTDOWN runs.
   let film = null;
-  let previewFilm = null;
-  let previewTimer = null;
   const sentWarnings = new Set();
   let timeline = null;
   let revealRun = 0;
@@ -151,7 +160,13 @@ export function createStage({ root, backend, fx, sound }) {
   const stickerLayer = document.createElement("div");
   stickerLayer.className = "intro-stickers";
   stickerLayer.setAttribute("aria-hidden", "true");
-  layers.append(scene, frame, filmLayer, stickerLayer);
+  // RETRO METRO's rising light glitter: appended last, but its z-index (11) draws it
+  // above the backdrop and below the stickers and content.
+  const lightsCanvas = document.createElement("canvas");
+  lightsCanvas.className = "stage-rising-lights";
+  lightsCanvas.setAttribute("aria-hidden", "true");
+  let risingLights = null;
+  layers.append(scene, frame, filmLayer, stickerLayer, lightsCanvas);
   root.appendChild(layers);
 
   /* ------------------------------------------------------------ sparkles */
@@ -229,21 +244,15 @@ export function createStage({ root, backend, fx, sound }) {
     return { url: track.path, settings, gain: trackGain(manifest, track, settings) };
   }
 
-  function applySceneMusic(phase, pack, { newReveal = false } = {}) {
+  function applySceneMusic(phase, pack) {
     const scene = sceneTrack(phase);
     music.setScene(phase, scene ? scene.url : pack.audio && pack.audio.track, {
-      newReveal,
       settings: scene ? scene.settings : undefined,
       gain: scene ? scene.gain : undefined,
     });
   }
 
-  /* ---------------------------------------------------- countdown film */
-
-  function filmForEntry(entry) {
-    if (!view || !entry || !videoManifest) return null;
-    return resolveCountdownVideo(videoManifest, view.config, entry.eventTypeId);
-  }
+  /* ------------------------------------------------------------ countdown */
 
   function reportStage(payload) {
     if (!backend || typeof backend.reportStage !== "function") return;
@@ -257,16 +266,15 @@ export function createStage({ root, backend, fx, sound }) {
     reportStage({ type: "warning", message: text });
   }
 
-  /** Standard countdown for categories with no film, or when the film fails. */
+  /** Plain numbered countdown, only if a drawn scene cannot start. */
   function mountFallbackCountdown() {
     if (!view || view.showState.phase !== PHASE.SCORE_COUNTDOWN || countdown) return;
     const host = layers.querySelector(".countdown-host");
     if (!host) return;
-    const resolved = filmForEntry(activeEntry());
     countdown = mountCountdown(host, {
       onComplete: () => {},
       startedAt: view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now(),
-      durationMs: view.showState.autoShow ? 7000 : resolved ? resolved.durationMs : undefined,
+      durationMs: Number(view.showState.countdownDurationMs) || sequenceTimings(view.config.sequenceSeconds).countdownMs,
       paused: isPaused(),
       pausedAt: view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null,
       video: view.config.countdownVideo,
@@ -274,98 +282,40 @@ export function createStage({ root, backend, fx, sound }) {
     if (view.showState.paused) countdown.setPaused(true);
   }
 
-  function stopCountdownPreview() {
-    if (previewTimer) {
-      clearTimeout(previewTimer);
-      previewTimer = null;
-    }
-    if (!previewFilm) return;
-    try { previewFilm.video.pause(); } catch { /* ignore */ }
-    try {
-      previewFilm.video.removeAttribute("src");
-      previewFilm.video.load();
-    } catch { /* ignore */ }
-    previewFilm.layer.remove();
-    previewFilm = null;
-  }
-
-  function startCountdownPreview(categoryId, videoId, startOffset) {
-    if (!videoManifest || !view) return;
-    // A preview takes over the projector, so it only runs on standby; it must never
-    // cover a live intro, countdown or the scores.
-    if (view.showState.phase !== PHASE.STANDBY) return;
-    const resolved = resolveCountdownVideo(videoManifest, view.config, categoryId);
-    const useResolved = resolved && (!videoId || resolved.video.id === videoId);
-    const source = useResolved
-      ? { path: resolved.video.path, mtimeMs: resolved.video.mtimeMs, offset: resolved.startOffset, volume: resolved.volume }
-      : (() => {
-          const video = findCountdownVideo(videoManifest, categoryId, videoId);
-          if (!video) return null;
-          return { path: video.path, mtimeMs: video.mtimeMs, offset: video.startOffset, volume: 1 };
-        })();
-    if (!source) return;
-    // One preview at a time on the projector: a countdown film replaces a music preview.
-    music.previewStop();
-    stopCountdownPreview();
-
-    const layer = document.createElement("div");
-    layer.className = "stage-film stage-film-preview";
-    const el = document.createElement("video");
-    el.className = "stage-film-video";
-    el.setAttribute("playsinline", "");
-    el.preload = "auto";
-    el.src = `${source.path}?v=${source.mtimeMs}`;
-    const offset = Number.isFinite(Number(startOffset)) ? Number(startOffset) : source.offset;
-    const level = Math.min(1, Math.max(0, (Number(source.volume) || 1) * (Number(sound.countdownVideoVolume) || 1)));
-    el.muted = Boolean(sound.muted) || level <= 0;
-    el.volume = el.muted ? 0 : level;
-    const seek = () => { try { el.currentTime = offset; } catch { /* ignore */ } };
-    if (el.readyState >= 1) seek();
-    else el.addEventListener("loadedmetadata", seek, { once: true });
-    el.addEventListener("ended", stopCountdownPreview);
-    el.addEventListener("error", stopCountdownPreview);
-    layer.appendChild(el);
-    filmLayer.appendChild(layer);
-    previewFilm = { layer, video: el };
-    // A blocked or stalled preview must never leave a dark video box on the projector.
-    previewTimer = setTimeout(stopCountdownPreview, 60000);
-    el.play().catch(() => stopCountdownPreview());
-  }
-
+  /* Every category's countdown is drawn live in its theme (countdownScene.js): sharp at any
+     resolution, one ripple and one heartbeat per number. The heartbeat is the supplied films'
+     own first lub-dub, saved once as /assets/audio/heartbeat_beat.wav (24 Nov 2026) so the
+     films themselves are no longer needed. The plain countdown is only a fallback. */
   function startCountdown() {
-    stopCountdownPreview();
-    const resolved = filmForEntry(activeEntry());
-    if (!resolved) {
-      mountFallbackCountdown();
-      return;
-    }
-    const player = createCountdownFilm(filmLayer, {
-      onFailure: (kind, error) => {
-        const detail = error && error.message ? ` ${error.message}` : "";
-        reportStageWarning(`Countdown film unavailable (${kind}).${detail} Standard countdown in use.`);
-      },
-      onAutoplayBlocked: () => reportStage({ type: "audio", unlocked: false }),
-      onAudioReady: () => reportStage({ type: "audio", unlocked: true }),
-    });
+    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat });
     film = player;
     const startedAt = view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now();
     const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null;
+    const durationMs = Number(view.showState.countdownDurationMs)
+      || (view.showState.autoShow ? sequenceTimings(view.config.sequenceSeconds).countdownMs : COUNTDOWN_DURATION_MS);
+    const fallBack = () => {
+      if (film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
+      player.destroy();
+      film = null;
+      reportStageWarning("Drawn countdown unavailable. Standard countdown in use.");
+      mountFallbackCountdown();
+    };
     player
-      .start({ film: resolved, startedAt, paused: isPaused(), pausedAt })
-      .then((ok) => {
-        if (ok || film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
-        if (film) {
-          film.destroy();
-          film = null;
-        }
-        mountFallbackCountdown();
-      })
-      .catch(() => {
-        if (film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
-        player.destroy();
-        film = null;
-        mountFallbackCountdown();
-      });
+      .start({ startedAt, durationMs, paused: isPaused(), pausedAt })
+      .then((ok) => { if (!ok) fallBack(); })
+      .catch(fallBack);
+  }
+
+  function syncRisingLights(pack) {
+    const style = normalizeMetroGlitter(view?.config?.metroGlitter);
+    const wanted = backdropKind(pack) === "metro" && style !== "off";
+    if (wanted && !risingLights) {
+      try { risingLights = new RisingLights(lightsCanvas); } catch { return; }
+    }
+    if (!risingLights) return;
+    if (wanted) risingLights.setStyle(style);
+    risingLights.setPaused(isPaused());
+    risingLights.setEnabled(wanted);
   }
 
   function paintParticles(pack) {
@@ -393,15 +343,15 @@ export function createStage({ root, backend, fx, sound }) {
     stickerLayer.classList.toggle("is-active", active);
   }
 
-  function namePlate(entry, eventType, { compact = false } = {}) {
+  function namePlate(entry, eventType, { compact = false, showIcon = true } = {}) {
     return `
       <div class="nameplate ${compact ? "nameplate-compact" : ""}">
         ${glints(NAME_GLINTS)}
         <div class="np-event">
-          <span class="np-event-icon" aria-hidden="true">${escapeHtml(eventType ? eventType.icon || "" : "")}</span>
+          ${showIcon ? `<span class="np-event-icon" aria-hidden="true">${escapeHtml(eventType ? eventType.icon || "" : "")}</span>` : ""}
           <span class="np-event-label">${escapeHtml(typeLabel(eventType))}</span>
         </div>
-        <h2 class="np-team">${escapeHtml(entry.teamName || "")}</h2>
+        ${entry.college ? `<h2 class="np-team">${escapeHtml(entry.college)}</h2>` : ""}
       </div>`;
   }
 
@@ -446,7 +396,7 @@ export function createStage({ root, backend, fx, sound }) {
     }
     return `
       ${renderBackdrop(pack, "show")}
-      <div class="phase-intro" data-intro-duration="12">
+      <div class="phase-intro" data-intro-duration="${sequenceTimings(view.config.sequenceSeconds).introMs / 1000}">
         ${brandHeader()}
         ${namePlate(entry, eventType)}
       </div>`;
@@ -458,12 +408,20 @@ export function createStage({ root, backend, fx, sound }) {
       <div class="phase-countdown">
         <div class="countdown-host"></div>
       </div>
-      <div class="countdown-entry">${namePlate(entry, eventType, { compact: true })}</div>`;
+      <div class="countdown-entry">${namePlate(entry, eventType, { compact: true, showIcon: false })}</div>`;
   }
 
   /* Circular ribbon badge in the supplied score-background style: gold
      patterned rim, maroon rings and arc lettering around the final total. */
-  function scoreBadge(label) {
+  function scoreBadge(label, pack) {
+    const art = pack && pack.scoreBadge;
+    if (art && art.ring && art.core) {
+      return `
+      <div class="score-badge-art score-badge-image" aria-hidden="true">
+        <img class="score-badge-ring" src="${escapeHtml(art.ring)}" alt="" decoding="async" draggable="false">
+        <img class="score-badge-core" src="${escapeHtml(art.core)}" alt="" decoding="async" draggable="false">
+      </div>`;
+    }
     const text = String(label || "").trim();
     const arcSize = text.length > 15 ? 27 : text.length > 11 ? 32 : 36;
     return `
@@ -484,8 +442,10 @@ export function createStage({ root, backend, fx, sound }) {
           <path id="scoreBottomArc" d="M 72 300 A 228 228 0 0 0 528 300"/>
           <g id="scoreStar"><path d="M0 -15 L3.4 -4.7 L14.3 -4.7 L5.5 1.7 L8.8 12 L0 5.6 L-8.8 12 L-5.5 1.7 L-14.3 -4.7 L-3.4 -4.7 Z"/></g>
         </defs>
-        <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeGold)"/>
-        <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeRim)"/>
+        <g class="score-badge-rim">
+          <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeGold)"/>
+          <circle cx="300" cy="300" r="294" fill="url(#scoreBadgeRim)"/>
+        </g>
         <circle cx="300" cy="300" r="250" fill="url(#scoreBadgeGold)"/>
         <circle cx="300" cy="300" r="248" fill="none" stroke="#5d0f12" stroke-width="3"/>
         <circle cx="300" cy="300" r="236" fill="none" stroke="#5d0f12" stroke-width="1.5"/>
@@ -524,9 +484,9 @@ export function createStage({ root, backend, fx, sound }) {
         <div class="reveal-aura" aria-hidden="true"></div>
         <div class="reveal-stage">
           ${medallion("reveal-guru")}
-          <div class="sr-total">
+          <div class="sr-total${pack && pack.scoreBadge && pack.scoreBadge.ring ? " sr-total--image" : ""}">
             <div class="score-badge">
-              ${scoreBadge(eventType ? typeLabel(eventType) : "")}
+              ${scoreBadge(eventType ? typeLabel(eventType) : "", pack)}
               <span class="sr-only">Total score</span>
               <div class="sr-total-value" data-final="${revealed ? revealed.total : 0}">0</div>
             </div>
@@ -583,22 +543,31 @@ export function createStage({ root, backend, fx, sound }) {
     const epoch = cueEpoch;
     const requestedAt = Date.now();
     const isCurrent = () => epoch === cueEpoch && !isPaused() && Date.now() - requestedAt <= CUE_MAX_DELAY_MS;
-    const name = kind === "start" ? "reveal_bang" : kind === "total" ? "reveal_bang_final" : kind === "applause" ? "applause" : "reveal_bang_boom_only";
-    const offset = kind === "total" ? 2.45 : kind === "start" ? Math.max(0, elapsedSec) : 0;
-    const volume = Math.min(1, gain) * (kind === "start" ? 0.9 : kind === "judge" ? 0.92 : 1);
+    // "burst" is the countdown's end: the loudest, fastest bang the supplied cues have
+    // (reveal_bang_final from its 2.45 s boom: -0.5 dBFS peak 91 ms in, deepest thump).
+    // "judge"/"total" are the supplied score sounds; `elapsedSec` is how late their early
+    // start fired, so the hit still lands on the number.
+    const scoreCue = SCORE_CUES[kind];
+    const name = scoreCue ? scoreCue.name : kind === "start" ? "reveal_bang" : kind === "burst" ? "reveal_bang_final" : "applause";
+    const late = Math.max(0, elapsedSec);
+    const offset = scoreCue ? scoreCue.from + late : kind === "burst" ? 2.45 : kind === "start" ? late : 0;
+    // The riser stops before its own boom so it never doubles the first score sound.
+    const duration = kind === "start" ? REVEAL_RISER_CUT_SEC - late : 0;
+    if (kind === "start" && duration <= 0.05) return;
+    const volume = Math.min(1, gain) * (scoreCue ? scoreCue.volume : kind === "start" ? 0.9 : 1);
     if (typeof sound.playCueTo !== "function") {
       // Synthesized applause schedules future claps that cannot be cancelled or paused.
       if (bus === "applause") reportStageWarning("Applause cue unavailable. Stage visuals remain synchronized.");
       else if (kind !== "start") Promise.resolve(sound.playBang(kind, { gain, isCurrent })).catch(() => {});
       return;
     }
-    Promise.resolve(sound.playCueTo(bus, name, { volume, offset, isCurrent })).then((node) => {
+    Promise.resolve(sound.playCueTo(bus, name, { volume, offset, duration, isCurrent })).then((node) => {
       if (!isCurrent()) {
         if (node) { try { node.source.stop(); node.gain.disconnect(); } catch { /* ignore */ } }
         return;
       }
       if (node) {
-        attachCue({ ...node, bus, offset });
+        attachCue({ ...node, bus, offset, end: duration > 0 ? offset + duration : 0 });
         onStarted();
       } else if (bus === "applause") {
         reportStageWarning("Applause cue unavailable. Stage visuals remain synchronized.");
@@ -613,6 +582,7 @@ export function createStage({ root, backend, fx, sound }) {
     const paused = isPaused();
     layers.classList.toggle("is-paused", paused);
     fx.particles?.setPaused?.(paused);
+    risingLights?.setPaused(paused);
     if (countdown) countdown.setPaused(paused);
     if (film) film.setPaused(paused);
     if (timeline) timeline.setPaused(paused, autoElapsed());
@@ -624,13 +594,15 @@ export function createStage({ root, backend, fx, sound }) {
           cue.offset += Math.max(0, sound.ctx.currentTime - cue.startedAt);
           cue.source.onended = null;
           try { cue.source.stop(); cue.source.disconnect(); } catch { /* ignore */ }
-        } else if (cue.offset < cue.source.buffer.duration) {
+        } else if (cue.offset < (cue.end || cue.source.buffer.duration)) {
           const source = sound.ctx.createBufferSource();
           source.buffer = cue.source.buffer;
           source.connect(cue.gain);
           cue.source = source;
           attachCue(cue);
-          source.start(sound.ctx.currentTime, cue.offset);
+          // A cut cue (the riser) still stops at its cut point after a resume.
+          if (cue.end) source.start(sound.ctx.currentTime, cue.offset, cue.end - cue.offset);
+          else source.start(sound.ctx.currentTime, cue.offset);
         } else {
           activeCues.delete(cue);
           try { cue.gain.disconnect(); } catch { /* ignore */ }
@@ -672,8 +644,14 @@ export function createStage({ root, backend, fx, sound }) {
     const revealed = view.revealedScores[entry.id];
     const key = `${entry.id}:${view.showState.revealToken || 0}:${revealed.revealedAt || ""}`;
     const revealedAt = typeof revealed.revealedAt === "number" ? revealed.revealedAt : Date.parse(revealed.revealedAt || "") || 0;
-    const now = view.showState.autoShow?.pausedAt ?? (Date.now() - serverSkew);
-    const decision = deferredDecision ?? shouldPlayReveal({ key, storedKey: readGuard(REVEAL_GUARD_KEY), revealedAt, now });
+    const auto = view.showState.autoShow;
+    // "Replay this team" re-shows a published result without republishing it (only the reveal
+    // token moves), so the reveal's age runs from when this Auto Show reveal step started, not
+    // from the original publication; otherwise every replay would settle silently. With no run
+    // in progress it falls back to the publication time, so reloads stay quiet.
+    const startedAt = auto && Number(auto.stepStartedAt) ? Number(auto.stepStartedAt) : revealedAt;
+    const now = auto?.pausedAt ?? (Date.now() - serverSkew);
+    const decision = deferredDecision ?? shouldPlayReveal({ key, storedKey: readGuard(REVEAL_GUARD_KEY), revealedAt: startedAt, now });
     if (!decision) {
       writeGuard(REVEAL_GUARD_KEY, key);
       return finishScoreReveal();
@@ -695,7 +673,6 @@ export function createStage({ root, backend, fx, sound }) {
     const bigValue = big?.querySelector(".sr-big-value");
     const total = layers.querySelector(".sr-total");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let firstImpactMissing = true;
     const flights = new Map();
     const landCard = (index) => {
       flights.get(index)?.cancel();
@@ -739,21 +716,41 @@ export function createStage({ root, backend, fx, sound }) {
     const slotMs = Math.min(1100, (REVEAL_TOTAL_MS - 140 - REVEAL_RISER_MS) / Math.max(1, cards.length));
     const holdMs = Math.min(REVEAL_HOLD_MS, slotMs * 0.6);
     const flyMs = Math.max(1, Math.min(REVEAL_FLY_MS, slotMs - holdMs - 20));
-    if (elapsedMs < CUE_MAX_DELAY_MS) playStageCue("start", { elapsedSec: elapsedMs / 1000, onStarted: () => { firstImpactMissing = false; } });
+    if (elapsedMs < CUE_MAX_DELAY_MS) {
+      // The countdown ends exactly here (film burst or standard countdown): a full-level bang
+      // marks it, then the reveal riser builds under its tail to the first judge's score sound.
+      // Never replayed on a late mount, so a reloaded stage doesn't bang mid-reveal.
+      playStageCue("burst");
+      playStageCue("start", { elapsedSec: elapsedMs / 1000 });
+    }
+    // Start a score sound `lead` early so its hit lands exactly when the number appears.
+    // A late or reloaded stage skips it rather than banging out of step with the visuals.
+    const scheduleScoreSound = (kind, hitAt) => {
+      const { lead } = SCORE_CUES[kind];
+      const startAt = hitAt - lead * 1000;
+      if (elapsedMs - hitAt > CUE_MAX_DELAY_MS) return;
+      clock.at(Math.max(0, startAt), () => {
+        if (run !== revealRun) return;
+        const late = clock.elapsed() - startAt;
+        if (late - lead * 1000 > CUE_MAX_DELAY_MS) return;
+        playStageCue(kind, { elapsedSec: Math.max(0, late) / 1000 });
+      });
+    };
     cards.forEach((card, index) => {
       const at = REVEAL_RISER_MS + index * slotMs;
       const landedAt = at + holdMs + flyMs;
       if (landedAt <= elapsedMs) return landCard(index);
+      scheduleScoreSound("judge", at);
       clock.at(at, () => {
         if (clock.elapsed() >= landedAt) return landCard(index);
         showBig(index);
-        if (clock.elapsed() - at <= CUE_MAX_DELAY_MS && (index > 0 || firstImpactMissing)) playStageCue("judge");
       });
       clock.at(at + holdMs, () => {
         if (clock.elapsed() < landedAt) flyToCard(index, Math.max(1, landedAt - clock.elapsed()));
       });
       clock.at(landedAt, () => landCard(index));
     });
+    scheduleScoreSound("total", REVEAL_TOTAL_MS);
     clock.at(REVEAL_TOTAL_MS, () => {
       cards.forEach((card, index) => landCard(index));
       if (total) {
@@ -762,14 +759,13 @@ export function createStage({ root, backend, fx, sound }) {
         total.classList.add("is-revealed");
       }
       if (clock.elapsed() - REVEAL_TOTAL_MS <= CUE_MAX_DELAY_MS) {
-        playStageCue("total");
         if (fx.glitter) fx.glitter.explodeGlitter(320);
         if (fx.confettiCanvas) fx.launchConfetti(fx.confettiCanvas, 1700, { ignoreReducedMotion: true });
       }
     });
     clock.at(REVEAL_TOTAL_MS + 650, () => {
       if (run !== revealRun || clock.elapsed() - REVEAL_TOTAL_MS - 650 > CUE_MAX_DELAY_MS) return;
-      playStageCue("applause", { onStarted: () => music.resumeForApplause() });
+      playStageCue("applause");
     });
   }
 
@@ -856,7 +852,7 @@ export function createStage({ root, backend, fx, sound }) {
     clearRevealTimers();
     stopStageCues({ keepApplause });
     paintParticles(pack);
-    applySceneMusic(phase, pack, { newReveal: phase === PHASE.SCORE_REVEAL });
+    applySceneMusic(phase, pack);
 
     if (phase === PHASE.INTRO && !isPaused()) {
       sound.playThemeTransition();
@@ -878,18 +874,19 @@ export function createStage({ root, backend, fx, sound }) {
     if (!view) return;
 
     const phase = view.showState.phase;
-    if (phase !== PHASE.STANDBY) stopCountdownPreview();
     const entry = activeEntry();
     const pack = packForActive();
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
     layers.dataset.typography = view.config.stageTypography === "original" ? "original" : "cinematic";
     syncStickers();
 
-    // Warm the upcoming film's blob while the entry approaches the countdown.
     if (phase === PHASE.STANDBY || phase === PHASE.INTRO) {
       sound.preloadCues?.();
-      const upcoming = filmForEntry(entry);
-      if (upcoming) preloadFilm(upcoming).catch(() => {});
+      // Decode the selected team's intro music now so it starts with the intro screen.
+      if (phase === PHASE.STANDBY) {
+        const nextIntro = sceneTrack(PHASE.INTRO);
+        if (nextIntro) music.prefetch?.(nextIntro.url);
+      }
     }
 
     const signature = {
@@ -912,6 +909,7 @@ export function createStage({ root, backend, fx, sound }) {
     const contentChanged = content !== lastRendered.content;
 
     if (!structural && !contentChanged) {
+      syncRisingLights(pack);
       applySceneMusic(phase, pack);
       syncPause();
       return;
@@ -952,6 +950,7 @@ export function createStage({ root, backend, fx, sound }) {
     }
 
     applyPackVars(layers, pack);
+    syncRisingLights(pack);
     layers.classList.toggle("is-paused", isPaused());
     layers.dataset.phase = phase;
     layers.dataset.backdrop = backdropKind(pack);
@@ -1057,11 +1056,6 @@ export function createStage({ root, backend, fx, sound }) {
     render();
   });
 
-  loadVideoManifest().then((loaded) => {
-    videoManifest = loaded || null;
-    if (loaded && view) render();
-  });
-
   function playPreviewCue(themeId, trackId) {
     const theme = themeById(manifest, themeId);
     const track = theme && theme.tracks.find((item) => item.id === trackId);
@@ -1072,20 +1066,13 @@ export function createStage({ root, backend, fx, sound }) {
 
   // Library previews requested from a controller play here; the live show track fades
   // out and resumes afterwards. Only this stage surface receives these cues.
-  const offPreview = backend.onPreview?.(({ kind = "music", action, themeId, trackId, categoryId, videoId, startOffset } = {}) => {
-    if (kind === "countdown") {
-      if (action === "stop") stopCountdownPreview();
-      else if (action === "start") startCountdownPreview(categoryId, videoId, startOffset);
-      return;
-    }
+  const offPreview = backend.onPreview?.(({ kind = "music", action, themeId, trackId } = {}) => {
+    if (kind !== "music") return;
     if (action === "stop") {
       music.previewStop();
-      stopCountdownPreview();
       return;
     }
     if (action !== "start") return;
-    // Starting a music preview replaces any countdown preview on the projector.
-    stopCountdownPreview();
     // The rescan can land after the stage booted offline; retry once before dropping the cue.
     if (!manifest) {
       loadManifest({ force: true }).then((loaded) => {
@@ -1121,8 +1108,8 @@ export function createStage({ root, backend, fx, sound }) {
       stopStageCues();
       if (countdown) countdown.destroy();
       if (film) film.destroy();
-      stopCountdownPreview();
       if (offPreview) offPreview();
+      risingLights?.destroy();
       music.dispose();
       layers.remove();
     },

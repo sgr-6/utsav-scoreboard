@@ -76,7 +76,7 @@ beforeAll(async () => {
     average: 90, averageLabel: "90", judgeCount: 3,
     revealToken: 7, revealedAt: "2026-11-17T10:00:00Z", revealedBy: "Operator",
   };
-  saved.entries[0].teamName = "=SUM(1+1)";
+  saved.entries[0].college = "=SUM(1+1)";
   saved.eventTypes = saved.eventTypes.filter((type) => !["teachers-dance", "retro-metro-dance"].includes(type.id));
   saved.eventTypes.push(...retiredTypeIds.map((id, index) => ({
     id, label: id.toUpperCase(), order: 9 + index, enabled: true, stub: true, pack: { theme: "folk" },
@@ -85,9 +85,6 @@ beforeAll(async () => {
   await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(saved));
   // Static files and manifests are synthetic too; never inspect the live dist or runtime files.
   await fs.mkdir(path.join(directory, "public"));
-  await fs.writeFile(path.join(directory, "public/video-manifest.json"), JSON.stringify({
-    videos: [{ id: "countdown", theme: "folk-dance", durationSec: 14, startOffset: 3, burstTime: 10, countdownEnd: 10 }],
-  }));
   const source = (await fs.readFile(path.join(root, "server/sync-server.mjs"), "utf8"))
     .replace(/from "(\.\.\/src\/[^\"]+)"/g, (_, relative) => `from "${pathToFileURL(path.resolve(root, "server", relative)).href}"`)
     .replace('const ROOT = path.resolve(__dirname, "..");', `const ROOT = ${JSON.stringify(directory)};`)
@@ -229,7 +226,9 @@ describe("show server totals", () => {
         await fs.writeFile(path.join(directory, ".show-data.json"), JSON.stringify(baseline));
         await startServer();
       }
-    }
+    },
+    // Two server restarts per case: allow for a busy machine (startServer itself allows 10 s).
+    15000,
   );
 
   it.each([
@@ -418,6 +417,34 @@ describe("show server totals", () => {
     expect(csv).not.toContain("Department");
   });
 
+  it("hides stored team names from every role view, the leaderboard, and the export", async () => {
+    const view = await request("/api/bootstrap");
+    expect(view.entries.every((entry) => !("teamName" in entry))).toBe(true);
+    expect(view.leaderboard.every((row) => !("teamName" in row))).toBe(true);
+    expect((await request("/api/bootstrap", undefined, false)).entries.every((entry) => !("teamName" in entry))).toBe(true);
+    const scorerToken = (await request("/api/login", { pin: "test-scorer" }, false)).token;
+    const scorerView = await fetch(`${base}/api/bootstrap`, { headers: { Authorization: `Bearer ${scorerToken}` } }).then((r) => r.json());
+    expect(scorerView.activeEntry).not.toHaveProperty("teamName");
+    const csv = await request("/api/export.csv");
+    expect(csv.split("\r\n")[0]).toBe('"Event","Order","College","Judge 1","Judge 2","Judge 3","Total score","Revealed"');
+    // Writes can't set a team name, but the stored value is kept untouched in the full backup.
+    const stored = (await request("/api/backup.json")).state.entries.find((entry) => entry.id === "e2").teamName;
+    await request("/api/entries", { op: "update", entry: { id: "e2", teamName: "Should never be written" } });
+    expect((await request("/api/backup.json")).state.entries.find((entry) => entry.id === "e2").teamName).toBe(stored);
+  });
+
+  it("requires a college for new entries and refuses to blank it", async () => {
+    for (const body of [{ op: "create", entry: { eventTypeId: "folk-dance" } }, { op: "create", entry: { college: "   " } }, { op: "update", entry: { id: "e2", college: "" } }]) {
+      const response = await fetch(`${base}/api/entries`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("College is required.");
+    }
+  });
+
   it("hides stored department data from every role view, form, and export", async () => {
     await request("/api/entries", {
       op: "update",
@@ -537,15 +564,12 @@ describe("show server totals", () => {
     });
     expect(view.config).not.toHaveProperty("spotlight");
 
+    // Per-category countdown films are retired: the old setting is dropped, never stored.
     await request("/api/config", {
       config: { countdownVideos: { "folk-dance": { video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 } } },
     });
     view = await request("/api/bootstrap");
-    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 });
-
-    await request("/api/config", { config: { countdownVideos: { "folk-dance": { video: "does-not-exist" } } } });
-    view = await request("/api/bootstrap");
-    expect(view.config.countdownVideos["folk-dance"].video).toBeNull();
+    expect(view.config).not.toHaveProperty("countdownVideos");
 
     const scorerToken = (await request("/api/login", { pin: "test-scorer" }, false)).token;
     const denied = await fetch(`${base}/api/config`, {
@@ -751,7 +775,7 @@ describe("show server totals", () => {
     expect(denied.status).toBe(403);
   });
 
-  it("auto-reveals after seven seconds even when the video switches mid-countdown", async () => {
+  it("auto-reveals at the end of the countdown even when the video switches mid-countdown", async () => {
     expect(COUNTDOWN_DURATION_MS).toBe(7000);
     await request("/api/reset", { scope: "all" });
     await request("/api/config", { config: { countdownMode: "video", countdownVideo: "video-1" } });
@@ -782,12 +806,12 @@ describe("show server totals", () => {
     }
     expect((await request("/api/bootstrap", undefined, false)).config.countdownVideo).toBe("video-2");
 
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + 6750 - Date.now())));
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + COUNTDOWN_DURATION_MS - 250 - Date.now())));
     const stillCounting = await request("/api/bootstrap");
     expect(stillCounting.showState.phase).toBe("SCORE_COUNTDOWN");
     expect(stillCounting.showState.countdownStartedAt).toBe(startedAt);
     expect(stillCounting.revealedScores[entryId]).toBeUndefined();
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + 7100 - Date.now())));
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, startedAt + COUNTDOWN_DURATION_MS + 100 - Date.now())));
     const revealed = await request("/api/bootstrap");
     expect(revealed.showState.phase).toBe("SCORE_REVEAL");
     expect(revealed.showState.countdownStartedAt).toBeNull();
@@ -795,7 +819,7 @@ describe("show server totals", () => {
     expect(revealed.scores).toEqual(countdown.scores);
     expect(revealed.judges).toEqual(countdown.judges);
     expect(revealed.revealedScores[entryId]).toMatchObject({ total: 246, totalLabel: "246", judgeCount: 3, revealedBy: "auto" });
-    expect(Date.parse(revealed.revealedScores[entryId].revealedAt) - startedAt).toBeGreaterThanOrEqual(7000);
+    expect(Date.parse(revealed.revealedScores[entryId].revealedAt) - startedAt).toBeGreaterThanOrEqual(COUNTDOWN_DURATION_MS);
     expect(revealed.leaderboard[0].total).toBe(246);
   }, 15000);
 

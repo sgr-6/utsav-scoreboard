@@ -91,8 +91,7 @@ export function buildLeaderboard(revealedScores = {}, entries = [], eventTypes =
       const revealed = revealedScores[entry.id];
       return {
         entryId: entry.id,
-        teamName: entry.teamName,
-        college: entry.college,
+        college: entry.college || "",
         eventTypeId: entry.eventTypeId,
         eventTypeLabel: typeLabel.get(entry.eventTypeId) || entry.eventTypeId,
         total: revealed ? revealed.total : null,
@@ -101,5 +100,5 @@ export function buildLeaderboard(revealedScores = {}, entries = [], eventTypes =
       };
     })
     .filter((row) => row.total !== null)
-    .sort((a, b) => b.total - a.total || a.teamName.localeCompare(b.teamName));
+    .sort((a, b) => b.total - a.total || a.college.localeCompare(b.college));
 }

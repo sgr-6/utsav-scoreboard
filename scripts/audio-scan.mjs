@@ -21,8 +21,8 @@ const SOURCE_DIR = path.resolve(process.env.SHOW_AUDIO_DIR || path.join(ROOT, ".
 const OUT_AUDIO = path.join(ROOT, "public", "audio", "themes");
 const OUT_MANIFEST = path.join(ROOT, "public", "audio-manifest.json");
 
-const SUPPORTED = [".ogg", ".m4a", ".mp3", ".wav"];
-const PREFERENCE = [".ogg", ".m4a", ".mp3", ".wav"];
+const SUPPORTED = [".ogg", ".m4a", ".mp3", ".mpeg", ".wav"];
+const PREFERENCE = [".ogg", ".m4a", ".mp3", ".mpeg", ".wav"];
 const GENERIC_TOKENS = new Set(["loop", "music", "theme", "audio", "track", "song", "bgm", "final", "mix", "full", "inst", "instrumental"]);
 
 const log = (...args) => console.log("[audio:scan]", ...args);
@@ -231,7 +231,7 @@ function fallbackDuration(file) {
   const ext = path.extname(file).toLowerCase();
   try {
     const value = ext === ".wav" ? wavDuration(readHead(file, Math.min(fs.statSync(file).size, 1024 * 1024)))
-      : ext === ".mp3" ? mp3Duration(file)
+      : ext === ".mp3" || ext === ".mpeg" ? mp3Duration(file)
       : ext === ".ogg" ? oggDuration(file)
       : ext === ".m4a" ? m4aDuration(file)
       : null;
@@ -310,12 +310,14 @@ function scanTheme(theme, allTokens, previous) {
     return entry;
   }
 
-  const chosen = chooseFiles(
+  const allFiles = chooseFiles(
     fs
       .readdirSync(sourceFolder)
       .map((name) => path.join(sourceFolder, name))
       .filter((file) => fs.statSync(file).isFile())
   );
+  // .mpeg is a legacy container: only fall back to it when the folder has nothing newer.
+  const chosen = allFiles.some(({ ext }) => ext !== ".mpeg") ? allFiles.filter(({ ext }) => ext !== ".mpeg") : allFiles;
   if (!chosen.length) {
     warn(`Theme "${theme.id}": no supported audio (${SUPPORTED.join(", ")}).`);
     return entry;

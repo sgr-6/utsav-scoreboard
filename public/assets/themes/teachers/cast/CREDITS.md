@@ -1,17 +1,23 @@
 # Teacher's Dance cast credits
 
-Source: AI-generated images supplied by the event owner (Gemini, 2026-11-23) from
-`problem stmts/themewise images/teachers dance/`. Untouched originals are kept in
-`backups/sticker-originals/2026-11-22T18-57-03-669Z/teachers/` (gitignored).
+Source: an AI-generated image supplied by the event owner (Gemini, 2026-11-23),
+`Downloads/Gemini_Generated_Image_jow3ayjow3ayjow3.png` (2528 x 1696, plain white
+background), generated from a prompt describing a group of teachers performing a
+traditional Maharashtrian/Kannada folk dance. It depicts generated people, not real
+individuals, and replaces the earlier two-teacher scene at the owner's request.
 
-The owner selected two images only; both teachers appear together in a single
-scene for the whole intro. Cut-outs were prepared offline at prep time; the stage
-only reads the composed WebP below. No runtime/CDN requests and no external people
-photography.
+The untouched original and the previous scene (`teachers-cast-01.previous.webp`) are
+kept in `backups/teachers-cast-2026-11-23/` (gitignored).
 
-| File | Composed from |
+| File | Prepared from |
 | --- | --- |
-| `teachers-cast-01.webp` | `Gemini_Generated_Image_caxg9pcaxg9pcaxg.png` + `Gemini_Generated_Image_ua0t4yua0t4yua0t.png` |
+| `teachers-cast-01.webp` | `Gemini_Generated_Image_jow3ayjow3ayjow3.png` |
 
-The scene is 1200 x 800, transparent WebP, under 130 KB. The other two teacher
-originals (`7zffm...`, `cx315...`) remain in the backups folder but are not used.
+Preparation (offline, local; no runtime/CDN requests): the white background was removed
+with edge-seeded fills that stop at the white kurtas (~247) and dhotis (208-233): strict
+pure white first, enclosed floor gaps between the legs, the pale floor band behind the
+lower legs (>= 238), and the floor below the hem borders. The grey floor shading under the
+feet is kept as a soft semi-transparent dark contact shadow, and rim pixels are un-blended
+from white so no halo shows on the chalkboard. The group is trimmed and placed on a
+1800 x 1200 transparent WebP (3:2, same aspect as the stage's cast area), feet near the
+bottom, about 360 KB.

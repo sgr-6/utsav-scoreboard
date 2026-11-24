@@ -184,13 +184,14 @@ describe("teachers and retro metro music themes", () => {
     expect(eventTypeDisplayName(scannedManifest, config, { id: eventTypeId })).toBe("Edited name");
   });
 
-  it.each(newThemes)("returns no active track for empty %s rather than borrowing another theme", (eventTypeId, themeId) => {
+  it.each(newThemes)("plays its own scanned track for %s instead of borrowing another theme", (eventTypeId, themeId) => {
     const theme = scannedManifest.themes.find((item) => item.id === themeId);
-    expect(theme.tracks).toEqual([]);
-    expect(theme.defaultTrackId).toBeNull();
-    expect(resolveActiveTrack(scannedManifest, {}, themeId)).toBeNull();
+    expect(theme.tracks).toHaveLength(1);
+    const track = resolveActiveTrack(scannedManifest, {}, themeId);
+    expect(track.theme).toBe(themeId);
+    expect(track.path).toBe(`/audio/themes/${themeId}/${theme.tracks[0].fileName}`);
     const config = { musicLibrary: { themes: { [themeId]: { activeTrackId: "missing", tracks: {} } } } };
-    expect(resolveActiveTrack(scannedManifest, config, themeIdForEventType(scannedManifest, eventTypeId))).toBeNull();
+    expect(resolveActiveTrack(scannedManifest, config, themeIdForEventType(scannedManifest, eventTypeId)).theme).toBe(themeId);
     expect(resolveActiveTrack(null, config, themeId)).toBeNull();
   });
 
@@ -211,17 +212,16 @@ describe("teachers and retro metro music themes", () => {
     expect(resolveActiveTrack(noDefault, config, themeId).id).toBe("first");
   });
 
-  it.each(newThemes)("shows scanner and no-track fallback warnings for %s in the existing panel", (eventTypeId, themeId, name) => {
+  it.each(newThemes)("lists the supplied track for %s in the existing panel", (eventTypeId, themeId, name) => {
     const { elements, notify } = panelHarness(eventTypeId);
-    const warning = scannedManifest.warnings.find((message) => message.startsWith(`Theme "${themeId}": no supported audio`));
-    expect(warning).toBeTruthy();
-    expect(elements.get(".library-warnings").hidden).toBe(false);
-    expect(elements.get(".library-warnings").innerHTML).toContain(escapeHtml(warning));
-    expect(elements.get(".library-warnings").innerHTML).toContain(escapeHtml(`Theme "${name}" has no usable tracks. The global default is used instead.`));
+    const theme = scannedManifest.themes.find((item) => item.id === themeId);
+    const track = resolveActiveTrack(scannedManifest, {}, themeId);
+    expect(elements.get(".library-warnings").innerHTML).not.toContain(`Theme "${name}" has no usable tracks.`);
     expect(elements.get(".library-themes").innerHTML).toContain(`data-theme="${themeId}"`);
     expect(elements.get(".library-themes").innerHTML).toContain(`value="${escapeHtml(name)}"`);
-    expect(elements.get(".library-themes").innerHTML).toContain("0 tracks");
-    expect(elements.get(".library-now").textContent).toBe(`Stage: ${name} · global default`);
+    expect(elements.get(".library-themes").innerHTML).toContain("1 track");
+    expect(elements.get(".library-themes").innerHTML).toContain(escapeHtml(theme.tracks[0].fileName));
+    expect(elements.get(".library-now").textContent).toBe(`Stage: ${name} · ${track.name}`);
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -241,8 +241,9 @@ describe("teachers and retro metro music themes", () => {
     expect(scannedManifest.defaultThemeId).toBe("semiclassical");
     expect(themeIdForEventType(scannedManifest, "classical-dance")).toBe("semiclassical");
     expect(themeIdForEventType(scannedManifest, "folk-dance")).toBe("folk");
-    expect(resolveActiveTrack(scannedManifest, {}, "semiclassical").id).toBe("classical-loop");
-    expect(resolveActiveTrack(scannedManifest, {}, "folk").id).toBe("folk-loop");
+    // Only the owner's selected tracks are kept in the library (24 Nov 2026).
+    expect(resolveActiveTrack(scannedManifest, {}, "semiclassical").id).toBe("semi-classical-2");
+    expect(resolveActiveTrack(scannedManifest, {}, "folk").id).toBe("folk-2");
     const standby = scannedManifest.themes.find((theme) => theme.kind === "standby");
     expect(standby.id).toBe("standby");
     expect(resolveActiveTrack(scannedManifest, {}, standby.id).id).toBe("royal-loop");

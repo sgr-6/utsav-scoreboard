@@ -4,12 +4,15 @@ import { ACTION, AUTO_SHOW_DURATION_MS, AUTO_SHOW_STEPS, PHASE, isScoreEntryOpen
 import { recoverShowClock, showAdvanceDelay, updateShowClock } from "../src/show/autoShow.js";
 
 const ready = { hasEntry: true, allSlotsFilled: true, filledCount: 3, judgeCount: 3, hasNextEntry: true };
+// Time from Run Auto Show to the start of step n (checkpoints follow the real step list).
+const stepAt = (n) => AUTO_SHOW_STEPS.slice(0, n).reduce((sum, step) => sum + step.durationMs, 0);
+const [STANDBY_MS, INTRO_MS, COUNTDOWN_MS, REVEAL_MS] = AUTO_SHOW_STEPS.map((step) => step.durationMs);
 
 describe("Auto Show rules and clock", () => {
-  it("uses exactly 30 seconds and the four show steps", () => {
-    expect(AUTO_SHOW_DURATION_MS).toBe(30000);
+  it("uses exactly 20 seconds and the four show steps", () => {
+    expect(AUTO_SHOW_DURATION_MS).toBe(20000);
     expect(AUTO_SHOW_STEPS.map((step) => [step.phase, step.durationMs])).toEqual([
-      ["STANDBY", 1000], ["INTRO", 12000], ["SCORE_COUNTDOWN", 7000], ["SCORE_REVEAL", 10000],
+      ["STANDBY", 1000], ["INTRO", 6000], ["SCORE_COUNTDOWN", 7000], ["SCORE_REVEAL", 6000],
     ]);
     expect(Object.values(PHASE)).toEqual(["STANDBY", "INTRO", "SCORE_COUNTDOWN", "SCORE_REVEAL"]);
   });
@@ -18,10 +21,12 @@ describe("Auto Show rules and clock", () => {
     expect(resolve(PHASE.STANDBY, ACTION.RUN_AUTO, ready)).toMatchObject({ ok: true, startAuto: true, effects: ["lockScores"] });
     for (const overrides of [
       { hasEntry: false }, { allSlotsFilled: false, filledCount: 2, force: true },
-      { hasPublishedReveal: true }, { countdownDurationMs: 9000 },
+      { hasPublishedReveal: true },
     ]) {
       expect(resolve(PHASE.STANDBY, ACTION.RUN_AUTO, { ...ready, ...overrides }).ok).toBe(false);
     }
+    // The countdown length now comes from the chosen sequence profile, not the film's cue times.
+    expect(resolve(PHASE.STANDBY, ACTION.RUN_AUTO, { ...ready, countdownDurationMs: 9000 }).ok).toBe(true);
     expect(resolve(PHASE.INTRO, ACTION.RUN_AUTO, ready).ok).toBe(false);
   });
 
@@ -37,9 +42,9 @@ describe("Auto Show rules and clock", () => {
 
   it("starts a replay at the intro step instead of the standby step", () => {
     const show = { phase: PHASE.INTRO, paused: false };
-    updateShowClock(show, { phase: PHASE.SCORE_REVEAL, paused: false }, { startAutoFrom: 1 }, ACTION.REPLAY_SHOW, 10000, 7000);
-    expect(show.autoShow).toMatchObject({ step: 1, stepStartedAt: 10000, deadlineAt: 22000, pausedAt: null });
-    expect(showAdvanceDelay(show, 7000, 10000)).toBe(12000);
+    updateShowClock(show, { phase: PHASE.SCORE_REVEAL, paused: false }, { startAutoFrom: 1 }, ACTION.REPLAY_SHOW, 10000, COUNTDOWN_MS);
+    expect(show.autoShow).toMatchObject({ step: 1, stepStartedAt: 10000, deadlineAt: 10000 + INTRO_MS, pausedAt: null });
+    expect(showAdvanceDelay(show, COUNTDOWN_MS, 10000)).toBe(INTRO_MS);
   });
 
   it.each(AUTO_SHOW_STEPS.map((step, index) => [index, step.phase, step.durationMs]))(
@@ -130,7 +135,7 @@ describe("rehearsal Auto Show", () => {
     expect(view.showState.phase).toBe(PHASE.STANDBY);
     expect(Object.values(view.scores[entryId]).every((score) => score.locked)).toBe(true);
     const start = Date.now();
-    const boundaries = [[1000, PHASE.INTRO], [13000, PHASE.SCORE_COUNTDOWN], [20000, PHASE.SCORE_REVEAL]];
+    const boundaries = [[stepAt(1), PHASE.INTRO], [stepAt(2), PHASE.SCORE_COUNTDOWN], [stepAt(3), PHASE.SCORE_REVEAL]];
     for (const [at, phase] of boundaries) {
       await vi.advanceTimersByTimeAsync(at - (Date.now() - start) - 1);
       const before = view.showState.phase;
@@ -138,7 +143,7 @@ describe("rehearsal Auto Show", () => {
       expect(view.showState.phase).toBe(phase);
       if (view.showState.autoShow) expect(view.showState.autoShow.stepStartedAt).toBe(start + at);
       expect(view.showState.phase).not.toBe(before);
-      if (at < 20000) expect(view.revealedScores[entryId]).toBeUndefined();
+      if (at < stepAt(3)) expect(view.revealedScores[entryId]).toBeUndefined();
       else expect(view.revealedScores[entryId]).toMatchObject({ total: 270, totalLabel: "270", judgeCount: 3, revealToken: 1 });
     }
     await vi.advanceTimersByTimeAsync(AUTO_SHOW_DURATION_MS + 1 - (Date.now() - start));
@@ -240,13 +245,13 @@ describe("rehearsal Auto Show", () => {
     await flush();
     expect(view.showState).toMatchObject({ phase: PHASE.INTRO, entryId, paused: false });
     expect(view.showState.autoShow.step).toBe(1);
-    await vi.advanceTimersByTimeAsync(12001);
+    await vi.advanceTimersByTimeAsync(INTRO_MS + 1);
     expect(view.showState.phase).toBe(PHASE.SCORE_COUNTDOWN);
-    await vi.advanceTimersByTimeAsync(7001);
+    await vi.advanceTimersByTimeAsync(COUNTDOWN_MS + 1);
     expect(view.showState.phase).toBe(PHASE.SCORE_REVEAL);
     expect(view.showState.revealToken).toBe(2);
     expect(view.revealedScores[entryId].revealToken).toBe(1);
-    await vi.advanceTimersByTimeAsync(10001);
+    await vi.advanceTimersByTimeAsync(REVEAL_MS + 1);
     expect(view.showState.phase).toBe(PHASE.SCORE_REVEAL);
     expect(view.showState.autoShow).toBeNull();
   });
@@ -255,13 +260,14 @@ describe("rehearsal Auto Show", () => {
     const entryId = await enterScores();
     await backend.action(ACTION.RUN_AUTO);
     await backend.logout();
-    await vi.advanceTimersByTimeAsync(19999);
+    // Just before the reveal is published (start of the reveal step), nothing has leaked.
+    await vi.advanceTimersByTimeAsync(stepAt(3) - 1);
     expect(view.role).toBe("stage");
     expect(view.scores).toBeUndefined();
     expect(view.revealedScores[entryId]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(2);
     expect(view.revealedScores[entryId].total).toBe(270);
-    await vi.advanceTimersByTimeAsync(10002);
+    await vi.advanceTimersByTimeAsync(REVEAL_MS + 2);
     expect(view.showState.phase).toBe(PHASE.SCORE_REVEAL);
   });
 });

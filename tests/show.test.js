@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve, PHASE, ACTION } from "../src/show/stateMachine.js";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, PHASE, ACTION, INTRO_DURATION_MS } from "../src/show/stateMachine.js";
 import {
   parseScore,
   computeTotal,
@@ -259,7 +259,8 @@ describe("scoring", () => {
     };
     const board = buildLeaderboard(revealed, entries, [{ id: "folk-dance", label: "FOLK DANCE" }]);
     expect(board).toHaveLength(2);
-    expect(board[0].teamName).toBe("Bravo");
+    expect(board[0].college).toBe("SJBIT");
+    expect(board[0]).not.toHaveProperty("teamName");
     expect(board[0].total).toBe(273);
     expect(board[0].label).toBe("273");
     expect(board[1].label).toBe("246");
@@ -307,7 +308,7 @@ describe("event theme audio", () => {
     const folk = resolvePack({ pack: { theme: "folk" } });
     expect(folk.backdrop.kind).toBe("marigold");
     expect(folk.palette.primary).toBe("#ff8a1f");
-    expect(folk.audio.track).toBe("/assets/audio/folk_loop.mp3");
+    expect(folk.audio.track).toBe("/assets/audio/royal_loop.ogg");   // theme music comes from the scanned library
 
     const semi = resolvePack({ pack: { theme: "semiclassical" } });
     expect(semi.backdrop.kind).toBe("temple");
@@ -317,7 +318,7 @@ describe("event theme audio", () => {
     expect(classical.backdrop.kind).toBe("classical");
     expect(classical.palette.primary).toBe("#f2c45c");
     expect(classical.glitter).toBe(1);
-    expect(classical.audio.track).toBe("/assets/audio/classical_loop.ogg");
+    expect(classical.audio.track).toBe("/assets/audio/royal_loop.ogg");
   });
 
   it("lets an event type override fields on top of a named theme", () => {
@@ -325,7 +326,7 @@ describe("event theme audio", () => {
     expect(pack.backdrop.kind).toBe("classical");
     expect(pack.backdrop.speed).toBe(0.5);
     expect(pack.glitter).toBe(0.4);
-    expect(pack.audio.track).toBe("/assets/audio/classical_loop.ogg");
+    expect(pack.audio.track).toBe("/assets/audio/royal_loop.ogg");
   });
 
   it("falls back to the default pack for unknown themes", () => {
@@ -389,6 +390,23 @@ describe("ornamental stage border", () => {
       expect(frame.match(/<img\b/g)).toHaveLength(1);
       expect(frame).not.toMatch(/<svg|bd-dancer|ghungroo|marigold-flower/);
     }
+  });
+
+  it("uses the supplied score badge artwork for Teacher's Dance only, split into a turning ring and a still centre", () => {
+    const ring = "/assets/themes/teachers/score/teachers-score-ring.webp";
+    const core = "/assets/themes/teachers/score/teachers-score-core.webp";
+    expect(resolvePack({ pack: { theme: "teachers" } }).scoreBadge).toEqual({ ring, core });
+    for (const theme of ["folk", "semiclassical", "classical", "retrometro", "unknown"]) {
+      expect(resolvePack({ pack: { theme } }).scoreBadge).toBeUndefined();
+    }
+    expect(resolvePack(null).scoreBadge).toBeUndefined();
+    for (const image of [ring, core]) {
+      expect(readFileSync(new URL(`../public${image}`, import.meta.url)).subarray(8, 12).toString()).toBe("WEBP");
+    }
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.score-badge-rim \{[^}]*animation: scoreRimTurn/);
+    expect(css).toMatch(/\.score-badge-ring \{[^}]*animation: scoreRimTurn/);
+    expect(css).not.toMatch(/\.score-badge-core \{[^}]*animation/);
   });
 });
 
@@ -533,7 +551,7 @@ describe("cinematic stage renderers", () => {
     }
   });
 
-  it("renders a twelve-second team intro without exposing scoring data", () => {
+  it("renders an intro paced to the Auto Show intro step without exposing scoring data", () => {
     const config = Object.freeze({ occasion: "Annual Day", festName: "UTSAV", primaryBrand: "BGS" });
     for (const [kind, asset, label, heading] of assets) {
       const pack = Object.freeze({ backdrop: Object.freeze({ kind }) });
@@ -541,7 +559,8 @@ describe("cinematic stage renderers", () => {
       const intro = renderCinematicIntro(args);
       expect(renderCinematicIntro(args)).toBe(intro);
       expect(intro).toContain('class="phase-intro cinematic-intro"');
-      expect(intro).toContain('data-intro-duration="12"');
+      expect(INTRO_DURATION_MS).toBe(6000);
+      expect(intro).toContain('data-intro-duration="6" style="--intro-duration:6s"');
       expect(intro).toContain('class="cinema-header"');
       expect(intro).toContain("Annual Day &amp; UTSAV");
       expect(intro).toContain(`aria-label="${heading}"`);
@@ -550,8 +569,8 @@ describe("cinematic stage renderers", () => {
       expect(intro).toContain('class="cinema-brand-name">BGS</span>');
       expect(intro).toContain(`src="${asset}"`);
       expect(intro).toContain(`--cinema-photo:url('${asset}')`);
-      expect(intro).toContain("Team &amp; One");
-      expect(intro).not.toContain("BGS &lt;College&gt;");
+      expect(intro).toContain('class="cinema-team">BGS &lt;College&gt;');
+      expect(intro).not.toContain("Team &amp; One");
       expect(intro).not.toContain("cinema-college");
       expect(intro).not.toMatch(/judge|score|countdown|leaderboard/i);
       expect(intro).not.toContain("stage-frame-art");
@@ -618,10 +637,10 @@ describe("cinematic stage renderers", () => {
 
   it.each([
     ["teachers", "TEACHER'S DANCE", "TEACHER&#39;S", ">Dance</span>", 1],
-    ["retrometro", "RETRO METRO", "", ">RETRO METRO</span>", 3],
+    ["retrometro", "RETRO METRO", "", ">RETRO METRO</span>", 1],
   ])("renders %s with the approved cast scenes and a measured word underline", (theme, label, heading, word, scenes) => {
     const pack = resolvePack({ pack: { theme } });
-    const intro = renderCinematicIntro({ pack, label, entry: { teamName: "Faculty & Friends" } });
+    const intro = renderCinematicIntro({ pack, label, entry: { teamName: "Faculty & Friends", college: "Staff & Co" } });
     expect(intro).toContain("cast-intro");
     expect(intro).not.toContain("theme-intro");
     expect(intro).toContain(`data-count="${scenes}"`);
@@ -630,12 +649,13 @@ describe("cinematic stage renderers", () => {
       expect(intro).toContain(`/assets/themes/${theme}/cast/${theme}-cast-0${index}.webp`);
     }
     for (let index = 0; index < scenes; index += 1) {
-      expect(intro).toContain(`--scene-delay:${(index * 12 / scenes).toFixed(3)}s`);
+      expect(intro).toContain(`--scene-delay:${(index * (INTRO_DURATION_MS / 1000) / scenes).toFixed(3)}s`);
     }
     expect(intro.match(/class="cinema-photo-tile"/g)).toHaveLength(24 * scenes);
     expect(intro).toContain(word);
     expect(intro).toContain('class="cinema-title-rule"');
-    expect(intro).toContain("Faculty &amp; Friends");
+    expect(intro).toContain('class="cinema-team">Staff &amp; Co');
+    expect(intro).not.toContain("Faculty");
     expect(intro).not.toContain("url('null')");
     if (heading) expect(intro).toContain(`aria-label="${heading}"`);
     else {
@@ -649,8 +669,19 @@ describe("cinematic stage renderers", () => {
       expect(cinematicCast({ backdrop: { kind } })).toEqual([]);
     }
     expect(cinematicCast({ backdrop: { kind: "chalkboard" } })).toHaveLength(1);
-    expect(cinematicCast({ backdrop: { kind: "metro" } })).toHaveLength(3);
+    expect(cinematicCast({ backdrop: { kind: "metro" } })).toHaveLength(1);
     for (const pack of [null, undefined, {}, { backdrop: {} }]) expect(cinematicCast(pack)).toEqual([]);
+  });
+
+  it("shows every cast together in one scene, never cycling dancers one after another", () => {
+    for (const kind of ["chalkboard", "metro"]) {
+      const scenes = cinematicCast({ backdrop: { kind } });
+      expect(scenes).toHaveLength(1);
+      expect(existsSync(new URL(`../public${scenes[0]}`, import.meta.url))).toBe(true);
+    }
+    expect(existsSync(new URL("../public/assets/themes/retrometro/cast/retrometro-cast-02.webp", import.meta.url))).toBe(false);
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    expect(css).not.toMatch(/cinemaCastCycle2|data-count="2"/);
   });
 });
 

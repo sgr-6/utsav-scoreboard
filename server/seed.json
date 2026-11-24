@@ -6,6 +6,7 @@
     "primaryBrand": "BGS Group of Institutions",
     "footerBrand": "Department of Information Science & Engineering · SJBIT",
     "judgeCount": 3,
+    "sequenceSeconds": 20,
     "scoreScale": { "min": 0, "max": 100, "decimals": 0 },
     "revealMode": "operator",
     "autoAdvance": false,

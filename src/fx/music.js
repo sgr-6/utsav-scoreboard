@@ -4,6 +4,12 @@ import { normalizePhase } from "../show/stateMachine.js";
 
 const DUCKED_LEVEL = 0.25;
 const FADE_SEC = 1.5;
+// The theme music is cut quickly when the show goes quiet (the countdown starts, then the
+// reveal): a slow fade left the intro song audible under the countdown's first beats.
+const SILENCE_FADE_SEC = 0.3;
+// A team's intro music must land with the intro screen: a short handover out of standby
+// (the track is decoded ahead during STANDBY, see prefetch) instead of 1.5 s out + 1.5 s in.
+const INTRO_FADE_SEC = 0.25;
 const DEFAULT_VOLUME = 1;
 const DEFAULT_TRACK = "/assets/audio/royal_loop.ogg";
 const CACHE_LIMIT = 4;
@@ -20,6 +26,7 @@ class StageMusic {
     this.buffer = null;
     this.bufferUrl = null;
     this.cache = new Map();
+    this.fetching = new Map();
     this.track = DEFAULT_TRACK;
     this.settings = null;
     this.loopKey = "";
@@ -29,7 +36,6 @@ class StageMusic {
     this.muted = false;
     this.ducked = false;
     this.silent = false;
-    this.applauseStarted = false;
     this.unlocked = false;
     this.loading = null;
     this.starting = null;
@@ -132,6 +138,8 @@ class StageMusic {
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null;
       if (this.phase !== scene || !this.isActiveScene()) return;
+      // A silent scene (countdown, reveal) gets no new loop; the next scene starts it.
+      if (this.silent) return;
       this.playFromStart(fadeSec);
     }, (fadeSec + 0.05) * 1000);
   }
@@ -146,9 +154,23 @@ class StageMusic {
     }
   }
 
-  async fetchBuffer(url) {
+  fetchBuffer(url) {
     const cached = this.cache.get(url);
-    if (cached) return cached;
+    if (cached) return Promise.resolve(cached);
+    // A prefetch and the real start share one download and one decode.
+    if (this.fetching.has(url)) return this.fetching.get(url);
+    const pending = this.decodeTrack(url).finally(() => this.fetching.delete(url));
+    this.fetching.set(url, pending);
+    return pending;
+  }
+
+  /** Decode a track ahead of its scene (STANDBY warms the next team's intro music). */
+  prefetch(url) {
+    if (!url || !this.ctx || !this.unlocked || this.cache.has(url)) return;
+    this.fetchBuffer(url).catch(() => {});
+  }
+
+  async decodeTrack(url) {
     const urls = url.endsWith(".ogg") ? [url, url.replace(/\.ogg$/, ".mp3")] : [url];
     for (const candidate of urls) {
       try {
@@ -360,25 +382,19 @@ class StageMusic {
     try { source.stop(this.ctx.currentTime + fadeSec + 0.05); } catch {}
   }
 
-  resumeForApplause() {
-    if (this.phase !== "SCORE_REVEAL") return;
-    this.applauseStarted = true;
-    this.silent = false;
-    if (this.source) this.applyLevel(FADE_SEC);
-    else this.playFromStart(FADE_SEC);
-  }
-
-  setScene(phase, track, { newReveal = false, gain, settings } = {}) {
+  setScene(phase, track, { gain, settings } = {}) {
     phase = normalizePhase(phase);
     const wasDucked = this.ducked;
     const wasSilent = this.silent;
     const wasPhase = this.phase;
     this.phase = phase;
-    if (phase !== wasPhase || newReveal) this.applauseStarted = false;
-    const reveal = phase === "SCORE_REVEAL";
-    // The countdown film carries its own audio; theme music stays silent under it.
+    // The countdown has its own heartbeat and the score reveal only its bang, booms and
+    // applause: theme music stays off for both (it returns with Standby).
     this.ducked = false;
-    this.silent = phase === "SCORE_COUNTDOWN" || (reveal && !this.applauseStarted);
+    this.silent = phase === "SCORE_COUNTDOWN" || phase === "SCORE_REVEAL";
+    // Going quiet is quick; a team's intro arrives with its screen; otherwise the usual slow fade.
+    const enteringIntro = phase === "INTRO" && wasPhase !== phase;
+    const fade = this.silent && !wasSilent ? SILENCE_FADE_SEC : enteringIntro ? INTRO_FADE_SEC : FADE_SEC;
     if (Number.isFinite(Number(gain)) && Number(gain) > 0) {
       this.trackGainValue = Number(gain);
       if (this.trackGainNode) this.trackGainNode.gain.value = this.trackGainValue;
@@ -412,12 +428,13 @@ class StageMusic {
     if ((trackChanged || loopChanged) && this.source) {
       // Topic change mid-scene: fade the old loop out completely, then start the
       // new one from zero — never two loops overlapping.
-      this.restart(FADE_SEC);
+      this.restart(fade);
       return;
     }
     const changed = trackChanged || loopChanged || wasDucked !== this.ducked || wasSilent !== this.silent || wasPhase !== phase;
-    if (!this.source) this.playFromStart(FADE_SEC);
-    else this.applyLevel(changed ? FADE_SEC : 0.15);
+    if (!this.source) {
+      if (!this.silent) this.playFromStart(enteringIntro ? INTRO_FADE_SEC : FADE_SEC);
+    } else this.applyLevel(changed ? fade : 0.15);
   }
 
   unlock() {

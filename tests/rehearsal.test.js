@@ -46,7 +46,7 @@ describe("rehearsal backend", () => {
     expect(view.entries.length).toBeGreaterThan(0);
   });
 
-  it.each(["video-1", "video-2"])("reveals the unchanged total at exactly seven seconds for %s", async (countdownVideo) => {
+  it.each(["video-1", "video-2"])("reveals the unchanged total exactly at the end of the countdown for %s", async (countdownVideo) => {
     expect(COUNTDOWN_DURATION_MS).toBe(7000);
     await backend.login("0000");
     await backend.updateConfig({ countdownMode: "video", countdownVideo });
@@ -67,7 +67,7 @@ describe("rehearsal backend", () => {
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
 
     const before = structuredClone(view);
-    await vi.advanceTimersByTimeAsync(6999);
+    await vi.advanceTimersByTimeAsync(COUNTDOWN_DURATION_MS - 1);
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
     expect(view.revealedScores[entryId]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
@@ -84,7 +84,7 @@ describe("rehearsal backend", () => {
     await expect(backend.submitScore({ entryId, judgeId: "j1", value: 90 })).rejects.toThrow(/Standby or Team intro/i);
   });
 
-  it.each(["video-1", "video-2"])("pauses and resumes %s without resetting the seven-second clock", async (countdownVideo) => {
+  it.each(["video-1", "video-2"])("pauses and resumes %s without resetting the countdown clock", async (countdownVideo) => {
     await backend.login("0000");
     await backend.updateConfig({ countdownMode: "video", countdownVideo });
     await backend.action("START");
@@ -97,7 +97,7 @@ describe("rehearsal backend", () => {
     await flush();
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
 
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(COUNTDOWN_DURATION_MS - 2000);
     const startedAt = view.showState.countdownStartedAt;
 
     await backend.action("PAUSE");
@@ -113,7 +113,7 @@ describe("rehearsal backend", () => {
     expect(view.config.countdownVideo).toBe(countdownVideo);
 
     await vi.advanceTimersByTimeAsync(1999);
-    expect(Date.now() - view.showState.countdownStartedAt).toBe(6999);
+    expect(Date.now() - view.showState.countdownStartedAt).toBe(COUNTDOWN_DURATION_MS - 1);
     expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
     expect(view.revealedScores[entryId]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
@@ -199,6 +199,20 @@ describe("rehearsal backend", () => {
     await backend.resetShow("all");
     await flush();
     expect(view.config.stageTypography).toBe("cinematic");
+  });
+
+  it("switches the Retro Metro glitter style and rejects unknown styles", async () => {
+    await flush();
+    expect(view.config.metroGlitter).toBe("both");
+    await backend.login("0000");
+    for (const style of ["lights", "streaks", "off", "both"]) {
+      await backend.updateConfig({ metroGlitter: style });
+      await flush();
+      expect(view.config.metroGlitter).toBe(style);
+    }
+    await expect(backend.updateConfig({ metroGlitter: "sparkles" })).rejects.toThrow(/Retro Metro glitter must be/);
+    await flush();
+    expect(view.config.metroGlitter).toBe("both");
   });
 
   it.each(["original", "cinematic"])("accepts stage typography %s without changing scores or reveal state", async (stageTypography) => {
@@ -341,8 +355,8 @@ describe("rehearsal backend", () => {
         expect(view[key]).toEqual(before[key]);
       }
 
-      await vi.advanceTimersByTimeAsync(4999);
-      expect(Date.now() - view.showState.countdownStartedAt).toBe(6999);
+      await vi.advanceTimersByTimeAsync(COUNTDOWN_DURATION_MS - 2000 - 1);
+      expect(Date.now() - view.showState.countdownStartedAt).toBe(COUNTDOWN_DURATION_MS - 1);
       expect(view.showState.phase).toBe("SCORE_COUNTDOWN");
       expect(view.revealedScores[entryId]).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
@@ -376,12 +390,10 @@ describe("rehearsal backend", () => {
     expect(view.config.unknownKey).toBeUndefined();
     expect(view.config).not.toHaveProperty("countdownMode");
 
+    // Per-category countdown films are retired: the old setting is ignored, not stored.
     await backend.updateConfig({ countdownVideos: { "folk-dance": { video: "countdown", volume: 0.6 } } });
     await flush();
-    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", volume: 0.6 });
-    await backend.updateConfig({ countdownVideos: { "folk-dance": { revealCue: 10 } } });
-    await flush();
-    expect(view.config.countdownVideos["folk-dance"]).toMatchObject({ video: "countdown", volume: 0.6, revealCue: 10 });
+    expect(view.config).not.toHaveProperty("countdownVideos");
 
     await backend.logout();
     await flush();

@@ -112,7 +112,7 @@ class SoundEffects {
   }
 
   preloadCues() {
-    for (const name of ["reveal_bang", "reveal_bang_boom_only", "reveal_bang_final", "applause", "heartbeat_countdown_ramp"]) {
+    for (const name of ["reveal_bang", "reveal_bang_final", "score_sound", "score_sound_total", "applause", "heartbeat_countdown_ramp"]) {
       this.loadCue(name);
     }
   }
@@ -213,8 +213,9 @@ class SoundEffects {
 
   /**
    * Reveal impact. "start" carries the sequence riser and the first boom (1.85 s in),
-   * "judge" is the bare boom for later numbers, "total" skips the final file's long
-   * riser so the bigger boom lands exactly when the total appears.
+   * "judge" is the supplied score sound (from its 0.2 s swish, hit 0.23 s later),
+   * "total" the supplied total-score swell, "burst" the final file's boom (the
+   * countdown's end).
    */
   playBang(kind = "judge", { gain = 1, isCurrent = () => true } = {}) {
     if (this.bangMuted || this.bangVolume <= 0 || !isCurrent()) return Promise.resolve();
@@ -230,12 +231,17 @@ class SoundEffects {
         return !node;
       });
     }
-    if (kind === "total") {
+    if (kind === "burst") {
       return this.playCueTo("bang", "reveal_bang_final", { volume: level, offset: 2.45, isCurrent }).then((node) => {
         if (!node && isCurrent()) this.playRevealHit(1.4 * gain);
       });
     }
-    return this.playCueTo("bang", "reveal_bang_boom_only", { volume: level * 0.92, isCurrent }).then((node) => {
+    if (kind === "total") {
+      return this.playCueTo("bang", "score_sound_total", { volume: level, offset: 0.1, isCurrent }).then((node) => {
+        if (!node && isCurrent()) this.playRevealHit(1.4 * gain);
+      });
+    }
+    return this.playCueTo("bang", "score_sound", { volume: level, offset: 0.2, isCurrent }).then((node) => {
       if (!node && isCurrent()) this.playRevealHit(1 * gain);
     });
   }

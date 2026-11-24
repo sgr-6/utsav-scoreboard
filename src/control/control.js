@@ -3,27 +3,32 @@
  * every judge's score (judges do not use the app; the operator collects them verbally).
  */
 
-import { PHASE, ACTION, resolve, normalizePhase } from "../show/stateMachine.js";
-import { countdownDurationMs, loadVideoManifest } from "../show/countdownVideoConfig.js";
+import { PHASE, ACTION, SEQUENCE_OPTIONS, autoShowSteps, sequenceTimings, normalizeSequenceSeconds, resolve, normalizePhase, COUNTDOWN_DURATION_MS } from "../show/stateMachine.js";
+
+// Operator copy and the timeline are generated from the real Auto Show steps for the chosen
+// sequence time, so they can never drift from what the show actually does.
+const AUTO_STEP_LABELS = { STANDBY: "Standby", INTRO: "Team intro", SCORE_COUNTDOWN: "Countdown", SCORE_REVEAL: "Reveal" };
+const planText = (seconds) => autoShowSteps(seconds).map((step) => `${AUTO_STEP_LABELS[step.phase]} ${step.durationMs / 1000}s`).join(" → ");
+const sequenceSwitches = SEQUENCE_OPTIONS.map((seconds) => `
+              <button type="button" role="radio" class="seq-switch" data-seq="${seconds}" aria-checked="false" tabindex="-1">
+                <span class="seq-num">${seconds}</span><span class="seq-unit">seconds</span>
+              </button>`).join("");
 import { formatScore } from "../show/scoring.js";
 import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
-import { createCountdownVideoPanel, countdownVideoMarkup } from "./countdownVideoPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
 import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
-import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
+import { METRO_GLITTER_OPTIONS, normalizeMetroGlitter } from "../theme/metroGlitter.js";
 import { sound } from "../fx/audio.js";
 
 export function createControl({ root, backend, onRequireReload }) {
   let view = null;
   let scoreEntry = null;
   let networkInfo = null;
-  let videoManifest = null;
   let connectionStatus = backend.getStatus();
-  loadVideoManifest().then((loaded) => { videoManifest = loaded; if (view && !body.hidden) paint(); });
 
   root.innerHTML = `
     <div class="panel">
@@ -66,14 +71,24 @@ export function createControl({ root, backend, onRequireReload }) {
           <p class="network-warning" hidden></p>
         </section>
 
+        <section class="sequence-picker" aria-labelledby="seq-title">
+          <div class="sequence-head">
+            <span id="seq-title" class="sequence-title">Sequence time per team</span>
+            <span class="sequence-note" aria-live="polite"></span>
+          </div>
+          <div class="sequence-switches" role="radiogroup" aria-labelledby="seq-title">${sequenceSwitches}
+          </div>
+          <div class="sequence-plan" aria-hidden="true"></div>
+        </section>
+
         <section class="transport">
-          <button class="btn btn-primary" data-act="${ACTION.RUN_AUTO}">Run Auto Show · 30 seconds</button>
+          <button class="btn btn-primary" data-act="${ACTION.RUN_AUTO}">Run Auto Show</button>
           <button class="btn" data-act="pause">Pause</button>
           <button class="btn" data-act="${ACTION.REPLAY_SHOW}">Replay this team</button>
           <button class="btn btn-danger" data-act="${ACTION.BACK_TO_STANDBY}">Go to Standby</button>
           <span class="auto-show-status" aria-live="polite"></span>
         </section>
-        <p class="sound-check-hint">Confirm all scores, then run once: Standby 1s → Team intro 5s → countdown 7s → reveal 9s. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. Enable stage audio before the show.</p>
+        <p class="sound-check-hint">Confirm all scores, then run once: <span class="sequence-plan-text"></span>. The score stays on screen; use Go to Standby for the next team or Replay this team to run it again. Click once anywhere on the stage screen before the show so it can play sound.</p>
         <details class="manual-controls">
           <summary>Manual controls</summary>
           <section class="transport">
@@ -107,9 +122,8 @@ export function createControl({ root, backend, onRequireReload }) {
             <div class="order-list"></div>
             <button class="btn btn-ghost add-team" data-entry="new">+ Add team</button>
             <form class="entry-form" hidden>
-              <label>Team name <input name="teamName" /></label>
-              <label>Event <select name="eventTypeId"></select></label>
               <label>College <input name="college" /></label>
+              <label>Event <select name="eventTypeId"></select></label>
               <label class="span-2">Performers <input name="performers" placeholder="Names separated by commas" /></label>
               <div class="entry-actions span-2">
                 <button class="btn btn-primary" type="submit">Save team</button>
@@ -136,18 +150,6 @@ export function createControl({ root, backend, onRequireReload }) {
                 <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Applause volume" />
                 <label class="audio-mute"><input class="applause-mute" type="checkbox" /> Mute</label>
               </div>
-              <h3 class="col-title">Countdown video</h3>
-              <label class="audio-row">
-                <select class="mode-select countdown-video-select" aria-label="Countdown video">
-                  ${COUNTDOWN_VIDEOS.map((video) => `<option value="${video.id}">${video.label}</option>`).join("")}
-                </select>
-              </label>
-              <p class="sound-check-hint">Standard 7 → 1 film for categories without their own countdown video. Saved automatically; applies to the next countdown.</p>
-              <label class="audio-row">
-                <span class="audio-name">Video sound</span>
-                <input class="audio-range countdown-video-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Countdown video sound" />
-              </label>
-              ${countdownVideoMarkup()}
               <h3 class="col-title">Sound check</h3>
               <div class="sound-check-row">
                 <button class="btn btn-tiny" type="button" data-soundcheck="bang">Test bang</button>
@@ -484,8 +486,8 @@ export function createControl({ root, backend, onRequireReload }) {
           <div class="order-row ${entry.id === currentId ? "is-current" : ""}" data-id="${entry.id}">
             <span class="order-num">${entry.order}</span>
             <span class="order-main">
-              <span class="order-team">${escapeHtml(entry.teamName || "(unnamed)")}</span>
-              <span class="order-meta">${escapeHtml(type ? eventTypeDisplayName(manifest, view.config, type) : entry.eventTypeId)} · ${escapeHtml(entry.college || "")}</span>
+              <span class="order-team">${escapeHtml(entry.college || "(no college)")}</span>
+              <span class="order-meta">${escapeHtml(type ? eventTypeDisplayName(manifest, view.config, type) : entry.eventTypeId)}</span>
             </span>
             <span class="order-score">${summary && summary.total !== null ? formatScore(summary.total) : "—"}</span>
             <span class="order-tools">
@@ -499,6 +501,62 @@ export function createControl({ root, backend, onRequireReload }) {
       .join("");
   }
 
+  /* ------------------------------------------------- sequence time (20 / 25 / 30 s) */
+
+  const sequenceBox = root.querySelector(".sequence-picker");
+  const sequenceButtons = [...root.querySelectorAll(".seq-switch")];
+
+  function paintSequence(locked) {
+    const seconds = normalizeSequenceSeconds(view?.config?.sequenceSeconds);
+    const timings = sequenceTimings(seconds);
+    for (const button of sequenceButtons) {
+      const active = Number(button.dataset.seq) === seconds;
+      button.setAttribute("aria-checked", String(active));
+      button.classList.toggle("is-active", active);
+      // Roving tabindex: the radio group is one tab stop; arrows move within it.
+      button.tabIndex = active ? 0 : -1;
+      button.disabled = locked;
+      button.title = locked ? "Return to Standby to change the sequence time." : `Run each team's show in ${button.dataset.seq} seconds`;
+    }
+    sequenceBox.classList.toggle("is-locked", locked);
+    sequenceBox.querySelector(".sequence-note").textContent = locked ? "Locked while Auto Show runs" : `Total ${timings.totalMs / 1000} s per team`;
+    const plan = sequenceBox.querySelector(".sequence-plan");
+    const steps = autoShowSteps(seconds);
+    const key = steps.map((step) => step.durationMs).join(",");
+    if (plan.dataset.key !== key) {
+      plan.dataset.key = key;
+      plan.innerHTML = steps.map((step) => `
+        <span class="seq-step seq-step-${step.phase.toLowerCase()}" style="flex-grow:${step.durationMs}" title="${AUTO_STEP_LABELS[step.phase]} ${step.durationMs / 1000} s">
+          <span class="seq-step-name">${AUTO_STEP_LABELS[step.phase]}</span><span class="seq-step-time">${step.durationMs / 1000}s</span>
+        </span>`).join("");
+    }
+    const runButton = root.querySelector('[data-act="RUN_AUTO"]');
+    runButton.textContent = `Run Auto Show · ${timings.totalMs / 1000} seconds`;
+    root.querySelector(".sequence-plan-text").textContent = planText(seconds);
+  }
+
+  async function chooseSequence(seconds) {
+    if (view?.showState?.autoShow || normalizeSequenceSeconds(view?.config?.sequenceSeconds) === seconds) return;
+    try {
+      await backend.updateConfig({ sequenceSeconds: seconds });
+      notify(`Sequence time set to ${seconds} seconds per team.`, "ok");
+    } catch (err) {
+      notify(err.message);
+    }
+  }
+
+  for (const button of sequenceButtons) {
+    button.addEventListener("click", () => chooseSequence(Number(button.dataset.seq)));
+    button.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = sequenceButtons[(sequenceButtons.indexOf(button) + step + sequenceButtons.length) % sequenceButtons.length];
+      next.focus();
+      chooseSequence(Number(next.dataset.seq));
+    });
+  }
+
   let editingId = null;
   const entryForm = root.querySelector(".entry-form");
 
@@ -508,13 +566,12 @@ export function createControl({ root, backend, onRequireReload }) {
     typeSelect.innerHTML = (view.eventTypes || [])
       .map((type) => `<option value="${type.id}">${escapeHtml(type.icon ? `${type.icon} ${type.label}` : type.label)}</option>`)
       .join("");
-    entryForm.querySelector('[name="teamName"]').value = entry ? entry.teamName || "" : "";
     if (view.eventTypes && view.eventTypes.length) typeSelect.value = entry ? entry.eventTypeId : view.eventTypes[0].id;
     entryForm.querySelector('[name="college"]').value = entry ? entry.college || "" : "";
     entryForm.querySelector('[name="performers"]').value = entry ? (entry.performers || []).join(", ") : "";
     entryForm.querySelector('[data-entry="delete"]').hidden = !entry;
     entryForm.hidden = false;
-    entryForm.querySelector('[name="teamName"]').focus();
+    entryForm.querySelector('[name="college"]').focus();
   }
 
   function closeEntryForm() {
@@ -529,7 +586,7 @@ export function createControl({ root, backend, onRequireReload }) {
   entryForm.querySelector('[data-entry="delete"]').addEventListener("click", async () => {
     const entry = (view.entries || []).find((e) => e.id === editingId);
     if (!entry) return closeEntryForm();
-    if (!window.confirm(`Remove ${entry.teamName}? Their scores will be deleted.`)) return;
+    if (!window.confirm(`Remove ${entry.college || "this entry"}? Their scores will be deleted.`)) return;
     try {
       await backend.updateEntries({ op: "delete", id: entry.id });
       closeEntryForm();
@@ -542,13 +599,12 @@ export function createControl({ root, backend, onRequireReload }) {
   entryForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(entryForm).entries());
-    const teamName = String(data.teamName || "").trim();
-    if (!teamName) return notify("Team name is required.");
+    const college = String(data.college || "").trim();
+    if (!college) return notify("College is required.");
 
     const payload = {
-      teamName,
       eventTypeId: data.eventTypeId,
-      college: String(data.college || "").trim(),
+      college,
       performers: String(data.performers || "").split(",").map((name) => name.trim()).filter(Boolean),
     };
 
@@ -606,6 +662,8 @@ export function createControl({ root, backend, onRequireReload }) {
       if (stageTypography && document.activeElement !== stageTypography) {
         stageTypography.value = view.config.stageTypography === "original" ? "original" : "cinematic";
       }
+      const metroGlitter = form.querySelector('[name="metroGlitter"]');
+      if (metroGlitter && document.activeElement !== metroGlitter) metroGlitter.value = normalizeMetroGlitter(view.config.metroGlitter);
       paintThemeNameFields();
       return;
     }
@@ -621,10 +679,25 @@ export function createControl({ root, backend, onRequireReload }) {
           <option value="original"${c.stageTypography === "original" ? " selected" : ""}>Original (Bevan)</option>
         </select>
       </label>
+      <label>Retro Metro glitter
+        <select name="metroGlitter" title="Background glitter on the RETRO METRO stage. Changes the stage at once.">
+          ${METRO_GLITTER_OPTIONS.map((option) => `<option value="${option.id}"${normalizeMetroGlitter(c.metroGlitter) === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
+        </select>
+      </label>
       <div class="theme-name-fields" data-theme-name-host></div>
       <button class="btn btn-primary" type="submit">Save settings</button>`;
     form.dataset.built = "1";
     paintThemeNameFields();
+
+    // The glitter style is a look, not a show setting: it switches the stage at once.
+    form.querySelector('[name="metroGlitter"]')?.addEventListener("change", async (event) => {
+      try {
+        await backend.updateConfig({ metroGlitter: event.target.value });
+        notify("Retro Metro glitter updated.", "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -670,9 +743,7 @@ export function createControl({ root, backend, onRequireReload }) {
     bangMuted: root.querySelector(".bang-mute"),
     applauseVolume: root.querySelector(".applause-volume"),
     applauseMuted: root.querySelector(".applause-mute"),
-    countdownVideoVolume: root.querySelector(".countdown-video-volume"),
   };
-  const countdownVideoSelect = root.querySelector(".countdown-video-select");
   let audioTimer = null;
   let pendingAudioPatch = {};
 
@@ -703,10 +774,6 @@ export function createControl({ root, backend, onRequireReload }) {
     }
   }
 
-  countdownVideoSelect.addEventListener("change", () => {
-    pushAudioConfig({ countdownVideo: countdownVideoSelect.value });
-  });
-
   function paintAudio() {
     const config = (view && view.config) || {};
     for (const [key, input] of Object.entries(audioInputs)) {
@@ -717,9 +784,6 @@ export function createControl({ root, backend, onRequireReload }) {
         const value = Number(config[key]);
         input.value = Number.isFinite(value) ? value : AUDIO_VOLUME_DEFAULTS[key];
       }
-    }
-    if (document.activeElement !== countdownVideoSelect) {
-      countdownVideoSelect.value = normalizeCountdownVideo(pendingAudioPatch.countdownVideo ?? config.countdownVideo);
     }
   }
 
@@ -741,15 +805,6 @@ export function createControl({ root, backend, onRequireReload }) {
     pushAudioConfig,
     reloadManifest,
     onThemeNameSaved: () => paintOrder(),
-  });
-
-  const countdownVideoPanel = createCountdownVideoPanel({
-    root,
-    backend,
-    getView: () => view,
-    getAudioManifest: () => manifest,
-    pushAudioConfig,
-    notify,
   });
 
   /* -------------------------------------------------------------- paint */
@@ -780,7 +835,8 @@ export function createControl({ root, backend, onRequireReload }) {
       standbyMode: show.standbyMode,
       hasEntry: Boolean(entry),
       hasPublishedReveal: Boolean(view.revealedScores?.[show.entryId]),
-      countdownDurationMs: countdownDurationMs(videoManifest, view.config, entry?.eventTypeId),
+      countdownDurationMs: COUNTDOWN_DURATION_MS,
+      sequenceSeconds: normalizeSequenceSeconds(view.config.sequenceSeconds),
       force: root.querySelector('[data-act="force"]').checked,
       filledCount: summary ? summary.filledCount : 0,
       judgeCount: summary ? summary.judgeCount : (view.judges || []).length,
@@ -818,8 +874,7 @@ export function createControl({ root, backend, onRequireReload }) {
     root.querySelector(".now-card").innerHTML = entry
       ? `
         <div class="now-event">${escapeHtml(type ? `${type.icon || ""} ${eventTypeDisplayName(manifest, view.config, type)}` : entry.eventTypeId)}</div>
-        <div class="now-team">${escapeHtml(entry.teamName || "")}</div>
-        <div class="now-meta">${escapeHtml(entry.college || "")}</div>
+        <div class="now-team">${escapeHtml(entry.college || "(no college)")}</div>
         <div class="now-slots">${
           summary
             ? summary.slots.map((s) => `<span class="slot ${s.status}">${escapeHtml(s.label)}: ${s.status === "submitted" ? formatScore(s.value) : "—"}</span>`).join("")
@@ -827,11 +882,11 @@ export function createControl({ root, backend, onRequireReload }) {
         }</div>`
       : `<div class="now-meta">No entry selected.</div>`;
 
+    paintSequence(Boolean(show.autoShow));
     paintOrder();
     paintConfig();
     paintAudio();
     libraryPanel.paint();
-    countdownVideoPanel.paint();
     for (const button of root.querySelectorAll('.order-tools button, [data-entry="new"], .entry-form button[type="submit"], [data-entry="delete"], [data-act="reset-all"], .config-form button[type="submit"]')) {
       button.disabled = Boolean(show.autoShow);
     }
@@ -872,7 +927,6 @@ export function createControl({ root, backend, onRequireReload }) {
       clearTimeout(stageAlertTimer);
       if (offStageReport) offStageReport();
       libraryPanel.destroy();
-      countdownVideoPanel.destroy();
       if (scoreEntry) scoreEntry.destroy();
       root.innerHTML = "";
     },

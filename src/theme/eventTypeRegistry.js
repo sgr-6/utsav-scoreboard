@@ -51,7 +51,7 @@ export const THEME_PACKS = {
     particles: { type: "petals", density: 0.7, colors: ["#ffd23f", "#ff8a1f", "#e01e5a"] },
     glitter: 0.85,
     typography: { title: "Bevan", subtitle: "Bevan" },
-    audio: { track: "/assets/audio/folk_loop.mp3" },
+    audio: { track: "/assets/audio/royal_loop.ogg" },
     border: {
       metal: { light: "#fff3d6", mid: "#ffcf6b", dark: "#b06a12" },
       chrome: "#ffe3c2",
@@ -97,7 +97,7 @@ export const THEME_PACKS = {
     particles: { type: "glitter", density: 0.8, colors: ["#f2c45c", "#fff3d2", "#e58a6a"] },
     glitter: 1,
     typography: { title: "Bevan", subtitle: "Bevan" },
-    audio: { track: "/assets/audio/classical_loop.ogg" },
+    audio: { track: "/assets/audio/royal_loop.ogg" },
     border: {
       metal: { light: "#fff8de", mid: "#f2c45c", dark: "#a8701a" },
       chrome: "#fff0d0",
@@ -124,6 +124,12 @@ export const THEME_PACKS = {
     border: {
       metal: { light: "#fff7d6", mid: "#f7d774", dark: "#c58f1c" },
       chrome: "#eaf4ff", motif: "filigree", intensity: 0.8, speed: 1,
+    },
+    // Owner-supplied score badge for Teacher's Dance only; its labels are part of the artwork.
+    // Split at the solid dark ring: the petal border turns, the labelled centre stays still.
+    scoreBadge: {
+      ring: "/assets/themes/teachers/score/teachers-score-ring.webp",
+      core: "/assets/themes/teachers/score/teachers-score-core.webp",
     },
   },
   retrometro: {
@@ -162,6 +168,7 @@ function mergePack(base, overrides) {
       ...(overrides.border || {}),
       metal: { ...((base.border || {}).metal || {}), ...((overrides.border || {}).metal || {}) },
     },
+    scoreBadge: overrides.scoreBadge !== undefined ? overrides.scoreBadge : base.scoreBadge,
   };
 }
 

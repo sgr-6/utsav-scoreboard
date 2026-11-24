@@ -12,7 +12,8 @@ export const REVEAL_MAX_AGE_MS = 15000;
  * @param {object} input
  * @param {string} input.key token key of the reveal being rendered (entryId:revealToken:revealedAt)
  * @param {string|null} input.storedKey token key this surface already fired for, or null
- * @param {number} input.revealedAt server timestamp (ms) of the reveal, 0 when unknown
+ * @param {number} input.revealedAt server timestamp (ms) this reveal started showing (the Auto Show
+ *   reveal step's start for a run or replay, else the publication time), 0 when unknown
  * @param {number} input.now current time (ms)
  * @returns {boolean} true when the full riser + boom sequence should play
  */

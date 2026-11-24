@@ -49,15 +49,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("seven-second countdown", () => {
-  it.each(COUNTDOWN_VIDEOS)("plays $id at normal speed and finishes only at seven seconds", ({ id, src }) => {
+// Expressed in the shared countdown length (7 s), not a literal.
+const D = COUNTDOWN_DURATION_MS;
+const S = D / 1000;
+
+describe("show countdown", () => {
+  it.each(COUNTDOWN_VIDEOS)("plays $id at normal speed and finishes only at the full countdown length", ({ id, src }) => {
     const dom = fixture();
     const onComplete = vi.fn();
     mount(dom, { video: id, onComplete });
     expect(COUNTDOWN_DURATION_MS).toBe(7000);
     expect(dom.container.innerHTML).toContain(`src="${src}"`);
     expect(dom.video.playbackRate).toBe(1);
-    vi.advanceTimersByTime(6999);
+    vi.advanceTimersByTime(D - 1);
     expect(onComplete).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onComplete).toHaveBeenCalledOnce();
@@ -84,7 +88,7 @@ describe("seven-second countdown", () => {
     const dom = fixture();
     const onComplete = vi.fn();
     mount(dom, { onComplete });
-    vi.advanceTimersByTime(6200);
+    vi.advanceTimersByTime(D - 800);
     dom.emit("ended");
     expect(dom.digit.textContent).toBe("1");
     expect(onComplete).not.toHaveBeenCalled();
@@ -92,7 +96,7 @@ describe("seven-second countdown", () => {
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
-  it("uses clock-aligned 7 to 1 digits if video playback is blocked", async () => {
+  it("uses clock-aligned countdown digits down to 1 if video playback is blocked", async () => {
     const dom = fixture({ play: () => Promise.reject(new Error("autoplay blocked")) });
     const onComplete = vi.fn();
     mount(dom, { video: "video-2", onComplete });
@@ -100,7 +104,7 @@ describe("seven-second countdown", () => {
     await Promise.resolve();
     expect(dom.video.style.display).toBe("none");
     expect(sound.startCountdownBgm).toHaveBeenCalledWith({ sourceUrl: COUNTDOWN_VIDEOS[1].src, elapsedSec: 0 });
-    for (let value = 7; value >= 1; value--) {
+    for (let value = S; value >= 1; value--) {
       expect(dom.digit.textContent).toBe(String(value));
       expect(onComplete).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1000);
@@ -128,24 +132,24 @@ describe("seven-second countdown", () => {
     expect(dom.video.muted).toBe(true);
     expect(dom.video.play).toHaveBeenCalledTimes(2);
     expect(dom.video.style.display).toBe("none");
-    expect(dom.digit.textContent).toBe("7");
+    expect(dom.digit.textContent).toBe(String(S));
   });
 
   it("uses the remaining digit on a media error after a late mount", () => {
     const dom = fixture();
     mount(dom, { startedAt: Date.now() - 3200 });
     dom.emit("error");
-    expect(dom.digit.textContent).toBe("4");
+    expect(dom.digit.textContent).toBe(String(Math.ceil(S - 3.2)));
     vi.advanceTimersByTime(800);
-    expect(dom.digit.textContent).toBe("3");
+    expect(dom.digit.textContent).toBe(String(Math.ceil(S - 4)));
   });
 
   it("keeps a fallback available if no video element exists", () => {
     const dom = fixture({ missingVideo: true });
     const onComplete = vi.fn();
     mount(dom, { onComplete });
-    expect(dom.digit.textContent).toBe("7");
-    vi.advanceTimersByTime(7000);
+    expect(dom.digit.textContent).toBe(String(S));
+    vi.advanceTimersByTime(D);
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
@@ -153,7 +157,7 @@ describe("seven-second countdown", () => {
     const dom = fixture({ play: () => { throw new Error("decoder failed"); } });
     mount(dom);
     expect(dom.video.style.display).toBe("none");
-    expect(dom.digit.textContent).toBe("7");
+    expect(dom.digit.textContent).toBe(String(S));
   });
 
   it("freezes and resumes the video and completion clock", () => {
@@ -166,7 +170,7 @@ describe("seven-second countdown", () => {
     expect(onComplete).not.toHaveBeenCalled();
     countdown.setPaused(false);
     expect(dom.video.currentTime).toBe(2);
-    vi.advanceTimersByTime(4999);
+    vi.advanceTimersByTime(D - 2000 - 1);
     expect(onComplete).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onComplete).toHaveBeenCalledOnce();
@@ -193,11 +197,11 @@ describe("seven-second countdown", () => {
     vi.advanceTimersByTime(2000);
     countdown.setPaused(true);
     vi.advanceTimersByTime(10000);
-    expect(dom.digit.textContent).toBe("5");
+    expect(dom.digit.textContent).toBe(String(S - 2));
     countdown.setPaused(false);
     expect(sound.startCountdownBgm).toHaveBeenLastCalledWith({ sourceUrl: COUNTDOWN_VIDEOS[1].src, elapsedSec: 2 });
     vi.advanceTimersByTime(1000);
-    expect(dom.digit.textContent).toBe("4");
+    expect(dom.digit.textContent).toBe(String(S - 3));
   });
 
   it("retries the selected film at the current clock rather than restarting", async () => {

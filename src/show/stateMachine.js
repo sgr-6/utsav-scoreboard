@@ -5,13 +5,50 @@ export const PHASE = {
   SCORE_REVEAL: "SCORE_REVEAL",
 };
 
-export const COUNTDOWN_DURATION_MS = 7000;
-export const AUTO_SHOW_STEPS = [
-  { phase: PHASE.STANDBY, durationMs: 1000 },
-  { phase: PHASE.INTRO, durationMs: 12000 },
-  { phase: PHASE.SCORE_COUNTDOWN, durationMs: COUNTDOWN_DURATION_MS },
-  { phase: PHASE.SCORE_REVEAL, durationMs: 10000 },
-];
+/* One team's whole Auto Show runs 20, 25 or 30 seconds, chosen by the operator (owner,
+   23 Nov 2026). The three profiles are the only place timings are defined; the server, the
+   rehearsal backend, the stage and the operator panel all read them.
+
+   - Standby is a 1 s hand-off in every profile.
+   - The intro needs ~3.7 s for its entrances to finish, so every profile leaves the title and
+     college on screen for a few seconds after that; longer shows give it more room.
+   - The countdown always counts down from 7, one steady 1 s beat per number, in every profile
+     (owner, 24 Nov 2026); a longer show spends its extra time on the intro and the reveal.
+   - The reveal's total lands at 5.3 s and the applause recording runs ~10 s; longer
+     profiles hold the score on screen for more of it. */
+export const SEQUENCE_OPTIONS = [20, 25, 30];
+export const DEFAULT_SEQUENCE_SECONDS = 20;
+export const SEQUENCE_PROFILES = {
+  20: { standbyMs: 1000, introMs: 6000, countdownMs: 7000, revealMs: 6000 },
+  25: { standbyMs: 1000, introMs: 9000, countdownMs: 7000, revealMs: 8000 },
+  30: { standbyMs: 1000, introMs: 11000, countdownMs: 7000, revealMs: 11000 },
+};
+
+/** Any stored/received value becomes one of the three supported lengths (default 20). */
+export function normalizeSequenceSeconds(value) {
+  const seconds = Number(value);
+  return SEQUENCE_OPTIONS.includes(seconds) ? seconds : DEFAULT_SEQUENCE_SECONDS;
+}
+
+export function sequenceTimings(seconds) {
+  const profile = SEQUENCE_PROFILES[normalizeSequenceSeconds(seconds)];
+  return { ...profile, totalMs: profile.standbyMs + profile.introMs + profile.countdownMs + profile.revealMs };
+}
+
+export function autoShowSteps(seconds) {
+  const t = sequenceTimings(seconds);
+  return [
+    { phase: PHASE.STANDBY, durationMs: t.standbyMs },
+    { phase: PHASE.INTRO, durationMs: t.introMs },
+    { phase: PHASE.SCORE_COUNTDOWN, durationMs: t.countdownMs },
+    { phase: PHASE.SCORE_REVEAL, durationMs: t.revealMs },
+  ];
+}
+
+// The default (20 s) profile, kept as constants for the manual countdown and as defaults.
+export const COUNTDOWN_DURATION_MS = SEQUENCE_PROFILES[DEFAULT_SEQUENCE_SECONDS].countdownMs;
+export const INTRO_DURATION_MS = SEQUENCE_PROFILES[DEFAULT_SEQUENCE_SECONDS].introMs;
+export const AUTO_SHOW_STEPS = autoShowSteps(DEFAULT_SEQUENCE_SECONDS);
 export const AUTO_SHOW_DURATION_MS = AUTO_SHOW_STEPS.reduce((sum, step) => sum + step.durationMs, 0);
 
 export const ACTION = {
@@ -136,8 +173,9 @@ export function resolve(phase, action, ctx = {}) {
     if (action !== ACTION.NEXT) return reject("Auto Show is running. Pause it or return to Standby first.");
     if (context.paused) return reject("Resume Auto Show before skipping a step.");
     const nextStep = context.autoShow.step + 1;
-    if (nextStep >= AUTO_SHOW_STEPS.length) return go(PHASE.SCORE_REVEAL, { stopAuto: true });
-    const next = AUTO_SHOW_STEPS[nextStep];
+    const steps = autoShowSteps(context.sequenceSeconds);
+    if (nextStep >= steps.length) return go(PHASE.SCORE_REVEAL, { stopAuto: true });
+    const next = steps[nextStep];
     const effects = next.phase !== PHASE.SCORE_REVEAL
       ? []
       : [context.hasPublishedReveal ? "replayReveal" : "publishReveal"];
@@ -149,7 +187,8 @@ export function resolve(phase, action, ctx = {}) {
     if (!context.hasEntry) return reject("Select a team first.");
     if (!context.allSlotsFilled || !context.judgeCount) return reject("Enter and confirm all judge scores before starting Auto Show.");
     if (context.hasPublishedReveal) return reject("This team's result is already published. Re-open scoring before running it again.");
-    if (context.countdownDurationMs !== COUNTDOWN_DURATION_MS) return reject("Auto Show requires a seven-second countdown transition. Adjust the selected video's start and reveal cue first.");
+    // The countdown length comes from the chosen sequence profile, not from the selected
+    // film's cue times: the stage draws it to that length (and retimes a fallback film).
     return go(PHASE.STANDBY, { startAuto: true, paused: false, standbyMode: null, effects: ["lockScores"] });
   }
   if (action === ACTION.REPLAY_INTRO) return go(PHASE.INTRO, { replay: true });
