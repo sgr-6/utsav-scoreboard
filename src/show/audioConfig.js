@@ -28,8 +28,8 @@ export function normalizeSpeakerProfileId(value) {
    "old" the recording it replaced (applause_old.mp3). Speed is the playback rate; slower
    also lowers the pitch slightly, like a tape slowed down. */
 export const APPLAUSE_TRACKS = [
-  { id: "new", label: "New", cue: "applause" },
-  { id: "old", label: "Old", cue: "applause_old" },
+  { id: "new", label: "New · applause new.mpeg", cue: "applause" },
+  { id: "old", label: "Old · applause.mpeg", cue: "applause_old" },
 ];
 export const APPLAUSE_SPEEDS = [0.8, 0.9, 1];
 export function normalizeApplauseTrack(value) {

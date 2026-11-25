@@ -98,7 +98,7 @@ The last stage before the speakers is a look-ahead safety limiter (`src/fx/stage
 
 **Heartbeat focus** (Control → Audio): for big halls on a full sound system. Music, bangs, score sounds and applause play at 50 % (half the signal, −6 dB) while the countdown heartbeat stays at full volume, so the heartbeat stands out without turning the whole system down. It applies at once with a 0.3 s ramp and works with either speaker setup.
 
-**Applause recording and speed** (Control → Audio, under the Applause slider): **New** is the supplied `applause new.mpeg` (`applause.mp3`, 10.0 s, the default) and **Old** the recording it replaced (`applause_old.mp3`, 9.6 s). **Speed** plays it at 0.8×, 0.9× or 1× (default); slower is longer (12.5 s / 11.1 s for the new one) and slightly deeper in pitch. Both apply from the next applause, including **Test applause**.
+**Applause recording and speed** (Control → Audio, under the Applause slider): **New · applause new.mpeg** is the supplied `applause new.mpeg` (`applause.mp3`, 10.0 s, the default) and **Old · applause.mpeg** the supplied `applause.mpeg` it replaced (`applause_old.mp3`, 9.6 s, byte-identical to that file). **Speed** plays it at 0.8×, 0.9× or 1× (default); slower is longer (12.5 s / 11.1 s for the new one) and slightly deeper in pitch. Both apply from the next applause, including **Test applause**.
 
 The switch applies on the stage immediately, even mid-countdown. **Test heartbeat** plays the countdown's own beat through the selected profile, so it is exactly what the audience hears. The **Heartbeat** slider sets its level. Tuning values and measurements are in `src/fx/speakerProfile.js`.
 
