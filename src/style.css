@@ -1267,6 +1267,12 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 .audio-range { flex: 1; min-width: 60px; accent-color: var(--gold); }
 .audio-mute { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .audio-mute input { accent-color: var(--gold); }
+/* Applause recording and speed: small segmented choices under the applause slider. */
+.audio-choices { flex: 1; display: flex; gap: 6px; flex-wrap: wrap; }
+.audio-choice { flex: 1 1 0; min-width: 52px; min-height: 32px; padding: 5px 10px; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 8px; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }
+.audio-choice:hover { border-color: #2f4566; color: var(--text); }
+.audio-choice:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.audio-choice.is-active { border-color: var(--gold); background: rgba(255, 215, 0, 0.1); color: var(--gold); }
 /* Keeps the heartbeat slider (no mute) the same width as the rows below it. */
 .audio-mute-spacer { visibility: hidden; cursor: default; }
 

@@ -22,6 +22,8 @@
     "bangMuted": false,
     "applauseVolume": 1,
     "applauseMuted": false,
+    "applauseTrack": "new",
+    "applauseSpeed": 1,
     "themeNames": {},
     "musicLibrary": {
       "themes": {}

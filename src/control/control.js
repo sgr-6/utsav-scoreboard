@@ -18,7 +18,7 @@ import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
-import { AUDIO_VOLUME_DEFAULTS } from "../show/audioConfig.js";
+import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed } from "../show/audioConfig.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
 import { qrSvg } from "../util/qrcode.js";
@@ -186,6 +186,19 @@ export function createControl({ root, backend, onRequireReload }) {
                 <input class="audio-range applause-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Applause volume" />
                 <label class="audio-mute"><input class="applause-mute" type="checkbox" /> Mute</label>
               </div>
+              <div class="audio-row">
+                <span class="audio-name" id="applause-track-label">Recording</span>
+                <div class="audio-choices" role="group" aria-labelledby="applause-track-label">
+                  ${APPLAUSE_TRACKS.map((track) => `<button type="button" class="audio-choice" data-applause-track="${track.id}" aria-pressed="false">${escapeHtml(track.label)}</button>`).join("")}
+                </div>
+              </div>
+              <div class="audio-row">
+                <span class="audio-name" id="applause-speed-label">Speed</span>
+                <div class="audio-choices" role="group" aria-labelledby="applause-speed-label">
+                  ${APPLAUSE_SPEEDS.map((speed) => `<button type="button" class="audio-choice" data-applause-speed="${speed}" aria-pressed="false">${speed}×</button>`).join("")}
+                </div>
+              </div>
+              <p class="sound-check-hint">Applause recording and speed apply to the next applause; slower also sounds slightly deeper. Use Test applause to hear it.</p>
               <h3 class="col-title">Sound check</h3>
               <div class="sound-check-row">
                 <button class="btn btn-tiny" type="button" data-soundcheck="bang">Test bang</button>
@@ -1103,6 +1116,32 @@ export function createControl({ root, backend, onRequireReload }) {
     }
   }
 
+  // Applause recording (new / old) and speed (0.8x, 0.9x, 1x): the next applause uses them.
+  root.querySelector(".audio-controls").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-applause-track], [data-applause-speed]");
+    if (!button || button.getAttribute("aria-pressed") === "true") return;
+    const patch = button.dataset.applauseTrack !== undefined
+      ? { applauseTrack: button.dataset.applauseTrack }
+      : { applauseSpeed: Number(button.dataset.applauseSpeed) };
+    pushAudioConfig(patch);
+    paintAudio();
+  });
+
+  function paintApplauseChoices(config) {
+    const track = normalizeApplauseTrack(config.applauseTrack);
+    const speed = normalizeApplauseSpeed(config.applauseSpeed);
+    for (const button of root.querySelectorAll("[data-applause-track]")) {
+      const on = button.dataset.applauseTrack === track;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-active", on);
+    }
+    for (const button of root.querySelectorAll("[data-applause-speed]")) {
+      const on = Number(button.dataset.applauseSpeed) === speed;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-active", on);
+    }
+  }
+
   // Speaker setup applies on the stage at once, even mid-countdown.
   let pendingSpeakerProfile = null;
   root.querySelector(".speaker-options").addEventListener("click", async (event) => {
@@ -1133,6 +1172,7 @@ export function createControl({ root, backend, onRequireReload }) {
   function paintAudio() {
     const config = (view && view.config) || {};
     paintSpeakerSetup(pendingSpeakerProfile || config.speakerProfile || "standard");
+    paintApplauseChoices({ ...config, ...pendingAudioPatch });
     for (const [key, input] of Object.entries(audioInputs)) {
       if (!input) continue;
       if (input.type === "checkbox") {

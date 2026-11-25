@@ -156,6 +156,26 @@ describe("ceremony audio cues", () => {
     expect(sound.activeApplause.source).toBe(applause);
   });
 
+  it("plays the operator's applause recording at the chosen speed", async () => {
+    const load = vi.spyOn(sound, "loadCue");
+    try {
+      sound.setAudioConfig({ applauseTrack: "old", applauseSpeed: 0.8 });
+      sound.playApplause();
+      await flush();
+      expect(load).toHaveBeenLastCalledWith("applause_old");
+      expect(sound.activeApplause.source.playbackRate.value).toBe(0.8);
+
+      // Unknown values fall back to the new recording at its own speed.
+      sound.setAudioConfig({ applauseTrack: "louder", applauseSpeed: 0.5 });
+      sound.playApplause();
+      await flush();
+      expect(load).toHaveBeenLastCalledWith("applause");
+      expect(sound.activeApplause.source.playbackRate.value).toBe(1);
+    } finally {
+      sound.setAudioConfig({ applauseTrack: "new", applauseSpeed: 1 });
+    }
+  });
+
   it("plays the supplied total score sound from its swell, and the countdown burst from the final boom", async () => {
     const load = vi.spyOn(sound, "loadCue");
     sound.playBang("total");

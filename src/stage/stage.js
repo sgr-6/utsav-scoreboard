@@ -705,7 +705,9 @@ export function createStage({ root, backend, fx, sound }) {
     // "judge"/"total" are the supplied score sounds; `elapsedSec` is how late their early
     // start fired, so the hit still lands on the number.
     const scoreCue = SCORE_CUES[kind];
-    const name = scoreCue ? scoreCue.name : kind === "start" ? "reveal_bang" : kind === "burst" ? "reveal_bang_final" : "applause";
+    const name = scoreCue ? scoreCue.name : kind === "start" ? "reveal_bang" : kind === "burst" ? "reveal_bang_final" : (sound.applauseCue?.() || "applause");
+    // The operator's applause speed (0.8x / 0.9x / 1x); every other cue plays at its own speed.
+    const rate = bus === "applause" ? (sound.applauseSpeed || 1) : 1;
     const late = Math.max(0, elapsedSec);
     const offset = scoreCue ? scoreCue.from + late : kind === "burst" ? 2.45 : kind === "start" ? late : 0;
     // The riser stops before its own boom so it never doubles the first score sound.
@@ -718,7 +720,7 @@ export function createStage({ root, backend, fx, sound }) {
       else if (kind !== "start") Promise.resolve(sound.playBang(kind, { gain, isCurrent })).catch(() => {});
       return;
     }
-    Promise.resolve(sound.playCueTo(bus, name, { volume, offset, duration, isCurrent })).then((node) => {
+    Promise.resolve(sound.playCueTo(bus, name, { volume, offset, duration, rate, isCurrent })).then((node) => {
       if (!isCurrent()) {
         if (node) { try { node.source.stop(); node.gain.disconnect(); } catch { /* ignore */ } }
         return;
@@ -749,13 +751,15 @@ export function createStage({ root, backend, fx, sound }) {
       for (const cue of activeCues) {
         if (paused) {
           // Pause: a quick fade out; the cue resumes from the pause point and fades back in.
-          cue.offset += Math.max(0, sound.ctx.currentTime - cue.startedAt);
+          // Offsets are in the recording's own time, so a slowed applause advances at its rate.
+          cue.offset += Math.max(0, sound.ctx.currentTime - cue.startedAt) * (cue.rate || 1);
           const old = cue.source;
           old.onended = () => { try { old.disconnect(); } catch { /* ignore */ } };
           fadeOutCue(cue, CUE_PAUSE_FADE_SEC);
         } else if (cue.offset < (cue.end || cue.source.buffer.duration)) {
           const source = sound.ctx.createBufferSource();
           source.buffer = cue.source.buffer;
+          if (source.playbackRate) source.playbackRate.value = cue.rate || 1;
           source.connect(cue.gain);
           cue.source = source;
           attachCue(cue);

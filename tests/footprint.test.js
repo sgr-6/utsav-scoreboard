@@ -73,6 +73,7 @@ describe("show footprint", () => {
       "/assets/audio/score_sound.ogg",
       "/assets/audio/score_sound_total.ogg",
       "/assets/audio/applause.ogg",
+      "/assets/audio/applause_old.ogg",
       "/assets/audio/heartbeat_countdown_ramp.ogg",
     ]);
     const source = readFileSync(resolve(root, "src/fx/audio.js"), "utf8");

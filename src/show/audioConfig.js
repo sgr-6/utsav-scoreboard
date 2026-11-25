@@ -24,8 +24,29 @@ export function normalizeSpeakerProfileId(value) {
   return SPEAKER_PROFILE_IDS.includes(value) ? value : "standard";
 }
 
+/* Applause (owner, 25 Nov 2026): "new" is the supplied `applause new.mpeg` (applause.mp3),
+   "old" the recording it replaced (applause_old.mp3). Speed is the playback rate; slower
+   also lowers the pitch slightly, like a tape slowed down. */
+export const APPLAUSE_TRACKS = [
+  { id: "new", label: "New", cue: "applause" },
+  { id: "old", label: "Old", cue: "applause_old" },
+];
+export const APPLAUSE_SPEEDS = [0.8, 0.9, 1];
+export function normalizeApplauseTrack(value) {
+  return APPLAUSE_TRACKS.some((track) => track.id === value) ? value : "new";
+}
+export function normalizeApplauseSpeed(value) {
+  const n = Number(value);
+  return APPLAUSE_SPEEDS.find((speed) => Math.abs(speed - n) < 0.001) ?? 1;
+}
+export function applauseCueName(track) {
+  return APPLAUSE_TRACKS.find((item) => item.id === normalizeApplauseTrack(track)).cue;
+}
+
 export function normalizeAudioConfigPatch(config, patch = {}) {
   if (patch.speakerProfile !== undefined) config.speakerProfile = normalizeSpeakerProfileId(patch.speakerProfile);
+  if (patch.applauseTrack !== undefined) config.applauseTrack = normalizeApplauseTrack(patch.applauseTrack);
+  if (patch.applauseSpeed !== undefined) config.applauseSpeed = normalizeApplauseSpeed(patch.applauseSpeed);
   for (const [key, fallback] of Object.entries(AUDIO_VOLUME_DEFAULTS)) {
     if (patch[key] === undefined) continue;
     const value = Number(patch[key]);

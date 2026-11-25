@@ -23,7 +23,7 @@ import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { phoneAddresses } from "../src/show/network.js";
-import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
+import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
 
@@ -131,6 +131,8 @@ function normalizeConfig(base, current) {
   config.brandLines = normalizeBrandLines(current?.brandLines);
   config.heartbeatFocus = Boolean(current?.heartbeatFocus);
   config.speakerProfile = normalizeSpeakerProfileId(config.speakerProfile);
+  config.applauseTrack = normalizeApplauseTrack(config.applauseTrack);
+  config.applauseSpeed = normalizeApplauseSpeed(config.applauseSpeed);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
   // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.
   delete config.countdownVideos;

@@ -390,6 +390,15 @@ describe("rehearsal backend", () => {
     expect(view.config.unknownKey).toBeUndefined();
     expect(view.config).not.toHaveProperty("countdownMode");
 
+    // Applause recording and speed: only the offered choices are stored.
+    expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
+    await backend.updateConfig({ applauseTrack: "old", applauseSpeed: 0.9 });
+    await flush();
+    expect(view.config).toMatchObject({ applauseTrack: "old", applauseSpeed: 0.9 });
+    await backend.updateConfig({ applauseTrack: "older", applauseSpeed: 2 });
+    await flush();
+    expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
+
     // Per-category countdown films are retired: the old setting is ignored, not stored.
     await backend.updateConfig({ countdownVideos: { "folk-dance": { video: "countdown", volume: 0.6 } } });
     await flush();

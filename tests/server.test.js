@@ -571,6 +571,15 @@ describe("show server totals", () => {
     });
     expect(view.config).not.toHaveProperty("spotlight");
 
+    // Applause recording and speed: only the offered choices are stored.
+    expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
+    await request("/api/config", { config: { applauseTrack: "old", applauseSpeed: 0.8 } });
+    view = await request("/api/bootstrap");
+    expect(view.config).toMatchObject({ applauseTrack: "old", applauseSpeed: 0.8 });
+    await request("/api/config", { config: { applauseTrack: "older", applauseSpeed: "fast" } });
+    view = await request("/api/bootstrap");
+    expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
+
     // Per-category countdown films are retired: the old setting is dropped, never stored.
     await request("/api/config", {
       config: { countdownVideos: { "folk-dance": { video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 } } },

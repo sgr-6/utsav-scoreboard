@@ -7,7 +7,7 @@
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
 import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
 import { CEILING } from "./stageLimiter.js";
-import { HEARTBEAT_FOCUS_LEVEL } from "../show/audioConfig.js";
+import { HEARTBEAT_FOCUS_LEVEL, APPLAUSE_TRACKS, applauseCueName, normalizeApplauseTrack, normalizeApplauseSpeed } from "../show/audioConfig.js";
 import limiterUrl from "./stageLimiter.js?url";
 
 /* Cue envelopes: a click-free start, and a smooth end for a cue that is cut short. */
@@ -64,6 +64,8 @@ class SoundEffects {
     this.bangMuted = false;
     this.applauseVolume = 1;
     this.applauseMuted = false;
+    this.applauseTrack = "new";
+    this.applauseSpeed = 1;
     this.heartbeatVolume = 1;
     this.countdownVideoVolume = 1;
     this.cueBuffers = new Map();
@@ -233,6 +235,8 @@ class SoundEffects {
     if (config.bangMuted !== undefined) this.bangMuted = Boolean(config.bangMuted);
     if (config.applauseVolume !== undefined) this.applauseVolume = clamp(config.applauseVolume, this.applauseVolume);
     if (config.applauseMuted !== undefined) this.applauseMuted = Boolean(config.applauseMuted);
+    if (config.applauseTrack !== undefined) this.applauseTrack = normalizeApplauseTrack(config.applauseTrack);
+    if (config.applauseSpeed !== undefined) this.applauseSpeed = normalizeApplauseSpeed(config.applauseSpeed);
     if (config.heartbeatVolume !== undefined) this.heartbeatVolume = clamp(config.heartbeatVolume, this.heartbeatVolume);
     if (config.countdownVideoVolume !== undefined) this.countdownVideoVolume = clamp(config.countdownVideoVolume, this.countdownVideoVolume);
     if (config.speakerProfile !== undefined) this.setSpeakerProfile(config.speakerProfile);
@@ -241,8 +245,14 @@ class SoundEffects {
     this.applyVideoVolume();
   }
 
+  /** The applause recording the operator picked (new or old). */
+  applauseCue() {
+    return applauseCueName(this.applauseTrack);
+  }
+
   preloadCues() {
-    for (const name of ["reveal_bang", "reveal_bang_final", "score_sound", "score_sound_total", "applause", "heartbeat_countdown_ramp"]) {
+    const applause = APPLAUSE_TRACKS.map((track) => track.cue);
+    for (const name of ["reveal_bang", "reveal_bang_final", "score_sound", "score_sound_total", ...applause, "heartbeat_countdown_ramp"]) {
       this.loadCue(name);
     }
   }
@@ -285,7 +295,7 @@ class SoundEffects {
     const sampleRate = buffer.sampleRate || this.ctx.sampleRate;
 
     let trimStart = 0;
-    if (name === "applause") {
+    if (name.startsWith("applause")) {
       const silence = 0.004;
       let firstSound = -1;
       for (let i = 0; i < length && firstSound < 0; i++) {
@@ -316,7 +326,7 @@ class SoundEffects {
     return out;
   }
 
-  playCueTo(busName, name, { volume = 1, offset = 0, duration = 0, isCurrent = () => true } = {}) {
+  playCueTo(busName, name, { volume = 1, offset = 0, duration = 0, rate = 1, isCurrent = () => true } = {}) {
     if (!this.ctx) return Promise.resolve(null);
     const buses = this.ensureCueBuses();
     const bus = buses && buses[busName];
@@ -325,7 +335,7 @@ class SoundEffects {
       if (!buffer || !isCurrent()) return null;
       const source = this.ctx.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = 1;
+      source.playbackRate.value = rate > 0 ? rate : 1;
       source.detune.value = 0;
       const gain = this.ctx.createGain();
       const now = this.ctx.currentTime;
@@ -346,7 +356,7 @@ class SoundEffects {
       if (duration > 0) source.start(now, start, duration);
       else source.start(now, start);
       source.onended = () => { try { gain.disconnect(); } catch {} };
-      return { source, gain, level };
+      return { source, gain, level, rate: source.playbackRate.value };
     });
   }
 
@@ -396,7 +406,7 @@ class SoundEffects {
     this.stopApplause(0.05);
     const token = this.applauseToken;
 
-    this.loadCue("applause").then((buffer) => {
+    this.loadCue(this.applauseCue()).then((buffer) => {
       if (token !== this.applauseToken || !this.ctx || this.applauseMuted || this.applauseVolume <= 0) return;
       if (!buffer) {
         this.playSynthApplause(token);
@@ -407,7 +417,7 @@ class SoundEffects {
       const bus = this.ensureCueBuses().applause;
       const source = this.ctx.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = 1;
+      source.playbackRate.value = this.applauseSpeed;
       source.detune.value = 0;
       const gain = this.ctx.createGain();
       const now = this.ctx.currentTime;
