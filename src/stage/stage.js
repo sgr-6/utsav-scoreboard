@@ -24,7 +24,7 @@ import { cinematicAsset, renderCinematicIntro } from "./cinematic.js";
 import { STICKER_THEMES, loadStickerManifest, renderIntroStickers } from "./stickers.js";
 import { mountCountdown } from "../show/countdown.js";
 import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
-import { DIP, planDip } from "./introDip.js";
+import { CROSSFADE, planCrossfade } from "./introCrossfade.js";
 import { stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
 import { BRAND_LINES, normalizeBrandLines } from "../show/brandLines.js";
 import { music } from "../fx/music.js";
@@ -169,11 +169,7 @@ export function createStage({ root, backend, fx, sound }) {
   lightsCanvas.className = "stage-rising-lights";
   lightsCanvas.setAttribute("aria-hidden", "true");
   let risingLights = null;
-  // The intro -> countdown dip to black (introDip.js): one black layer above everything.
-  const dipLayer = document.createElement("div");
-  dipLayer.className = "stage-dip";
-  dipLayer.setAttribute("aria-hidden", "true");
-  layers.append(scene, frame, filmLayer, stickerLayer, lightsCanvas, dipLayer);
+  layers.append(scene, frame, filmLayer, stickerLayer, lightsCanvas);
   root.appendChild(layers);
 
   /* ------------------------------------------------------------ sparkles */
@@ -289,101 +285,101 @@ export function createStage({ root, backend, fx, sound }) {
     if (view.showState.paused) countdown.setPaused(true);
   }
 
-  /* ------------------------------------------- intro -> countdown dip to black */
+  /* ------------------------------------------- intro -> countdown crossfade */
 
-  let dip = null;            // the planned Auto Show dip: { switchAt, timers, preroll, ready }
-  let dipAnimation = null;
-  let dipTarget = 0;
-  let dipFadeEndsAt = 0;
-  let manualDipTimer = null;
-  let manualDipDone = false;
+  // The prepared countdown: { switchAt, timers, preroll, ready, ok, faded, cancelled }.
+  let cross = null;
+  let manualCross = null;    // a manual Next's crossfade in progress (the same object)
+  let manualCrossDone = false;
 
-  /* Where the black layer is now. Once a fade's time is up it is at its target by the clock,
-     even if the screen was not drawing frames meanwhile (a covered window freezes animations),
-     so the next fade always starts from the right place. */
-  function dipOpacityNow() {
-    if (!dipAnimation || Date.now() >= dipFadeEndsAt) return dipTarget;
-    return typeof getComputedStyle === "function" ? Number(getComputedStyle(dipLayer).opacity) || 0 : dipTarget;
+  /* Where the countdown stands on the server's clock. */
+  function countdownTiming() {
+    const startedAt = view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now();
+    const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null;
+    const durationMs = Number(view.showState.countdownDurationMs)
+      || (view.showState.autoShow ? sequenceTimings(view.config.sequenceSeconds).countdownMs : COUNTDOWN_DURATION_MS);
+    return { startedAt, pausedAt, durationMs };
   }
 
-  function fadeDip(to, ms, easing) {
-    if (to === dipTarget && !dipAnimation) return;
-    const from = dipOpacityNow();
-    dipAnimation?.cancel();
-    dipAnimation = null;
-    dipTarget = to;
-    dipLayer.style.opacity = String(to);
-    if (!(ms > 0) || typeof dipLayer.animate !== "function" || from === to) return;
-    const animation = dipLayer.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing });
-    dipAnimation = animation;
-    dipFadeEndsAt = Date.now() + ms;
-    animation.onfinish = () => { if (dipAnimation === animation) dipAnimation = null; };
+  /* The countdown on its own opaque layer above the intro, transparent until it fades in. */
+  function prepareCountdown(current, startOptions) {
+    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
+    player.fadeTo?.(0);
+    current.preroll = player;
+    current.ready = Promise.resolve()
+      .then(() => player.start(startOptions))
+      .catch(() => false)
+      .then((ok) => { current.ok = Boolean(ok); return current.ok; });
   }
 
-  function cancelDip({ restore = true } = {}) {
-    if (!dip) return;
-    for (const timer of dip.timers) clearTimeout(timer);
-    if (dip.preroll) dip.preroll.destroy();
-    dip = null;
-    if (restore) {
-      fadeDip(0, 300, DIP.inEasing);
-      music.setTransitionHold?.(false, 0.4);
+  /* Fade the prepared countdown in over the intro: a crossfade, never through black. */
+  function fadeInPrepared(current, ms) {
+    if (current.cancelled || current.faded || !current.preroll) return;
+    current.faded = true;
+    current.preroll.fadeTo?.(1, Math.max(CROSSFADE.minFadeMs, ms), CROSSFADE.easing);
+  }
+
+  function cancelCrossfade({ restore = true } = {}) {
+    if (!cross) return;
+    const current = cross;
+    cross = null;
+    current.cancelled = true;
+    for (const timer of current.timers) clearTimeout(timer);
+    if (current.preroll) {
+      // Back to the intro: a countdown already fading in fades away over it again.
+      if (restore && current.faded && typeof current.preroll.abort === "function") current.preroll.abort();
+      else current.preroll.destroy();
     }
+    if (restore) music.setTransitionHold?.(false, 0.4);
   }
 
-  /* Plan (or re-plan, after a pause) the dip for the intro that is on screen. Idempotent: it
-     only acts when the Auto Show's intro deadline changes. */
-  function syncDip() {
+  /* Plan (or re-plan, after a pause) the crossfade for the intro that is on screen.
+     Idempotent: it only acts when the Auto Show's intro deadline changes. */
+  function syncCrossfade() {
     if (!view) return;
     const phase = view.showState.phase;
     // A prepared countdown is handed over by startCountdown() in this same render.
-    if (phase === PHASE.SCORE_COUNTDOWN && dip?.preroll) return;
+    if (phase === PHASE.SCORE_COUNTDOWN && cross?.preroll) return;
     const auto = view.showState.autoShow;
     const wanted = phase === PHASE.INTRO && auto && auto.pausedAt == null && !isPaused() && Number(auto.deadlineAt) > 0;
     if (!wanted) {
-      cancelDip();
+      cancelCrossfade();
       return;
     }
     const switchAt = Number(auto.deadlineAt) + serverSkew;
     // The clock offset is re-measured on every update, so a few ms of jitter is the same plan.
-    if (dip && Math.abs(dip.switchAt - switchAt) < 250) return;
-    cancelDip({ restore: Boolean(dip) });
-    const plan = planDip(switchAt - Date.now());
+    if (cross && Math.abs(cross.switchAt - switchAt) < 250) return;
+    cancelCrossfade({ restore: Boolean(cross) });
+    const plan = planCrossfade(switchAt - Date.now());
     if (!plan) return;
-    const current = { switchAt, timers: [], preroll: null, ready: null };
-    dip = current;
-    const at = (offset, fn) => current.timers.push(setTimeout(() => { if (dip === current) fn(); }, Math.max(0, offset)));
-    at(plan.outAt, () => {
-      fadeDip(1, plan.outMs, DIP.outEasing);
-      music.setTransitionHold?.(true, plan.outMs / 1000);
+    const current = { switchAt, timers: [], preroll: null, ready: null, ok: null, faded: false, cancelled: false };
+    cross = current;
+    const at = (offset, fn) => current.timers.push(setTimeout(() => { if (cross === current) fn(); }, Math.max(0, offset)));
+    // Prepared early and invisible, still showing a calm first number.
+    at(plan.prepareAt, () => {
+      prepareCountdown(current, { startedAt: switchAt, durationMs: sequenceTimings(view.config.sequenceSeconds).countdownMs });
     });
-    // Black: prepare the countdown behind it, still showing a calm first number.
-    at(plan.blackAt, () => {
-      const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
-      current.preroll = player;
-      current.ready = player
-        .start({ startedAt: switchAt, durationMs: sequenceTimings(view.config.sequenceSeconds).countdownMs })
-        .catch(() => false);
-    });
-    at(plan.inAt, () => {
+    // The countdown fades in over the intro, landing on the switch; the intro music fades with it.
+    at(plan.fadeAt, () => {
+      music.setTransitionHold?.(true, plan.fadeMs / 1000);
       Promise.resolve(current.ready).then((ok) => {
-        if (dip !== current || !ok) return; // not drawn: stay black until the switch
-        fadeDip(0, Math.max(150, Math.min(plan.inMs, switchAt - Date.now())), DIP.inEasing);
+        if (ok) fadeInPrepared(current, Math.min(plan.fadeMs, switchAt - Date.now()));
       });
     });
   }
 
   /** The prepared countdown, if it is for this countdown start (otherwise it is dropped). */
   function takePreroll(startedAt) {
-    const prepared = dip?.preroll;
-    const planned = dip?.switchAt;
-    if (!prepared || Math.abs(planned - startedAt) > 1500 || !prepared.isActive()) {
-      cancelDip({ restore: false });
+    const current = cross;
+    const prepared = current?.preroll;
+    if (!prepared || Math.abs(current.switchAt - startedAt) > 1500 || !prepared.isActive() || current.ok === false) {
+      cancelCrossfade({ restore: false });
       return null;
     }
-    for (const timer of dip.timers) clearTimeout(timer);
-    dip = null;
-    if (dipTarget !== 0) fadeDip(0, DIP.manualInMs, DIP.inEasing);
+    for (const timer of current.timers) clearTimeout(timer);
+    cross = null;
+    // Not drawn in time for its planned fade: it fades in as soon as it is.
+    Promise.resolve(current.ready).then((ok) => { if (ok) fadeInPrepared(current, CROSSFADE.lateMs); });
     return prepared;
   }
 
@@ -392,14 +388,11 @@ export function createStage({ root, backend, fx, sound }) {
      own first lub-dub, saved once as /assets/audio/heartbeat_beat.wav (24 Nov 2026) so the
      films themselves are no longer needed. The plain countdown is only a fallback. */
   function startCountdown() {
-    const startedAt = view.showState.countdownStartedAt ? Number(view.showState.countdownStartedAt) + serverSkew : Date.now();
-    const pausedAt = view.showState.countdownPausedAt ? Number(view.showState.countdownPausedAt) + serverSkew : null;
-    const durationMs = Number(view.showState.countdownDurationMs)
-      || (view.showState.autoShow ? sequenceTimings(view.config.sequenceSeconds).countdownMs : COUNTDOWN_DURATION_MS);
+    const { startedAt, pausedAt, durationMs } = countdownTiming();
     music.setTransitionHold?.(false, 0);
     const prepared = takePreroll(startedAt);
     if (prepared) {
-      // Already on screen from the dip: snap to the server's exact start.
+      // Already on screen from the crossfade: snap to the server's exact start.
       film = prepared;
       prepared.retime(startedAt, durationMs);
       if (isPaused()) prepared.setPaused(true);
@@ -1075,7 +1068,7 @@ export function createStage({ root, backend, fx, sound }) {
     const entry = activeEntry();
     const pack = packForActive();
     const eventType = entry ? view.eventTypes.find((t) => t.id === entry.eventTypeId) : null;
-    syncDip();
+    syncCrossfade();
     // Each theme has its own font choice (stageFonts.js): Bevan, or the theme's own lettering.
     const stageFont = stageFontFor(view.config, entry ? entry.eventTypeId : null);
     layers.dataset.typography = stageFont === "theme" ? "cinematic" : "bevan";
@@ -1131,21 +1124,42 @@ export function createStage({ root, backend, fx, sound }) {
       return;
     }
 
-    // A manual Next from the intro (no Auto Show deadline to plan ahead): keep the intro on
-    // screen while it fades to black, then build the countdown under the black and fade in.
-    if (structural && phase === PHASE.SCORE_COUNTDOWN && lastRendered.phase === PHASE.INTRO && !dip?.preroll && !manualDipDone) {
-      if (!manualDipTimer) {
-        fadeDip(1, DIP.manualOutMs, DIP.outEasing);
-        music.setTransitionHold?.(true, DIP.manualOutMs / 1000);
-        manualDipTimer = setTimeout(() => {
-          manualDipTimer = null;
+    // A manual Next from the intro (no Auto Show deadline to plan ahead), or an Auto Show
+    // countdown whose planned fade had not started by the switch (a slowed-down page): keep the
+    // intro on screen and crossfade the countdown in over it (on the server's clock); only once
+    // the countdown covers it is the intro replaced underneath.
+    const enteringCountdown = structural && phase === PHASE.SCORE_COUNTDOWN && lastRendered.phase === PHASE.INTRO && !manualCrossDone;
+    if (enteringCountdown && (manualCross || !cross?.preroll || !cross.faded)) {
+      if (!manualCross) {
+        const { startedAt, pausedAt, durationMs } = countdownTiming();
+        let current = cross;
+        if (current?.preroll && Math.abs(current.switchAt - startedAt) <= 1500 && current.ok !== false && current.preroll.isActive()) {
+          // The prepared Auto Show countdown: its own fade timer is replaced by this one.
+          for (const timer of current.timers) clearTimeout(timer);
+          current.timers = [];
+        } else {
+          cancelCrossfade({ restore: false });
+          current = { switchAt: startedAt, timers: [], preroll: null, ready: null, ok: null, faded: false, cancelled: false };
+          cross = current;
+          prepareCountdown(current, { startedAt, durationMs, paused: isPaused(), pausedAt });
+        }
+        manualCross = current;
+        music.setTransitionHold?.(true, CROSSFADE.manualMs / 1000);
+        const finish = () => {
+          if (manualCross !== current) return;
+          manualCross = null;
+          clearTimeout(current.safety);
           if (destroyed) return;
-          manualDipDone = true;
-          try { render(); } finally { manualDipDone = false; }
+          manualCrossDone = true;
+          try { render(); } finally { manualCrossDone = false; }
           // The countdown keeps music silent; if the show moved elsewhere meanwhile, it returns.
           music.setTransitionHold?.(false, 0.4);
-          fadeDip(0, DIP.manualInMs, DIP.inEasing);
-        }, DIP.manualOutMs);
+        };
+        current.ready.then((ok) => {
+          if (ok) fadeInPrepared(current, CROSSFADE.manualMs);
+          current.timers.push(setTimeout(finish, ok ? CROSSFADE.manualMs : 0));
+        });
+        current.safety = setTimeout(finish, CROSSFADE.manualMs + 1500); // never stuck on the intro
       }
       return;
     }
@@ -1330,8 +1344,9 @@ export function createStage({ root, backend, fx, sound }) {
       document.removeEventListener("visibilitychange", onVisibility);
       clearRevealTimers();
       stopStageCues();
-      cancelDip({ restore: false });
-      clearTimeout(manualDipTimer);
+      if (manualCross) clearTimeout(manualCross.safety);
+      manualCross = null;
+      cancelCrossfade({ restore: false });
       if (countdown) countdown.destroy();
       if (film) film.destroy();
       if (offPreview) offPreview();

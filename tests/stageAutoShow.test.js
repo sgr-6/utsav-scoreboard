@@ -19,7 +19,7 @@ vi.mock("../src/show/musicLibrary.js", async (importOriginal) => ({
 }));
 vi.mock("../src/stage/countdownScene.js", () => ({
   loadCueHeartbeat: vi.fn(async () => null),
-  createCountdownScene: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), destroy: vi.fn(), retryPlayback: vi.fn(), retime: vi.fn(), isActive: vi.fn(() => true) })),
+  createCountdownScene: vi.fn(() => ({ start: vi.fn(async () => true), setPaused: vi.fn(), reveal: vi.fn(), abort: vi.fn(), fadeTo: vi.fn(), destroy: vi.fn(), retryPlayback: vi.fn(), retime: vi.fn(), isActive: vi.fn(() => true) })),
 }));
 
 // Focused stage-host double; no browser/server, external assets or DOM dependency.
@@ -522,7 +522,7 @@ describe("stage-only Auto Show", () => {
 describe("persistent intro stickers", () => {
   it("loads each supported manifest once and keeps the scene/frame/film/sticker hosts in order", async () => {
     setup(); await flush();
-    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers", "stage-rising-lights", "stage-dip"]);
+    expect(layers.children.map((child) => child.className)).toEqual(["stage-scene", "stage-frame", "stage-film-host", "intro-stickers", "stage-rising-lights"]);
     const hosts = [...layers.children];
     const stickers = hosts[3];
     expect(stickers.attributes["aria-hidden"]).toBe("true");
@@ -832,7 +832,7 @@ describe("local presentation clock", () => {
 
 });
 
-describe("intro -> countdown dip to black", () => {
+describe("intro -> countdown crossfade", () => {
   const introAt = 1000000;
   const deadline = introAt + 6000;
   function autoIntro(extra = {}) {
@@ -847,91 +847,124 @@ describe("intro -> countdown dip to black", () => {
     next.showState.countdownDurationMs = 7000;
     return next;
   }
-  const dipLayer = () => layers.children.find((child) => child.className === "stage-dip");
+  const scenes = () => vi.mocked(createCountdownScene).mock.results.map((result) => result.value);
+  const easing = "cubic-bezier(0.4, 0, 0.2, 1)";
 
-  it("fades out, holds black and fades the prepared countdown in before the Auto Show switch", async () => {
+  it("has no black or white layer on the stage", async () => {
     setup(); await flush();
-    const dip = dipLayer();
-    const fades = vi.spyOn(dip, "animate");
+    expect(layers.children.some((child) => /dip|flash|white|black/.test(child.className))).toBe(false);
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    expect(css).not.toContain(".stage-dip");
+    // The countdown's last frame dissolves into the score as it is: no white bloom painted over it.
+    const scene = readFileSync(new URL("../src/stage/countdownScene.js", import.meta.url), "utf8");
+    expect(scene).not.toMatch(/bloomSec|rgba\(255, 246, 220/);
+  });
+
+  it("prepares the countdown invisibly, then crossfades it in over the intro to land on the Auto Show switch", async () => {
+    setup(); await flush();
     emit(autoIntro());
 
-    await vi.advanceTimersByTimeAsync(6000 - 1550 - 1);
-    expect(fades).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "cubic-bezier(0, 0, 0.2, 1)" });
-    expect(music.setTransitionHold).toHaveBeenLastCalledWith(true, 0.7);
+    await vi.advanceTimersByTimeAsync(6000 - 1600 - 1);
     expect(createCountdownScene).not.toHaveBeenCalled();
-
-    // Black: the countdown is prepared behind it, for the switch time, not started early.
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(1);
     expect(createCountdownScene).toHaveBeenCalledTimes(1);
-    const prepared = vi.mocked(createCountdownScene).mock.results[0].value;
+    const [prepared] = scenes();
+    // Prepared for the switch time, transparent: the intro stays fully on screen.
     expect(prepared.start).toHaveBeenCalledWith({ startedAt: deadline, durationMs: 7000 });
+    expect(prepared.fadeTo).toHaveBeenLastCalledWith(0);
+    expect(layers.dataset.phase).toBe(PHASE.INTRO);
 
-    await vi.advanceTimersByTimeAsync(150);
+    await vi.advanceTimersByTimeAsync(600);
     await flush();
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 700, easing: "cubic-bezier(0.4, 0, 1, 1)" });
-    expect(dip.style.opacity).toBe("0");
+    expect(prepared.fadeTo).toHaveBeenLastCalledWith(1, 1000, easing);
+    expect(music.setTransitionHold).toHaveBeenLastCalledWith(true, 1);
+    expect(layers.dataset.phase).toBe(PHASE.INTRO); // the intro is still under it, mid-crossfade
 
     // The server switches (a few ms late): the same scene carries on, snapped to its clock.
-    await vi.advanceTimersByTimeAsync(712);
+    await vi.advanceTimersByTimeAsync(1012);
     emit(autoCountdown(deadline + 12));
+    await flush();
     expect(createCountdownScene).toHaveBeenCalledTimes(1);
     expect(prepared.retime).toHaveBeenCalledWith(deadline + 12, 7000);
     expect(prepared.destroy).not.toHaveBeenCalled();
+    expect(prepared.fadeTo).toHaveBeenCalledTimes(2); // no second fade once it is in
     expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
     expect(music.setTransitionHold).toHaveBeenLastCalledWith(false, 0);
   });
 
-  it("cancels the dip when the Auto Show is paused, and plans it again from the new deadline", async () => {
+  it("fades a countdown back out over the intro when the Auto Show is paused, and plans again from the new deadline", async () => {
     setup(); await flush();
-    const dip = dipLayer();
-    const fades = vi.spyOn(dip, "animate");
     emit(autoIntro());
-    await vi.advanceTimersByTimeAsync(6000 - 850 + 1); // past black: countdown prepared
-    const prepared = vi.mocked(createCountdownScene).mock.results[0].value;
+    await vi.advanceTimersByTimeAsync(6000 - 1000 + 100); // mid-crossfade
+    await flush();
+    const [prepared] = scenes();
+    expect(prepared.fadeTo).toHaveBeenLastCalledWith(1, expect.any(Number), easing);
 
     emit(autoIntro({ pausedAt: now() }));
-    expect(prepared.destroy).toHaveBeenCalled();
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+    expect(prepared.abort).toHaveBeenCalled();   // fades away over the intro, no black
+    expect(prepared.destroy).not.toHaveBeenCalled();
     expect(music.setTransitionHold).toHaveBeenLastCalledWith(false, 0.4);
 
-    // Resumed with 3 s left: a fresh dip ends exactly on the new deadline.
-    fades.mockClear();
+    // Resumed with 3 s left: a fresh crossfade ends exactly on the new deadline.
     const resumedDeadline = now() + 3000;
     emit(autoIntro({ deadlineAt: resumedDeadline }));
-    await vi.advanceTimersByTimeAsync(3000 - 1550);
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], expect.objectContaining({ duration: 700 }));
+    await vi.advanceTimersByTimeAsync(3000 - 1000);
+    await flush();
+    expect(createCountdownScene).toHaveBeenCalledTimes(2);
+    expect(scenes()[1].fadeTo).toHaveBeenLastCalledWith(1, 1000, easing);
   });
 
-  it("fades a manual Next to black first, then builds the countdown under it and fades in", async () => {
+  it("crossfades a manual Next: the countdown fades in over the intro, which is replaced only once covered", async () => {
     setup(); await flush();
-    const dip = dipLayer();
-    const fades = vi.spyOn(dip, "animate");
     emit(view(PHASE.INTRO, { auto: false }));
     const countdown = view(PHASE.SCORE_COUNTDOWN, { auto: false });
     countdown.showState.countdownStartedAt = now();
     emit(countdown);
+    await flush();
 
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "cubic-bezier(0, 0, 0.2, 1)" });
-    expect(layers.dataset.phase).toBe(PHASE.INTRO); // the intro stays on screen while it fades
-    expect(createCountdownScene).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(250);
-    expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
     expect(createCountdownScene).toHaveBeenCalledTimes(1);
-    // Still on the server's clock: started from the original countdown start.
-    expect(vi.mocked(createCountdownScene).mock.results[0].value.start).toHaveBeenCalledWith(expect.objectContaining({ startedAt: countdown.showState.countdownStartedAt }));
-    expect(fades).toHaveBeenLastCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+    const [player] = scenes();
+    // On the server's clock from the press, and fading in over the intro that is still there.
+    expect(player.start).toHaveBeenCalledWith(expect.objectContaining({ startedAt: countdown.showState.countdownStartedAt }));
+    expect(player.fadeTo).toHaveBeenLastCalledWith(1, 600, easing);
+    expect(layers.dataset.phase).toBe(PHASE.INTRO);
+
+    emit(countdown); // a repeat update mid-crossfade does not cut it short
+    expect(layers.dataset.phase).toBe(PHASE.INTRO);
+
+    await vi.advanceTimersByTimeAsync(600);
+    expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
+    expect(createCountdownScene).toHaveBeenCalledTimes(1); // the same countdown carries on
+    expect(player.destroy).not.toHaveBeenCalled();
   });
 
-  it("plans no early dip when the stage joins too late in the intro", async () => {
+  it("still crossfades over the intro when the switch comes before the planned fade (a slowed page)", async () => {
     setup(); await flush();
-    const fades = vi.spyOn(dipLayer(), "animate");
-    vi.setSystemTime(deadline - 500);
     emit(autoIntro());
-    await vi.advanceTimersByTimeAsync(499);
-    expect(fades).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(6000 - 1600 + 100); // prepared, not yet fading
+    await flush();
+    const [prepared] = scenes();
+    expect(prepared.fadeTo).toHaveBeenLastCalledWith(0);
+
+    emit(autoCountdown(deadline));
+    await flush();
+    expect(layers.dataset.phase).toBe(PHASE.INTRO);       // the intro stays under the fade
+    expect(prepared.fadeTo).toHaveBeenLastCalledWith(1, 600, easing);
+
+    await vi.advanceTimersByTimeAsync(600);
+    expect(layers.dataset.phase).toBe(PHASE.SCORE_COUNTDOWN);
+    expect(createCountdownScene).toHaveBeenCalledTimes(1);  // the prepared one carries on
+    expect(prepared.retime).toHaveBeenCalledWith(deadline, 7000);
+    expect(prepared.fadeTo).toHaveBeenCalledTimes(2);       // the planned fade never doubles it
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(prepared.fadeTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("plans no early crossfade when the stage joins too late in the intro", async () => {
+    setup(); await flush();
+    vi.setSystemTime(deadline - 300);
+    emit(autoIntro());
+    await vi.advanceTimersByTimeAsync(299);
     expect(createCountdownScene).not.toHaveBeenCalled();
   });
 });

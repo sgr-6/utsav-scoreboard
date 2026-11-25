@@ -24,11 +24,10 @@ export function sceneThemeFor(pack) {
 }
 
 export const SCENE_TIMING = {
-  revealDissolveMs: 650,  // the final flash dissolves into the score screen (no hard cut)
+  revealDissolveMs: 650,  // the last frame dissolves straight into the score screen (no flash, no cut)
   beatFadeSec: 0.06,      // a heartbeat cut short (stop, abort) fades instead of clicking
   dubSec: 0.3,            // the heartbeat's lub-dub spacing (the film's own beat)
   rippleLifeSec: 1.7,     // how long a ripple travels outward before it fades
-  bloomSec: 0.28,         // the final flash into the bang
 };
 
 /** Where the countdown is, from seconds since it started. One beat per whole second. */
@@ -590,9 +589,9 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
   let stopping = false;
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  // Signed: negative while the scene is prepared ahead of its start (the stage's dip to
-  // black from the intro), so the first beat is scheduled for the real start, not now.
-  let holdFinal = false;    // revealing: keep drawing the countdown's last frame (the full flash)
+  // Signed: negative while the scene is prepared ahead of its start (the stage's crossfade
+  // from the intro), so the first beat is scheduled for the real start, not now.
+  let holdFinal = false;    // revealing: keep drawing the countdown's last frame
   const rawElapsedSec = () => {
     if (holdFinal) return totalSec;
     const at = paused && pausedAt ? pausedAt : Date.now();
@@ -847,12 +846,8 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     design.digit(g, String(state.digit), 300 * s, palette, pulse, digitFamily);
     g.restore();
 
-    // A short flash into the bang as the countdown ends.
-    if (state.remaining < SCENE_TIMING.bloomSec) {
-      const k = 1 - state.remaining / SCENE_TIMING.bloomSec;
-      g.fillStyle = `rgba(255, 246, 220, ${0.75 * k * k})`;
-      g.fillRect(0, 0, w, h);
-    }
+    // No flash at the end (owner, 25 Nov 2026: no black or white screens): the last frame
+    // dissolves straight into the score screen.
 
     applyLevel();
     if (!paused && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(draw);
@@ -919,8 +914,8 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       return true;
     },
 
-    /* The countdown ends: hold its last frame (the flash at full) and dissolve it into the
-       score screen, which fades in underneath. The stage's bang marks the moment. */
+    /* The countdown ends: hold its last frame and dissolve it into the score screen, which
+       is already in place underneath. The stage's bang marks the moment. */
     reveal() {
       if (finished || revealed) return;
       revealed = true;
@@ -937,6 +932,18 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       void layer.offsetWidth; // start the transition from the drawn frame
       layer.style.opacity = "0";
       setTimeout(() => { if (!finished) teardown(); }, SCENE_TIMING.revealDissolveMs + 60);
+    },
+
+    /** Fade the whole countdown layer (the stage's crossfade from the intro). */
+    fadeTo(opacity, ms = 0, easing = "ease") {
+      if (finished || revealed || stopping) return;
+      if (ms > 0 && !layer.hidden) {
+        layer.style.transition = `opacity ${ms}ms ${easing}`;
+        void layer.offsetWidth; // start from the opacity on screen now
+      } else {
+        layer.style.transition = "none";
+      }
+      layer.style.opacity = String(opacity);
     },
 
     /** Keep a stage element (the team rail) on this layer so it dissolves with the picture. */

@@ -893,8 +893,6 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 
 /* theme countdown film (stage) */
 .stage-film-host { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
-/* Intro -> countdown dip to black (introDip.js): above the countdown, its rail and the frame. */
-.stage-dip { position: absolute; inset: 0; z-index: 80; background: #000; opacity: 0; pointer-events: none; will-change: opacity; }
 .stage-film { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
 .stage-film[hidden] { display: none; }
 /* 16:9 content letterboxed on black; never cropped. Kept inside a small safe
