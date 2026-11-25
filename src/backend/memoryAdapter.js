@@ -15,6 +15,7 @@ import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, SPEAKER_PROFILE_I
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
 import { isStageFont, normalizeStageFonts } from "../show/stageFonts.js";
+import { normalizeBrandLines, brandLinesError } from "../show/brandLines.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../show/musicLibrary.js";
 
 const REHEARSAL_PINS = { operator: "0000", scorer: "1111" };
@@ -38,6 +39,7 @@ function seedState() {
     metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
     stageFonts: normalizeStageFonts(fresh.config.stageFonts),
     revealFestCaption: fresh.config.revealFestCaption !== false,
+    brandLines: normalizeBrandLines(fresh.config.brandLines),
     heartbeatFocus: Boolean(fresh.config.heartbeatFocus),
     speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
@@ -362,6 +364,9 @@ export function createMemoryAdapter() {
       if (Object.hasOwn(patch || {}, "revealFestCaption") && typeof patch.revealFestCaption !== "boolean") {
         return fail("The score screen caption setting must be on or off.");
       }
+      if (Object.hasOwn(patch || {}, "brandLines") && brandLinesError(patch.brandLines)) {
+        return fail(brandLinesError(patch.brandLines));
+      }
       if (Object.hasOwn(patch || {}, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
         return fail(`Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
       }
@@ -378,6 +383,7 @@ export function createMemoryAdapter() {
       Object.assign(state.config, next);
       state.config.sequenceSeconds = normalizeSequenceSeconds(state.config.sequenceSeconds);
       if (patch.stageFonts !== undefined) state.config.stageFonts = normalizeStageFonts({ ...state.config.stageFonts, ...patch.stageFonts });
+      if (patch.brandLines !== undefined) state.config.brandLines = normalizeBrandLines(patch.brandLines);
       if (patch.themeNames !== undefined) state.config.themeNames = mergeThemeNames(state.config.themeNames, patch.themeNames);
       if (patch.musicLibrary !== undefined) state.config.musicLibrary = mergeMusicLibrary(state.config.musicLibrary, patch.musicLibrary);
       normalizeAudioConfigPatch(state.config, next);

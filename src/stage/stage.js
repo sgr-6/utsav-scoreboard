@@ -26,6 +26,7 @@ import { mountCountdown } from "../show/countdown.js";
 import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
 import { DIP, planDip } from "./introDip.js";
 import { stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
+import { BRAND_LINES, normalizeBrandLines } from "../show/brandLines.js";
 import { music } from "../fx/music.js";
 import { RisingLights } from "../fx/risingLights.js";
 import { normalizeMetroGlitter } from "../theme/metroGlitter.js";
@@ -475,12 +476,14 @@ export function createStage({ root, backend, fx, sound }) {
 
   function brandHeader() {
     const config = view ? view.config : {};
+    const settings = normalizeBrandLines(config.brandLines);
+    const fields = Object.fromEntries(BRAND_LINES.map((line) => [line.id, line.field]));
+    const lines = settings.lines
+      .filter((line) => line.visible && String(config[fields[line.id]] || "").trim())
+      .map((line) => `<div class="stage-brand-${line.id}" style="--bl-size:${line.size / 100}">${escapeHtml(config[fields[line.id]])}</div>`)
+      .join("");
     return `
-      <div class="stage-brand">
-        <div class="stage-brand-primary">${escapeHtml(config.primaryBrand || "")}</div>
-        <div class="stage-brand-fest">${escapeHtml(config.festName || "")}</div>
-        ${config.occasion ? `<div class="stage-brand-occasion">${escapeHtml(config.occasion)}</div>` : ""}
-      </div>`;
+      <div class="stage-brand" style="--bl-gap:${settings.gap / 100}">${lines}</div>`;
   }
 
   /* -------------------------------------------------------------- phases */
@@ -559,7 +562,7 @@ export function createStage({ root, backend, fx, sound }) {
             <path d="M15 9 L21 15 L15 21 L9 15 Z" fill="#ffd23f"/>
           </pattern>
           <path id="scoreTopArc" d="M 98 300 A 202 202 0 1 1 502 300"/>
-          <path id="scoreInnerArc" d="M 154 300 A 146 146 0 1 1 446 300"/>
+          <path id="scoreInnerArc" d="M 162 300 A 138 138 0 1 1 438 300"/>
           <path id="scoreBottomArc" d="M 69 300 A 231 231 0 0 0 531 300"/>
           <g id="scoreStar"><path d="M0 -15 L3.4 -4.7 L14.3 -4.7 L5.5 1.7 L8.8 12 L0 5.6 L-8.8 12 L-5.5 1.7 L-14.3 -4.7 L-3.4 -4.7 Z"/></g>
         </defs>
@@ -581,6 +584,14 @@ export function createStage({ root, backend, fx, sound }) {
       </svg>`;
   }
 
+  /** "Judge 1": Bevan's figures are shorter than its capitals, so the number gets its own
+   *  span, sized up to cap height (owner, 25 Nov 2026). */
+  function judgeLabelHtml(label) {
+    const match = String(label || "").match(/^(.*?)(\s*)(\d+)$/);
+    if (!match) return escapeHtml(label || "");
+    return `${escapeHtml(match[1])}${match[2]}<span class="sr-judge-num">${match[3]}</span>`;
+  }
+
   function renderReveal(entry, eventType, pack) {
     const revealed = view.revealedScores[entry.id];
     const cards = revealed
@@ -590,7 +601,7 @@ export function createStage({ root, backend, fx, sound }) {
             <div class="sr-card">
               <div class="sr-card-face">
                 ${glints(CARD_GLINTS)}
-                <div class="sr-judge">${escapeHtml(score.label)}</div>
+                <div class="sr-judge">${judgeLabelHtml(score.label)}</div>
                 <div class="sr-value" data-final="${score.value}">0</div>
               </div>
             </div>`
@@ -849,7 +860,7 @@ export function createStage({ root, backend, fx, sound }) {
       const card = cards[index];
       if (!card || !big) return;
       if (bigJudge) {
-        bigJudge.textContent = card.querySelector(".sr-judge")?.textContent || "";
+        bigJudge.innerHTML = judgeLabelHtml(card.querySelector(".sr-judge")?.textContent || "");
         bigJudge.style.opacity = "";
       }
       if (bigValue) {
@@ -1083,9 +1094,9 @@ export function createStage({ root, backend, fx, sound }) {
       revealToken: view.showState.revealToken || 0,
       countdownToken: view.showState.countdownToken || 0,
     };
-    const { festName, occasion, primaryBrand, footer, themeNames } = view.config;
+    const { festName, occasion, primaryBrand, footer, themeNames, brandLines } = view.config;
     // The font is part of the content: switching it re-measures the intro title and its plate.
-    const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames }, stageFont });
+    const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames, brandLines }, stageFont });
 
     const structural =
       signature.phase !== lastRendered.phase ||

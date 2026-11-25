@@ -92,9 +92,9 @@ class Element {
       host.children.push(...host.lookup[".intro-sticker"]);
     }
     const valueNode = (value) => { const node = new Element(); node.dataset.final = value; node.textContent = "0"; return node; };
-    const cards = [...html.matchAll(/class="sr-judge">([^<]*)<\/div>\s*<div class="sr-value" data-final="([^"]+)"/g)].map((match) => {
+    const cards = [...html.matchAll(/class="sr-judge">(.*?)<\/div>\s*<div class="sr-value" data-final="([^"]+)"/g)].map((match) => {
       const card = new Element("sr-card");
-      const judge = new Element(); judge.textContent = match[1];
+      const judge = new Element(); judge.textContent = match[1].replace(/<[^>]*>/g, "");
       card.lookup[".sr-judge"] = [judge];
       card.lookup[".sr-value"] = [valueNode(match[2])];
       return card;
@@ -508,7 +508,7 @@ describe("stage-only Auto Show", () => {
     expect(css).toContain("bottom: calc(92px * var(--stage-scale));\n  display: flex; justify-content: center; pointer-events: none;");
     expect(css).toContain(".stage-root[data-phase=\"SCORE_REVEAL\"] .bd-judge-side { opacity: 0; }");
     expect(css).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);");
-    expect(css).toContain("gap: calc(96px * var(--stage-scale)); width: min(calc(1600px * var(--stage-scale)), 100%);");
+    expect(css).toContain("gap: calc(100px * var(--stage-scale)); width: min(calc(1680px * var(--stage-scale)), 100%);");
     expect(css).toContain("animation: totalSlam 0.5s");
     expect(css).toContain(".stage-film-video { width: 100%; height: 100%; object-fit: contain; background: #000; transform: scale(0.92); }");
     expect(css).toContain(".countdown-video { width: 100%; height: 100%; object-fit: contain; transform: scale(0.92); }");
@@ -943,8 +943,8 @@ describe("score screen title block, caption and stage font", () => {
     next.config = { festName: "BGS UTSAV 2026", occasion: "18th Founder's Day", primaryBrand: "BGS & SJB Group of Institutions" };
     emit(next);
     expect(scene.innerHTML).toContain('<div class="reveal-fest-caption">BGS UTSAV 2026</div>');
-    expect(scene.innerHTML).toMatch(/class="reveal-brand">\s*<div class="stage-brand">/);
-    expect(scene.innerHTML).toContain('<div class="stage-brand-primary">BGS &amp; SJB Group of Institutions</div>');
+    expect(scene.innerHTML).toMatch(/class="reveal-brand">\s*<div class="stage-brand"[^>]*>/);
+    expect(scene.innerHTML).toContain('<div class="stage-brand-primary" style="--bl-size:1">BGS &amp; SJB Group of Institutions</div>');
     expect(layers.classes.has("hide-fest-caption")).toBe(false);
     emit({ ...next, config: { ...next.config, revealFestCaption: false } });
     expect(layers.classes.has("hide-fest-caption")).toBe(true);

@@ -24,6 +24,10 @@ import { escapeHtml } from "../util/html.js";
 import { qrSvg } from "../util/qrcode.js";
 import { SPEAKER_PROFILES } from "../fx/speakerProfile.js";
 import { STAGE_FONT_OPTIONS, stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
+import {
+  BRAND_LINES, normalizeBrandLines,
+  BRAND_SIZE_MIN, BRAND_SIZE_MAX, BRAND_SIZE_STEP, BRAND_GAP_MIN, BRAND_GAP_MAX, BRAND_GAP_STEP,
+} from "../show/brandLines.js";
 
 const NETWORK_POLL_MS = 8000;
 import { METRO_GLITTER_OPTIONS, normalizeMetroGlitter } from "../theme/metroGlitter.js";
@@ -825,6 +829,7 @@ export function createControl({ root, backend, onRequireReload }) {
       const caption = form.querySelector('[name="revealFestCaption"]');
       if (caption && document.activeElement !== caption) caption.checked = showRevealFestCaption(view.config);
       paintStageFontFields();
+      paintBrandLineFields();
       const metroGlitter = form.querySelector('[name="metroGlitter"]');
       if (metroGlitter && document.activeElement !== metroGlitter) metroGlitter.value = normalizeMetroGlitter(view.config.metroGlitter);
       paintThemeNameFields();
@@ -832,9 +837,37 @@ export function createControl({ root, backend, onRequireReload }) {
     }
     const c = view.config;
     form.innerHTML = `
-      <label>Fest name <input name="festName" value="${escapeHtml(c.festName || "")}" /></label>
-      <label>Occasion <input name="occasion" value="${escapeHtml(c.occasion || "")}" /></label>
-      <label>Primary brand <input name="primaryBrand" value="${escapeHtml(c.primaryBrand || "")}" /></label>
+      <div class="brand-line-fields span-2" data-brand-line-host>
+        <p class="config-sub">Title lines <span class="config-hint">Standby and score screens. Order, size, spacing and show/hide change the stage at once; words change on Save settings.</span></p>
+        <div class="brand-line-list">${BRAND_LINES.map((line) => `
+          <div class="brand-line-row" data-brand-line="${line.id}">
+            <div class="brand-line-order">
+              <button type="button" class="btn btn-ghost brand-btn" data-brand-move="-1" title="Move this line up">▲</button>
+              <button type="button" class="btn btn-ghost brand-btn" data-brand-move="1" title="Move this line down">▼</button>
+            </div>
+            <label class="brand-line-text">${escapeHtml(line.label)}
+              <input name="${line.field}" value="${escapeHtml(c[line.field] || "")}" />
+            </label>
+            <div class="brand-line-size" title="Text size, percent of the designed size">
+              <button type="button" class="btn btn-ghost brand-btn" data-brand-size="-1" title="Smaller">A−</button>
+              <input type="number" data-brand-size-input min="${BRAND_SIZE_MIN}" max="${BRAND_SIZE_MAX}" step="${BRAND_SIZE_STEP}" aria-label="${escapeHtml(line.label)} size in percent" />
+              <span class="brand-unit">%</span>
+              <button type="button" class="btn btn-ghost brand-btn" data-brand-size="1" title="Bigger">A+</button>
+            </div>
+            <label class="config-check brand-line-show"><input type="checkbox" data-brand-visible /> Show</label>
+          </div>`).join("")}
+        </div>
+        <div class="brand-line-foot">
+          <div class="brand-line-size" title="Space between the lines, percent of the designed spacing">
+            <span class="brand-foot-label">Line spacing</span>
+            <button type="button" class="btn btn-ghost brand-btn" data-brand-gap="-1" title="Closer">−</button>
+            <input type="number" data-brand-gap-input min="${BRAND_GAP_MIN}" max="${BRAND_GAP_MAX}" step="${BRAND_GAP_STEP}" aria-label="Line spacing in percent" />
+            <span class="brand-unit">%</span>
+            <button type="button" class="btn btn-ghost brand-btn" data-brand-gap="1" title="Further apart">+</button>
+          </div>
+          <button type="button" class="btn btn-ghost brand-reset" data-brand-reset>Reset order, sizes &amp; spacing</button>
+        </div>
+      </div>
       <label>Judges <input name="judgeCount" type="number" min="1" max="8" value="${c.judgeCount}" /></label>
       <div class="stage-font-fields span-2" data-stage-font-host></div>
       <label class="config-check span-2" title="Shows the fest name under the Swamiji portrait on every score screen. Changes the stage at once.">
@@ -851,6 +884,8 @@ export function createControl({ root, backend, onRequireReload }) {
     form.dataset.built = "1";
     paintThemeNameFields();
     paintStageFontFields();
+    paintBrandLineFields();
+    wireBrandLineFields(form);
 
     // Looks, not show settings: these switch the stage at once.
     form.querySelector("[data-stage-font-host]").addEventListener("change", async (event) => {
@@ -922,6 +957,91 @@ export function createControl({ root, backend, onRequireReload }) {
           </select>
         </label>`).join("")}
       </div>`;
+  }
+
+  /** Rows are built once; repaint only reorders them and refreshes numbers not being edited. */
+  function paintBrandLineFields() {
+    const host = root.querySelector(".config-form [data-brand-line-host]");
+    if (!host) return;
+    const settings = normalizeBrandLines(view.config.brandLines);
+    const list = host.querySelector(".brand-line-list");
+    settings.lines.forEach((line, index) => {
+      const row = list.querySelector(`[data-brand-line="${line.id}"]`);
+      if (!row) return;
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+      const size = row.querySelector("[data-brand-size-input]");
+      if (document.activeElement !== size) size.value = line.size;
+      const visible = row.querySelector("[data-brand-visible]");
+      if (document.activeElement !== visible) visible.checked = line.visible;
+      row.classList.toggle("is-hidden-line", !line.visible);
+      row.querySelector('[data-brand-move="-1"]').disabled = index === 0;
+      row.querySelector('[data-brand-move="1"]').disabled = index === settings.lines.length - 1;
+    });
+    const gap = host.querySelector("[data-brand-gap-input]");
+    if (document.activeElement !== gap) gap.value = settings.gap;
+  }
+
+  function wireBrandLineFields(form) {
+    const host = form.querySelector("[data-brand-line-host]");
+    const clampNum = (value, min, max) => Math.min(max, Math.max(min, Math.round(Number(value) || 0)));
+    const save = async (change) => {
+      const settings = normalizeBrandLines(view.config.brandLines);
+      change(settings);
+      try {
+        await backend.updateConfig({ brandLines: settings });
+      } catch (err) {
+        notify(err.message);
+      }
+    };
+    const lineOf = (el) => el.closest("[data-brand-line]")?.dataset.brandLine;
+    host.addEventListener("click", (event) => {
+      const btn = event.target.closest("button");
+      if (!btn) return;
+      const id = lineOf(btn);
+      if (btn.dataset.brandMove) {
+        save((s) => {
+          const i = s.lines.findIndex((line) => line.id === id);
+          const j = i + Number(btn.dataset.brandMove);
+          if (i < 0 || j < 0 || j >= s.lines.length) return;
+          [s.lines[i], s.lines[j]] = [s.lines[j], s.lines[i]];
+        });
+      } else if (btn.dataset.brandSize) {
+        save((s) => {
+          const line = s.lines.find((l) => l.id === id);
+          if (line) line.size = clampNum(line.size + Number(btn.dataset.brandSize) * BRAND_SIZE_STEP, BRAND_SIZE_MIN, BRAND_SIZE_MAX);
+        });
+      } else if (btn.dataset.brandGap) {
+        save((s) => { s.gap = clampNum(s.gap + Number(btn.dataset.brandGap) * BRAND_GAP_STEP, BRAND_GAP_MIN, BRAND_GAP_MAX); });
+      } else if (btn.dataset.brandReset !== undefined) {
+        save((s) => {
+          const fresh = normalizeBrandLines(null);
+          s.lines = fresh.lines;
+          s.gap = fresh.gap;
+        });
+      }
+    });
+    host.addEventListener("change", (event) => {
+      const el = event.target;
+      const id = lineOf(el);
+      if (el.matches("[data-brand-visible]")) {
+        save((s) => { const line = s.lines.find((l) => l.id === id); if (line) line.visible = el.checked; });
+      } else if (el.matches("[data-brand-size-input]")) {
+        const size = clampNum(el.value, BRAND_SIZE_MIN, BRAND_SIZE_MAX);
+        el.value = size;
+        save((s) => { const line = s.lines.find((l) => l.id === id); if (line) line.size = size; });
+      } else if (el.matches("[data-brand-gap-input]")) {
+        const gap = clampNum(el.value, BRAND_GAP_MIN, BRAND_GAP_MAX);
+        el.value = gap;
+        save((s) => { s.gap = gap; });
+      }
+    });
+    // Enter in a number box applies it without submitting the whole settings form.
+    host.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target.matches("[data-brand-size-input], [data-brand-gap-input]")) {
+        event.preventDefault();
+        event.target.blur();
+      }
+    });
   }
 
   function paintThemeNameFields() {

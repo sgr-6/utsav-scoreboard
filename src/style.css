@@ -161,20 +161,21 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 
 @keyframes phaseIn { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
 
-.stage-brand { display: flex; flex-direction: column; gap: calc(10px * var(--stage-scale)); max-width: 100%; }
+/* --bl-size (each line) and --bl-gap (spacing) come from the control panel's Title lines. */
+.stage-brand { display: flex; flex-direction: column; gap: calc(10px * var(--stage-scale) * var(--bl-gap, 1)); max-width: 100%; }
 .stage-brand-primary {
   font-family: var(--font-display); font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.2em; font-size: calc(28px * var(--stage-scale)); color: var(--pk-accent);
+  letter-spacing: 0.2em; font-size: calc(28px * var(--stage-scale) * var(--bl-size, 1)); color: var(--pk-accent);
 }
 .stage-brand-fest {
   font-family: var(--pk-font-title); font-weight: 900;
-  font-size: calc(94px * var(--stage-scale)); line-height: 1.05;
+  font-size: calc(94px * var(--stage-scale) * var(--bl-size, 1)); line-height: 1.05;
   background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
   text-shadow: 0 0 calc(60px * var(--stage-scale)) var(--pk-glow);
 }
 .stage-brand-occasion {
   font-family: var(--font-cert); font-style: italic;
-  font-size: calc(36px * var(--stage-scale)); color: var(--pk-ink);
+  font-size: calc(36px * var(--stage-scale) * var(--bl-size, 1)); color: var(--pk-ink);
 }
 .standby-next {
   font-family: var(--font-display); font-size: calc(34px * var(--stage-scale));
@@ -197,7 +198,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   aspect-ratio: 1;
 }
 .standby-guru { width: calc(380px * var(--stage-scale)); }
-.reveal-guru { width: calc(380px * var(--stage-scale)); }
+/* Close to the judges' column width so the two sides of the badge balance (owner, 25 Nov 2026). */
+.reveal-guru { width: calc(460px * var(--stage-scale)); }
 .standby-guru::before, .reveal-guru::before {
   content: ""; position: absolute; inset: -28%; z-index: -1; border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 221, 130, 0.36) 0%, rgba(255, 200, 80, 0.12) 48%, transparent 70%);
@@ -510,8 +512,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: absolute; inset: 0; display: block;
   width: 100%; height: 100%;
   pointer-events: none; z-index: 13;
-  /* At most 80 % (owner, 25 Nov 2026). */
-  opacity: .8;
+  /* At most 90 % (owner, 25 Nov 2026). */
+  opacity: .9;
   user-select: none; -webkit-user-drag: none;
 }
 
@@ -645,7 +647,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-orbit { top: 53%; opacity: .35; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-rays { opacity: .04; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-grain { opacity: .025; }
-.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .8; }
+.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .9; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-floor { bottom: 15%; }
 .stage-scene > .cinematic-intro { padding: 0; animation: none; }
 .cinema-header {
@@ -968,9 +970,10 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 .reveal-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
-  gap: calc(96px * var(--stage-scale)); width: min(calc(1600px * var(--stage-scale)), 100%);
+  gap: calc(100px * var(--stage-scale)); width: min(calc(1680px * var(--stage-scale)), 100%);
 }
-.reveal-guru-column { justify-self: start; display: flex; flex-direction: column; align-items: center; gap: calc(14px * var(--stage-scale)); }
+/* Swamiji and the judges sit the same distance either side of the centred badge. */
+.reveal-guru-column { justify-self: end; display: flex; flex-direction: column; align-items: center; gap: calc(14px * var(--stage-scale)); }
 /* Under the portrait: the fest name, switched off from Show settings. */
 .reveal-fest-caption {
   font-family: var(--cinema-display); font-weight: 400; font-size: calc(36px * var(--stage-scale)); line-height: 1.1;
@@ -980,16 +983,16 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 }
 .stage-root.hide-fest-caption .reveal-fest-caption { display: none; }
 /* The judges' column, a little larger than before (owner, 25 Nov 2026). */
-.sr-cards { justify-self: end; display: flex; flex-direction: column; gap: calc(18px * var(--stage-scale)); justify-content: center; }
+.sr-cards { justify-self: start; display: flex; flex-direction: column; gap: calc(18px * var(--stage-scale)); justify-content: center; }
 /* The fest title block from the standby screen, smaller, along the bottom of the score screen. */
 .reveal-brand {
   position: absolute; left: calc(160px * var(--stage-scale)); right: calc(160px * var(--stage-scale)); bottom: calc(92px * var(--stage-scale));
   display: flex; justify-content: center; pointer-events: none;
 }
-.reveal-brand .stage-brand { gap: calc(4px * var(--stage-scale)); }
-.reveal-brand .stage-brand-primary { font-size: calc(21px * var(--stage-scale)); }
-.reveal-brand .stage-brand-fest { font-size: calc(60px * var(--stage-scale)); text-shadow: 0 0 calc(36px * var(--stage-scale)) var(--pk-glow); }
-.reveal-brand .stage-brand-occasion { font-size: calc(27px * var(--stage-scale)); }
+.reveal-brand .stage-brand { gap: calc(4px * var(--stage-scale) * var(--bl-gap, 1)); }
+.reveal-brand .stage-brand-primary { font-size: calc(21px * var(--stage-scale) * var(--bl-size, 1)); }
+.reveal-brand .stage-brand-fest { font-size: calc(60px * var(--stage-scale) * var(--bl-size, 1)); text-shadow: 0 0 calc(36px * var(--stage-scale)) var(--pk-glow); }
+.reveal-brand .stage-brand-occasion { font-size: calc(27px * var(--stage-scale) * var(--bl-size, 1)); }
 /* No transform while hidden: the flight measures the card value's true slot. */
 .sr-card { perspective: 1200px; opacity: 0; }
 .sr-card.is-revealed { animation: cardFlip 0.7s var(--pk-easing) both; }
@@ -1004,7 +1007,9 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   border-top: 2px solid; border-top-left-radius: 0; border-top-right-radius: 0;
   border-image: linear-gradient(90deg, transparent, var(--pk-border-mid, #f7d774) 25%, var(--pk-border-light, #fff7d6) 50%, var(--pk-border-mid, #f7d774) 75%, transparent) 1;
 }
-.sr-judge { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: calc(38px * var(--stage-scale)); color: var(--pk-ink); white-space: nowrap; }
+.sr-judge { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: calc(48px * var(--stage-scale)); color: var(--pk-ink); white-space: nowrap; }
+/* Bevan's figures stand about 87 % of its capitals; this brings the judge number up to cap height. */
+.sr-judge-num { font-size: 1.15em; line-height: 1; }
 .sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
@@ -1377,6 +1382,21 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 .library-audio { display: none; }
 .theme-name-fields { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .stage-font-fields { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.brand-line-fields { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.brand-line-list { display: flex; flex-direction: column; gap: 8px; }
+.brand-line-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: end; gap: 10px;
+  padding: 8px 10px; border: 1px solid #24344d; border-radius: 10px; background: #0d1626;
+}
+.brand-line-row.is-hidden-line .brand-line-text input { opacity: .45; text-decoration: line-through; }
+.brand-line-order { display: flex; flex-direction: column; gap: 4px; }
+.brand-line-size { display: flex; align-items: center; gap: 6px; }
+.config-form .brand-line-size input { width: 68px; padding: 8px 6px; text-align: center; }
+.brand-unit, .brand-foot-label { font-size: 12px; color: var(--text-muted); }
+.config-form .brand-btn { grid-column: auto; min-width: 36px; padding: 6px 8px; font-size: 13px; }
+.config-form .brand-line-row .brand-line-show { grid-column: auto; padding-bottom: 8px; white-space: nowrap; }
+.brand-line-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.config-form .brand-reset { grid-column: auto; }
 .stage-font-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .stage-font-grid select { padding: 9px 11px; background: #0a1220; border: 1px solid #24344d; border-radius: 8px; color: var(--text); font-size: 13px; }
 .config-form .config-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.02em; text-transform: none; color: var(--text); cursor: pointer; }
@@ -1428,6 +1448,8 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
   .panel-main { grid-template-columns: 1fr; }
   .config-form { grid-template-columns: 1fr; }
   .theme-name-fields, .stage-font-grid { grid-template-columns: 1fr; }
+  .brand-line-row { grid-template-columns: auto minmax(0, 1fr); }
+  .brand-line-size, .config-form .brand-line-row .brand-line-show { grid-column: 2; }
 }
 
 @media (max-width: 640px) {
