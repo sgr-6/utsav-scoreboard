@@ -37,6 +37,9 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    // Never watch build output: on Windows a watcher's handle inside dist.next blocks the
+    // `npm run show` swap into dist (EPERM on rename).
+    watch: { ignored: ["**/dist/**", "**/dist.next/**", "**/dist.previous/**"] },
     // The show server owns /api; Vite only proxies so `npm run dev` keeps HMR.
     proxy: {
       "/api": {

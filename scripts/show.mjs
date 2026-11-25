@@ -30,6 +30,51 @@ export function isDistStale(root = ROOT) {
   return BUILD_INPUTS.some((name) => newestMtime(path.join(root, name)) > builtAt + 2000);
 }
 
+/* Windows refuses to rename a folder while anything (antivirus scanning the fresh build,
+   the search indexer, a dev server's file watcher, an Explorer window) has a handle inside
+   it. Those holds are brief, so retry for a few seconds before giving up. */
+const BUSY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+export function renameWithRetry(from, to, { attempts = 20, delayMs = 250, rename = fs.renameSync, wait = sleepSync } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      if (!BUSY_CODES.has(error.code) || attempt >= attempts) throw error;
+      wait(delayMs);
+    }
+  }
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Put the new build in place; if the folder stays locked, copy it in instead. */
+function installBuild(next) {
+  const backup = `${DIST}.previous`;
+  fs.rmSync(backup, { recursive: true, force: true });
+  if (fs.existsSync(DIST)) renameWithRetry(DIST, backup);
+  try {
+    renameWithRetry(next, DIST);
+  } catch (error) {
+    if (!BUSY_CODES.has(error.code)) {
+      if (!fs.existsSync(DIST) && fs.existsSync(backup)) renameWithRetry(backup, DIST);
+      throw error;
+    }
+    console.log(`[show] ${path.basename(next)} is still in use by another program; copying the build into place instead.`);
+    try {
+      fs.cpSync(next, DIST, { recursive: true });
+    } catch (copyError) {
+      fs.rmSync(DIST, { recursive: true, force: true });
+      if (fs.existsSync(backup)) renameWithRetry(backup, DIST);
+      throw copyError;
+    }
+    try { fs.rmSync(next, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* removed on the next build */ }
+  }
+  try { fs.rmSync(backup, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* removed on the next build */ }
+}
+
 function portInUse(port) {
   return new Promise((resolve) => {
     const socket = net.connect({ host: "127.0.0.1", port });
@@ -50,8 +95,7 @@ async function main() {
   if (isDistStale()) {
     console.log(`[show] The built app is older than the source; rebuilding${buildOnly ? "." : " once before start."}`);
     const next = `${DIST}.next`;
-    const backup = `${DIST}.previous`;
-    fs.rmSync(next, { recursive: true, force: true });
+    fs.rmSync(next, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     const result = spawnSync(
       process.execPath,
       [path.join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build", "--outDir", "dist.next", "--emptyOutDir"],
@@ -62,15 +106,7 @@ async function main() {
       console.error("[show] Build failed, so the existing build and show server were left untouched. Fix the error and run npm run show again.");
       process.exit(result.status || 1);
     }
-    fs.rmSync(backup, { recursive: true, force: true });
-    if (fs.existsSync(DIST)) fs.renameSync(DIST, backup);
-    try {
-      fs.renameSync(next, DIST);
-    } catch (error) {
-      if (!fs.existsSync(DIST) && fs.existsSync(backup)) fs.renameSync(backup, DIST);
-      throw error;
-    }
-    fs.rmSync(backup, { recursive: true, force: true });
+    installBuild(next);
   } else if (buildOnly) {
     console.log("[show] The built app is already current.");
   }

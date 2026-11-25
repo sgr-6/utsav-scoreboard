@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist.next/
+dist.previous/
 test-*.png
 
 # Generated from the canonical ../themewise audio folder by npm run audio:scan
