@@ -28,8 +28,8 @@ export function renderBackdrop(pack, intensity = "show") {
   return `
     <div class="bd" data-kind="${kind}" data-intensity="${intensity}" aria-hidden="true" style="--bd-speed:${speed}; --bd-layers:${layers}; pointer-events:none">
       ${LAYER_SETS[kind].map((layer) => `<div class="bd-layer bd-${layer}"></div>`).join("")}
-      ${backdropSvg(kind)}
-      ${renderCinematicScenery(pack)}
+      <div class="bd-decor">${backdropSvg(kind)}</div>
+      <div class="bd-decor">${renderCinematicScenery(pack)}</div>
       <div class="bd-layer bd-grain"></div>
     </div>`;
 }

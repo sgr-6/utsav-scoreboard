@@ -47,6 +47,7 @@
 }
 
 :root {
+  --decor-opacity: .6; /* stickers, backdrop art, scenery, glitter, particles */
   --bg: #040810;
   --bg-darker: #020408;
   --bg-card: rgba(8, 16, 32, 0.78);
@@ -113,8 +114,9 @@ body {
 .canvas-background, .canvas-glitter {
   position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none;
 }
-.canvas-background { z-index: 0; }
-.canvas-glitter { z-index: 800; }
+/* Decorations sit back so they never compete with names and scores (owner, 25 Nov 2026). */
+.canvas-background { z-index: 0; opacity: var(--decor-opacity); }
+.canvas-glitter { z-index: 800; opacity: var(--decor-opacity); }
 .canvas-background.is-hidden, .canvas-glitter.is-hidden { display: none; }
 
 #app-root { position: relative; z-index: 10; height: 100vh; }
@@ -333,6 +335,9 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   background: radial-gradient(ellipse at 50% 100%, var(--pk-glow) 0%, transparent 60%);
   animation: sway calc(16s / var(--bd-speed)) ease-in-out infinite; opacity: 0.35;
 }
+/* Backdrop art and cinematic scenery (bd-decor wraps both) at the shared decoration strength;
+   each theme's own opacity rules still apply inside it. */
+.bd-decor { position: absolute; inset: 0; pointer-events: none; opacity: var(--decor-opacity); }
 .bd-svg {
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
   pointer-events: none; opacity: 0.96; transition: opacity 1.2s ease;
@@ -505,8 +510,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: absolute; inset: 0; display: block;
   width: 100%; height: 100%;
   pointer-events: none; z-index: 13;
-  /* Full strength (owner, 25 Nov 2026: "increase border opacity"); it was each theme's 80-90 %. */
-  opacity: 1;
+  /* At most 80 % (owner, 25 Nov 2026). */
+  opacity: .8;
   user-select: none; -webkit-user-drag: none;
 }
 
@@ -640,7 +645,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-orbit { top: 53%; opacity: .35; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-rays { opacity: .04; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .bd-grain { opacity: .025; }
-.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .9; }
+.stage-root[data-phase="INTRO"]:has(.cinematic-intro) .stage-frame-art { opacity: .8; }
 .stage-root[data-phase="INTRO"]:has(.cinematic-intro) .cinema-floor { bottom: 15%; }
 .stage-scene > .cinematic-intro { padding: 0; animation: none; }
 .cinema-header {
@@ -847,7 +852,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   text-shadow: calc(2px * var(--stage-scale)) calc(0px * var(--stage-scale)) 0 #f3cf6c, calc(-2px * var(--stage-scale)) calc(0px * var(--stage-scale)) 0 #f3cf6c, calc(0px * var(--stage-scale)) calc(2px * var(--stage-scale)) 0 #f3cf6c, calc(0px * var(--stage-scale)) calc(-2px * var(--stage-scale)) 0 #f3cf6c, calc(1.4px * var(--stage-scale)) calc(1.4px * var(--stage-scale)) 0 #f3cf6c, calc(-1.4px * var(--stage-scale)) calc(1.4px * var(--stage-scale)) 0 #f3cf6c, calc(1.4px * var(--stage-scale)) calc(-1.4px * var(--stage-scale)) 0 #f3cf6c, calc(-1.4px * var(--stage-scale)) calc(-1.4px * var(--stage-scale)) 0 #f3cf6c, 0 0 calc(22px * var(--stage-scale)) rgba(243, 207, 108, 0.45);
 }
 .intro-stickers { position: absolute; inset: 0; pointer-events: none; z-index: 12; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s; }
-.intro-stickers.is-active { opacity: 1; visibility: visible; transition-delay: 0s; }
+.intro-stickers.is-active { opacity: var(--decor-opacity); visibility: visible; transition-delay: 0s; }
 .intro-sticker-stage { position: absolute; top: 50%; left: 50%; width: calc(1920px * var(--stage-scale)); height: calc(1080px * var(--stage-scale)); transform: translate(-50%, -50%); }
 .intro-sticker { position: absolute; width: calc(var(--sticker-size) * var(--stage-scale)); height: calc(var(--sticker-size) * 1.45 * var(--stage-scale)); transform: translate(-50%, -50%) rotate(var(--sticker-rotation)); }
 .intro-sticker[data-slot="left-upper"] { left: 12%; top: 38%; }
@@ -864,9 +869,9 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: 11; pointer-events: none;
   opacity: 0; transition: opacity .6s ease;
 }
-.stage-rising-lights.is-active { opacity: 1; }
-.stage-root[data-phase="SCORE_COUNTDOWN"] .stage-rising-lights.is-active { opacity: .7; }
-.stage-root[data-phase="SCORE_REVEAL"] .stage-rising-lights.is-active { opacity: .85; }
+.stage-rising-lights.is-active { opacity: var(--decor-opacity); }
+.stage-root[data-phase="SCORE_COUNTDOWN"] .stage-rising-lights.is-active { opacity: calc(var(--decor-opacity) * .7); }
+.stage-root[data-phase="SCORE_REVEAL"] .stage-rising-lights.is-active { opacity: calc(var(--decor-opacity) * .85); }
 
 @keyframes metroSlide { from { opacity: 0; transform: translateX(100px) skewX(-4deg); } to { opacity: 1; transform: none; } }
 @keyframes chalkDustDrift { to { transform: translate3d(20px, -35px, 0); } }

@@ -740,7 +740,7 @@ describe("persistent intro stickers", () => {
   it("uses CSS opacity/visibility fading and pauses decorative sticker animation", () => {
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.intro-stickers \{[^}]*opacity: 0;[^}]*visibility: hidden;[^}]*transition: opacity \.35s ease, visibility 0s \.35s;/);
-    expect(css).toMatch(/\.intro-stickers\.is-active \{[^}]*opacity: 1;[^}]*visibility: visible;/);
+    expect(css).toMatch(/\.intro-stickers\.is-active \{[^}]*opacity: var\(--decor-opacity\);[^}]*visibility: visible;/);
     expect(css).toContain(":is(.is-tab-hidden, .is-paused) .intro-stickers * { animation-play-state: paused !important; }");
   });
 });
