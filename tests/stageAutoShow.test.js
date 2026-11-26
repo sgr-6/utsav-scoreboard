@@ -999,3 +999,43 @@ describe("score screen title block, caption and stage font", () => {
     expect(layers.dataset.typography).toBe("bevan");
   });
 });
+
+describe("no screen refresh for same-scene changes", () => {
+  function standby(entryId, eventTypeId = "folk") {
+    const next = view(PHASE.STANDBY, { auto: false });
+    next.entries = [
+      { ...entry, id: "e1", eventTypeId: "folk", college: "First" },
+      { ...entry, id: "e2", eventTypeId: "folk", college: "Second" },
+      { ...entry, id: "e3", eventTypeId: "classical", college: "Third" },
+    ];
+    next.eventTypes = [
+      { id: "folk", label: "Folk Dance", pack: { theme: "folk" } },
+      { id: "classical", label: "Semi Classical", pack: { theme: "classical" } },
+    ];
+    next.showState.entryId = entryId;
+    return next;
+  }
+
+  it("leaves the standby screen untouched when another team of the same theme is picked", async () => {
+    setup(); await flush();
+    emit(standby("e1"));
+    scene.innerHTML += "<!--on screen-->";   // anything re-drawn would lose this
+    const particleCalls = particles.setPalette.mock.calls.length;
+    emit(standby("e2"));
+    expect(scene.innerHTML).toContain("<!--on screen-->");
+    expect(particles.setPalette.mock.calls.length).toBe(particleCalls); // no scene restart
+    // A volume change is not a screen change either.
+    const louder = standby("e2");
+    louder.config = { musicVolume: 0.4, heartbeatVolume: 0.7 };
+    emit(louder);
+    expect(scene.innerHTML).toContain("<!--on screen-->");
+  });
+
+  it("still draws a new standby when the next team is in another theme", async () => {
+    setup(); await flush();
+    emit(standby("e1"));
+    scene.innerHTML += "<!--on screen-->";
+    emit(standby("e3", "classical"));
+    expect(scene.innerHTML).not.toContain("<!--on screen-->");
+  });
+});

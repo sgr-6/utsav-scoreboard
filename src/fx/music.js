@@ -8,9 +8,23 @@ const FADE_SEC = 1.5;
 // The theme music is cut quickly when the show goes quiet (the countdown starts, then the
 // reveal): a slow fade left the intro song audible under the countdown's first beats.
 const SILENCE_FADE_SEC = 0.3;
-// A team's intro music must land with the intro screen: a short handover out of standby
-// (the track is decoded ahead during STANDBY, see prefetch) instead of 1.5 s out + 1.5 s in.
-const INTRO_FADE_SEC = 0.25;
+// Standby -> intro (owner, 26 Nov 2026: "from going standby to intro the volume shld raise
+// smoothly (fade in)"): the standby music leaves in 0.6 s, then the team's intro music (decoded
+// ahead during STANDBY, see prefetch) rises over 2 s on a smooth S-curve, not a linear jump.
+export const INTRO_OUT_SEC = 0.6;
+export const INTRO_IN_SEC = 2;
+
+/* A fade with a slow start and a gentle landing (smoothstep), as [secondsFromNow, level]
+   points joined by short linear ramps. Plain ramps (not setValueCurveAtTime) so a volume change
+   or pause mid-fade can still take over the way it always has. */
+export function smoothFadePoints(from, to, fadeSec, steps = 24) {
+  const points = [];
+  for (let i = 1; i <= steps; i++) {
+    const x = i / steps;
+    points.push([fadeSec * x, from + (to - from) * x * x * (3 - 2 * x)]);
+  }
+  return points;
+}
 const DEFAULT_VOLUME = 1;
 const DEFAULT_TRACK = "/assets/audio/royal_loop.ogg";
 const CACHE_LIMIT = 4;
@@ -43,6 +57,7 @@ export function normalizePeak(buffer, ceiling = CEILING) {
 class StageMusic {
   constructor() {
     this.gain = null;
+    this.smoothUntil = 0; // end of a smooth intro fade-in still rising (context time)
     this.trackGainNode = null;
     this.source = null;
     this.sourceNode = null;
@@ -108,6 +123,7 @@ class StageMusic {
   fadeOut(fadeSec) {
     const gain = this.ensureGain();
     if (!gain || !this.ctx) return;
+    this.smoothUntil = 0;
     const now = this.ctx.currentTime;
     const current = gain.gain.value;
     gain.gain.cancelScheduledValues(now);
@@ -115,15 +131,25 @@ class StageMusic {
     gain.gain.linearRampToValueAtTime(0, now + fadeSec);
   }
 
-  applyLevel(fadeSec = 0.15) {
+  applyLevel(fadeSec = 0.15, { smooth = false } = {}) {
     const gain = this.ensureGain();
     if (!gain) return;
     const now = this.ctx.currentTime;
     const current = gain.gain.value;
     const target = this.targetLevel();
+    // Every show update re-applies the level; one arriving during the intro's smooth fade-in
+    // carries the same smooth rise on for the time left, instead of cutting it short.
+    if (!smooth && target > current && this.smoothUntil > now) {
+      smooth = true;
+      fadeSec = Math.max(fadeSec, this.smoothUntil - now);
+    }
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(current, now);
-    if (fadeSec > 0) gain.gain.linearRampToValueAtTime(target, now + fadeSec);
+    const rising = smooth && fadeSec > 0 && target > current;
+    this.smoothUntil = rising ? now + fadeSec : 0;
+    if (rising) {
+      for (const [at, level] of smoothFadePoints(current, target, fadeSec)) gain.gain.linearRampToValueAtTime(level, now + at);
+    } else if (fadeSec > 0) gain.gain.linearRampToValueAtTime(target, now + fadeSec);
     else gain.gain.setValueAtTime(target, now);
   }
 
@@ -143,6 +169,7 @@ class StageMusic {
     }
     const now = this.ctx.currentTime;
     const current = gain.gain.value;
+    this.smoothUntil = 0;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(current, now);
     if (fadeSec > 0) {
@@ -165,18 +192,23 @@ class StageMusic {
     this.loopTimer = null;
   }
 
-  playFromStart(fadeSec) {
+  playFromStart(fadeSec, options) {
     const gain = this.ensureGain();
-    if (gain && this.ctx) gain.gain.setValueAtTime(0, this.ctx.currentTime);
-    this.play(fadeSec);
+    if (gain && this.ctx) {
+      gain.gain.cancelScheduledValues(this.ctx.currentTime);
+      gain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+    this.play(fadeSec, options);
   }
 
-  restart(fadeSec = FADE_SEC) {
+  /* Fade the current loop out over fadeSec, then start the scene's loop from zero, fading in
+     over inSec (smooth: the S-curve). */
+  restart(fadeSec = FADE_SEC, { inSec = fadeSec, smooth = false } = {}) {
     this.cancelRestart();
     if (!this.unlocked || !this.ctx) return;
     const scene = this.phase;
     if (!this.source) {
-      this.playFromStart(fadeSec);
+      this.playFromStart(inSec, { smooth });
       return;
     }
     this.fadeOut(fadeSec);
@@ -191,7 +223,7 @@ class StageMusic {
       if (this.phase !== scene || !this.isActiveScene()) return;
       // A silent scene (countdown, reveal) gets no new loop; the next scene starts it.
       if (this.silent) return;
-      this.playFromStart(fadeSec);
+      this.playFromStart(inSec, { smooth });
     }, (fadeSec + 0.05) * 1000);
   }
 
@@ -396,7 +428,7 @@ class StageMusic {
     this.extraSources.clear();
   }
 
-  async startPlayback(fadeSec) {
+  async startPlayback(fadeSec, { smooth = false } = {}) {
     if (!this.unlocked || !this.ctx || !this.isActiveScene()) return;
     if (this.ctx.state === "suspended") {
       try { await this.ctx.resume(); } catch {}
@@ -404,7 +436,7 @@ class StageMusic {
     const ready = await this.prepare();
     if (!ready || !this.buffer || this.bufferUrl !== this.track || !this.unlocked || !this.isActiveScene()) return;
     if (this.source && this.bufferUrl === this.track) {
-      this.applyLevel(fadeSec);
+      this.applyLevel(fadeSec, { smooth });
       return;
     }
     this.stopSource();
@@ -412,12 +444,12 @@ class StageMusic {
     const crossfade = this.settings && this.settings.loopMode === "crossfade";
     if (crossfade) this.startCrossfade();
     else this.startSeamless();
-    this.applyLevel(fadeSec);
+    this.applyLevel(fadeSec, { smooth });
   }
 
-  play(fadeSec = FADE_SEC) {
+  play(fadeSec = FADE_SEC, options) {
     if (this.starting) return this.starting;
-    this.starting = this.startPlayback(fadeSec).finally(() => { this.starting = null; });
+    this.starting = this.startPlayback(fadeSec, options).finally(() => { this.starting = null; });
     return this.starting;
   }
 
@@ -445,7 +477,7 @@ class StageMusic {
     this.silent = phase === "SCORE_COUNTDOWN" || phase === "SCORE_REVEAL";
     // Going quiet is quick; a team's intro arrives with its screen; otherwise the usual slow fade.
     const enteringIntro = phase === "INTRO" && wasPhase !== phase;
-    const fade = this.silent && !wasSilent ? SILENCE_FADE_SEC : enteringIntro ? INTRO_FADE_SEC : FADE_SEC;
+    const fade = this.silent && !wasSilent ? SILENCE_FADE_SEC : enteringIntro ? INTRO_OUT_SEC : FADE_SEC;
     if (Number.isFinite(Number(gain)) && Number(gain) > 0) {
       this.trackGainValue = Number(gain);
       if (this.trackGainNode) this.trackGainNode.gain.value = this.trackGainValue;
@@ -478,13 +510,20 @@ class StageMusic {
     if (this.restartTimer && !trackChanged && wasPhase === phase) return;
     if ((trackChanged || loopChanged) && this.source) {
       // Topic change mid-scene: fade the old loop out completely, then start the
-      // new one from zero — never two loops overlapping.
-      this.restart(fade);
+      // new one from zero — never two loops overlapping. Into an intro, the new one rises smoothly.
+      if (enteringIntro) this.restart(INTRO_OUT_SEC, { inSec: INTRO_IN_SEC, smooth: true });
+      else this.restart(fade);
       return;
     }
     const changed = trackChanged || loopChanged || wasDucked !== this.ducked || wasSilent !== this.silent || wasPhase !== phase;
     if (!this.source) {
-      if (!this.silent) this.playFromStart(enteringIntro ? INTRO_FADE_SEC : FADE_SEC);
+      if (!this.silent) {
+        if (enteringIntro) this.playFromStart(INTRO_IN_SEC, { smooth: true });
+        else this.playFromStart(FADE_SEC);
+      }
+    } else if (enteringIntro) {
+      // The same loop carries into the intro (no track change): it rises smoothly too.
+      this.applyLevel(INTRO_IN_SEC, { smooth: true });
     } else this.applyLevel(changed ? fade : 0.15);
   }
 

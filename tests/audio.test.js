@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sound } from "../src/fx/audio.js";
 import { CEILING } from "../src/fx/stageLimiter.js";
-import { music } from "../src/fx/music.js";
+import { music, INTRO_OUT_SEC, INTRO_IN_SEC } from "../src/fx/music.js";
 import { mountCountdown } from "../src/show/countdown.js";
 import { resolvePack } from "../src/theme/eventTypeRegistry.js";
 import { resolveActiveTrack, themeIdForEventType } from "../src/show/musicLibrary.js";
@@ -449,7 +449,7 @@ describe("stage music choreography", () => {
     vi.useRealTimers();
   });
 
-  it("starts a team's prefetched intro music with the intro screen instead of after a slow fade", async () => {
+  it("hands standby over to a team's prefetched intro music: 0.6 s out, then a smooth 2 s fade in", async () => {
     music.setScene(PHASE.STANDBY, royal);
     await vi.advanceTimersByTimeAsync(2000);
     await music.play();
@@ -460,10 +460,39 @@ describe("stage music choreography", () => {
     expect(music.cache.has(classical)).toBe(true);
 
     music.setScene(PHASE.INTRO, classical);
-    await vi.advanceTimersByTimeAsync(300);
+    expect(music.gain.gain.events.at(-1)).toEqual(["ramp", 0, INTRO_OUT_SEC]);   // standby leaves
+    await vi.advanceTimersByTimeAsync(INTRO_OUT_SEC * 1000 + 100);
     expect(music.bufferUrl).toBe(classical);
     expect(music.source).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(1);   // the prefetch's decode is reused
+
+    // The intro music rises from silence along an S-curve: slow start, gentle landing, 2 s.
+    const events = music.gain.gain.events;
+    const start = events.findLastIndex((event) => event[0] === "set" && event[1] === 0);
+    const ramp = events.slice(start + 1).filter((event) => event[0] === "ramp");
+    expect(ramp.length).toBeGreaterThan(10);
+    expect(ramp.at(-1)).toEqual(["ramp", 1, expect.closeTo(INTRO_IN_SEC, 5)]);
+    expect(ramp[0][1]).toBeLessThan(0.02);                    // barely audible at first
+    const half = ramp.find((event) => event[2] >= INTRO_IN_SEC / 2 - 1e-9);
+    expect(half[1]).toBeCloseTo(0.5, 5);                       // halfway at half time
+    for (let i = 1; i < ramp.length; i++) expect(ramp[i][1]).toBeGreaterThanOrEqual(ramp[i - 1][1]);
+  });
+
+  it("keeps the smooth intro fade-in going when a show update re-applies the level mid-fade", () => {
+    music.phase = PHASE.INTRO;
+    music.unlocked = true;
+    music.silent = false;
+    vi.spyOn(music, "isActiveScene").mockReturnValue(true);
+    const gain = music.ensureGain();
+    gain.gain.value = 0;
+    music.applyLevel(INTRO_IN_SEC, { smooth: true });
+    expect(music.smoothUntil).toBeCloseTo(music.ctx.currentTime + INTRO_IN_SEC, 5);
+    gain.gain.value = 0.3;          // part-way up
+    gain.gain.events.length = 0;
+    music.applyLevel(0.15);         // what every show update does
+    const ramp = gain.gain.events.filter((event) => event[0] === "ramp");
+    expect(ramp.length).toBeGreaterThan(10);                   // still the smooth curve...
+    expect(ramp.at(-1)[2]).toBeCloseTo(music.ctx.currentTime + INTRO_IN_SEC, 5); // ...to the same end
   });
 
   it.each(newMusicThemes)("plays the scanned theme music for %s", async (eventTypeId, themeId) => {

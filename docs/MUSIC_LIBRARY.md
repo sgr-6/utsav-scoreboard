@@ -57,7 +57,7 @@ screen” until it is unlocked. Control previews ask you to press Preview/Play.
 | Phase | Music |
 | --- | --- |
 | STANDBY | Standby theme (royal loop) |
-| INTRO | The selected team's theme track (teachers/retrometro use the supplied `.mpeg` file; the royal loop only if a folder has no audio). It is decoded during Standby and starts with the intro screen (0.25 s handover) |
+| INTRO | The selected team's theme track (teachers/retrometro use the supplied `.mpeg` file; the royal loop only if a folder has no audio). It is decoded during Standby; the standby music fades out over 0.6 s and the intro track then fades in smoothly over 2 s (slow start, gentle landing) |
 | SCORE_COUNTDOWN | Theme music is silent; the drawn countdown plays one heartbeat per number (the supplied films' own lub-dub, saved as `/assets/audio/heartbeat_beat.wav`) |
 | SCORE_REVEAL | Theme music off. Each judge's number lands on the supplied score sound, the total on the total-score swell, then the applause (10 s); music returns with the next Standby |
 

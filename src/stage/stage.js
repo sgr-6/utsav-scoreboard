@@ -25,6 +25,7 @@ import { STICKER_THEMES, loadStickerManifest, renderIntroStickers } from "./stic
 import { mountCountdown } from "../show/countdown.js";
 import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
 import { CROSSFADE, planCrossfade } from "./introCrossfade.js";
+import { patchHtml } from "../util/morph.js";
 import { stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
 import { BRAND_LINES, normalizeBrandLines } from "../show/brandLines.js";
 import { music } from "../fx/music.js";
@@ -141,6 +142,8 @@ export function createStage({ root, backend, fx, sound }) {
   const activeCues = new Set();
   let overrideOpen = false;
   let lastRendered = { phase: null, entryId: null, replayToken: -1, revealToken: -1, content: "" };
+  let lastSceneHtml = "";
+  let lastSceneHadOverride = false;
   let lastFrameKey = "";
   let scaleFrame = null;
   let destroyed = false;
@@ -1102,9 +1105,13 @@ export function createStage({ root, backend, fx, sound }) {
     // The font is part of the content: switching it re-measures the intro title and its plate.
     const content = JSON.stringify({ entries: view.entries, eventTypes: view.eventTypes, judges: view.judges, config: { festName, occasion, primaryBrand, footer, themeNames, brandLines }, stageFont });
 
+    // Another team of the same theme picked in Standby: the standby screen does not depend on
+    // the team, so it is not a new scene and nothing on screen restarts (owner, 26 Nov 2026).
+    const eventTypeId = entry ? entry.eventTypeId : null;
+    const sameThemeStandby = phase === PHASE.STANDBY && lastRendered.phase === PHASE.STANDBY && eventTypeId === lastRendered.eventTypeId;
     const structural =
       signature.phase !== lastRendered.phase ||
-      signature.entryId !== lastRendered.entryId ||
+      (signature.entryId !== lastRendered.entryId && !sameThemeStandby) ||
       signature.replayToken !== lastRendered.replayToken ||
       signature.revealToken !== lastRendered.revealToken ||
       // A replay restarts the film on the same phase; the token makes it structural.
@@ -1112,6 +1119,7 @@ export function createStage({ root, backend, fx, sound }) {
     const contentChanged = content !== lastRendered.content;
 
     if (!structural && !contentChanged) {
+      lastRendered.entryId = signature.entryId;
       syncRisingLights(pack);
       applySceneMusic(phase, pack);
       syncPause();
@@ -1216,14 +1224,25 @@ export function createStage({ root, backend, fx, sound }) {
     }
 
     const frameKey = backdropKind(pack);
-    scene.innerHTML = html + overrideMarkup();
+    const sceneHtml = html + overrideMarkup();
+    // A text or setting change on the same scene (a renamed team, another same-theme team in
+    // Standby) patches the screen in place: unchanged parts keep running instead of every
+    // entrance and backdrop animation replaying. A new scene, or the emergency override
+    // panel (which binds its own buttons), is drawn fresh.
+    if (!structural && !overrideOpen && !lastSceneHadOverride) {
+      if (sceneHtml !== lastSceneHtml) patchHtml(scene, sceneHtml);
+    } else {
+      scene.innerHTML = sceneHtml;
+    }
+    lastSceneHtml = sceneHtml;
+    lastSceneHadOverride = overrideOpen;
     fitCinemaTitle();
     fitRevealNameplate();
     if (frameKey !== lastFrameKey) {
       frame.innerHTML = stageBorder(pack);
       lastFrameKey = frameKey;
     }
-    lastRendered = { ...signature, content };
+    lastRendered = { ...signature, content, eventTypeId };
 
     if (structural) onPhaseEntered(phase, pack, { keepApplause });
     else {
