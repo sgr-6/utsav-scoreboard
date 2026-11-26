@@ -118,7 +118,7 @@ const audioThemes = JSON.parse(readFileSync(new URL("../audio-themes.json", impo
 const scannedManifest = JSON.parse(readFileSync(new URL("../public/audio-manifest.json", import.meta.url), "utf8"));
 const newThemes = [
   ["teachers-dance", "teachers", "TEACHER'S DANCE"],
-  ["retro-metro-dance", "retrometro", "RETRO METRO"],
+  ["retro-metro-dance", "retrometro", "RETRO V/S METRO"],
 ];
 
 function withTestTracks(themeId) {

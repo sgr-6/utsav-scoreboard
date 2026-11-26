@@ -129,7 +129,7 @@ const stickerManifest = {
 };
 const stickerTypes = [
   { theme: "teachers", id: "teachers-dance", label: "TEACHER'S DANCE", backdrop: "chalkboard", particleType: "chalk" },
-  { theme: "retrometro", id: "retro-metro-dance", label: "RETRO METRO", backdrop: "metro", particleType: "neon" },
+  { theme: "retrometro", id: "retro-metro-dance", label: "RETRO V/S METRO", backdrop: "metro", particleType: "neon" },
 ];
 function stickerView(type, phase = PHASE.INTRO, options) {
   const next = view(phase, options);
@@ -513,7 +513,7 @@ describe("stage-only Auto Show", () => {
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
     // 25 Nov 2026: name plate higher and room at the bottom for the fest title block.
     expect(css).toContain("padding: calc(84px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(200px * var(--stage-scale));");
-    expect(css).toContain("bottom: calc(92px * var(--stage-scale));\n  display: flex; justify-content: center; pointer-events: none;");
+    expect(css).toContain("bottom: calc(104px * var(--stage-scale));\n  display: flex; justify-content: center; pointer-events: none;");
     expect(css).toContain(".stage-root[data-phase=\"SCORE_REVEAL\"] .bd-judge-side { opacity: 0; }");
     expect(css).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);");
     expect(css).toContain("gap: calc(100px * var(--stage-scale)); width: min(calc(1680px * var(--stage-scale)), 100%);");
@@ -562,7 +562,7 @@ describe("persistent intro stickers", () => {
       expect(scene.innerHTML).toContain('class="cinema-title-word">Dance</span>');
     } else {
       expect(scene.innerHTML).toContain('class="cinema-title-dance cinema-title-full"');
-      expect(scene.innerHTML).toContain('class="cinema-title-word">RETRO METRO</span>');
+      expect(scene.innerHTML).toContain('class="cinema-title-word">RETRO V/S METRO</span>');
       expect(scene.innerHTML).not.toContain('class="cinema-title-word">Dance</span>');
     }
     expect(scene.innerHTML).toContain('class="cinema-team">BGS &amp; College');
@@ -983,7 +983,7 @@ describe("score screen title block, caption and stage font", () => {
     const next = view(PHASE.SCORE_REVEAL);
     next.config = { festName: "BGS UTSAV 2026", occasion: "18th Founder's Day", primaryBrand: "BGS & SJB Group of Institutions" };
     emit(next);
-    expect(scene.innerHTML).toContain('<div class="reveal-fest-caption">BGS UTSAV 2026</div>');
+    expect(scene.innerHTML).toContain('<div class="reveal-fest-caption">BGS UTSAV <span class="cap-num">2026</span></div>');
     expect(scene.innerHTML).toMatch(/class="reveal-brand">\s*<div class="stage-brand"[^>]*>/);
     expect(scene.innerHTML).toContain('<div class="stage-brand-primary" style="--bl-size:1">BGS &amp; SJB Group of Institutions</div>');
     // Numbers in the title lines are raised to Bevan's cap height; escaped characters stay whole.

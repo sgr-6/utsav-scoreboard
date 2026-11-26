@@ -27,11 +27,12 @@ import { createCountdownScene, loadCueHeartbeat } from "./countdownScene.js";
 import { CROSSFADE, planCrossfade } from "./introCrossfade.js";
 import { patchHtml } from "../util/morph.js";
 import { stageFontFor, showRevealFestCaption } from "../show/stageFonts.js";
+import { normalizeRevealLayout, normalizeBrandLogoPosition } from "../show/revealLayout.js";
 import { BRAND_LINES, normalizeBrandLines } from "../show/brandLines.js";
 import { music } from "../fx/music.js";
 import { RisingLights } from "../fx/risingLights.js";
 import { normalizeMetroGlitter } from "../theme/metroGlitter.js";
-import { escapeHtml } from "../util/html.js";
+import { escapeHtml, capNumbers } from "../util/html.js";
 import { isSquareScreen, SQUARE_BASE } from "./stageAspect.js";
 
 /* The reveal hit may fire exactly once per published reveal; these guards survive a
@@ -478,13 +479,6 @@ export function createStage({ root, backend, fx, sound }) {
     return stageFontFor(view ? view.config : null, entry ? entry.eventTypeId : null);
   }
 
-  /* "BGS UTSAV 2026": Bevan's figures stand shorter than its capitals, so each run of digits
-     gets a span the CSS sizes up to cap height in Bevan (owner, 26 Nov 2026). Takes escaped HTML. */
-  function capNumbers(html) {
-    // Entities from escaping (&#39; for an apostrophe) are left whole.
-    return html.replace(/&#?\w+;|\d+/g, (match) => (match.startsWith("&") ? match : `<span class="cap-num">${match}</span>`));
-  }
-
   function brandHeader() {
     const config = view ? view.config : {};
     const settings = normalizeBrandLines(config.brandLines);
@@ -628,7 +622,7 @@ export function createStage({ root, backend, fx, sound }) {
         <div class="reveal-stage">
           <div class="reveal-guru-column">
             ${medallion("reveal-guru")}
-            <div class="reveal-fest-caption">${escapeHtml(view.config.festName || "")}</div>
+            <div class="reveal-fest-caption">${capNumbers(escapeHtml(view.config.festName || ""))}</div>
           </div>
           <div class="sr-total${pack && pack.scoreBadge && pack.scoreBadge.ring ? " sr-total--image" : ""}">
             <div class="score-badge">
@@ -1048,7 +1042,9 @@ export function createStage({ root, backend, fx, sound }) {
     if (!plate) return;
     plate.style.setProperty("--reveal-name-fit", "1");
     // Reserve the badge's 540px height and 80px bottom safe area.
-    const available = 300 * Number(layers.style.getPropertyValue("--stage-scale"));
+    // Swamiji-on-top on a wide screen stacks three rows in 1080px, so the team block gets less.
+    const tight = layers.dataset.revealLayout === "guru-top" && layers.dataset.aspect !== "square";
+    const available = (tight ? 140 : 300) * Number(layers.style.getPropertyValue("--stage-scale"));
     if (available <= 0) return;
     // A square screen also keeps the event line ("SEMI CLASSICAL DANCE") between the frame's top
     // corner flourishes, which sit closer in than on a wide screen.
@@ -1096,6 +1092,9 @@ export function createStage({ root, backend, fx, sound }) {
     const stageFont = stageFontFor(view.config, entry ? entry.eventTypeId : null);
     layers.dataset.typography = stageFont === "theme" ? "cinematic" : "bevan";
     layers.classList.toggle("hide-fest-caption", !showRevealFestCaption(view.config));
+    // Score screen layout (revealLayout.js): CSS only, so it switches at once, even mid-reveal.
+    layers.dataset.revealLayout = normalizeRevealLayout(view.config.revealLayout);
+    layers.dataset.brandLogo = normalizeBrandLogoPosition(view.config.brandLogoPosition);
     syncStickers();
 
     if (phase === PHASE.STANDBY || phase === PHASE.INTRO) {

@@ -1,4 +1,4 @@
-import { escapeHtml } from "../util/html.js";
+import { escapeHtml, capNumbers } from "../util/html.js";
 import { sequenceTimings } from "../show/stateMachine.js";
 
 const ASSETS = {
@@ -88,7 +88,7 @@ export function renderCinematicIntro({ pack, label, config = {}, entry = {} }) {
   const introClass = cast.length ? " cast-intro" : asset ? "" : " theme-intro";
   return `<div class="phase-intro cinematic-intro${introClass}" data-intro-duration="${INTRO_SECONDS}" style="--intro-duration:${INTRO_SECONDS}s">
     <header class="cinema-header">
-      ${escapeHtml([config.occasion, config.festName].filter(Boolean).join(" & "))}
+      ${capNumbers(escapeHtml([config.occasion, config.festName].filter(Boolean).join(" & ")))}
     </header>
     <div class="cinema-composition">
       ${castMarkup}

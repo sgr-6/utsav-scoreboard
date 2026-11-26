@@ -11,6 +11,7 @@ import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQ
 import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
+import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS } from "../show/revealLayout.js";
 import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
@@ -25,7 +26,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound",
+  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound", "revealLayout", "brandLogoPosition",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -39,6 +40,8 @@ function seedState() {
     metroGlitter: normalizeMetroGlitter(fresh.config.metroGlitter),
     stageFonts: normalizeStageFonts(fresh.config.stageFonts),
     revealFestCaption: fresh.config.revealFestCaption !== false,
+    revealLayout: normalizeRevealLayout(fresh.config.revealLayout),
+    brandLogoPosition: normalizeBrandLogoPosition(fresh.config.brandLogoPosition),
     brandLines: normalizeBrandLines(fresh.config.brandLines),
     heartbeatFocus: Boolean(fresh.config.heartbeatFocus),
     speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
@@ -364,6 +367,12 @@ export function createMemoryAdapter() {
           return fail('Stage font must be "bevan" or "theme" for each theme.');
         }
       }
+      if (Object.hasOwn(patch || {}, "brandLogoPosition") && !isBrandLogoPosition(patch.brandLogoPosition)) {
+        return fail(`Logo position must be ${BRAND_LOGO_POSITIONS.map((option) => `"${option.id}"`).join(" or ")}.`);
+      }
+      if (Object.hasOwn(patch || {}, "revealLayout") && !isRevealLayout(patch.revealLayout)) {
+        return fail(`Score screen layout must be ${REVEAL_LAYOUTS.map((layout) => `"${layout.id}"`).join(" or ")}.`);
+      }
       if (Object.hasOwn(patch || {}, "revealFestCaption") && typeof patch.revealFestCaption !== "boolean") {
         return fail("The score screen caption setting must be on or off.");
       }
@@ -371,7 +380,7 @@ export function createMemoryAdapter() {
         return fail(brandLinesError(patch.brandLines));
       }
       if (Object.hasOwn(patch || {}, "metroGlitter") && !isMetroGlitter(patch.metroGlitter)) {
-        return fail(`Retro Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
+        return fail(`Retro v/s Metro glitter must be ${METRO_GLITTER_OPTIONS.map((option) => option.id).join(", ")}.`);
       }
       if (Object.hasOwn(patch || {}, "speakerProfile") && !SPEAKER_PROFILE_IDS.includes(patch.speakerProfile)) {
         return fail(`Speaker setup must be ${SPEAKER_PROFILE_IDS.map((id) => `"${id}"`).join(" or ")}.`);

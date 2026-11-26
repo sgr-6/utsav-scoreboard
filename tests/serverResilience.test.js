@@ -251,7 +251,7 @@ describe("sequence time setting", () => {
     for (const bad of ["sparkles", "", null, 3]) {
       const response = await api(server, "/api/config", { config: { metroGlitter: bad } });
       expect(response.status).toBe(400);
-      expect((await response.json()).error).toMatch(/Retro Metro glitter must be both, lights, streaks, off/);
+      expect((await response.json()).error).toContain("Retro v/s Metro glitter must be both, lights, streaks, off");
     }
     const set = await (await api(server, "/api/config", { config: { metroGlitter: "streaks" } })).json();
     expect(set.view.config.metroGlitter).toBe("streaks");

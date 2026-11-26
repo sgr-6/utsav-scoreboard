@@ -637,7 +637,7 @@ describe("cinematic stage renderers", () => {
 
   it.each([
     ["teachers", "TEACHER'S DANCE", "TEACHER&#39;S", ">Dance</span>", 1],
-    ["retrometro", "RETRO METRO", "", ">RETRO METRO</span>", 1],
+    ["retrometro", "RETRO V/S METRO", "", ">RETRO V/S METRO</span>", 1],
   ])("renders %s with the approved cast scenes and a measured word underline", (theme, label, heading, word, scenes) => {
     const pack = resolvePack({ pack: { theme } });
     const intro = renderCinematicIntro({ pack, label, entry: { teamName: "Faculty & Friends", college: "Staff & Co" } });

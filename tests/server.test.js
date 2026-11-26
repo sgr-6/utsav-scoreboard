@@ -100,22 +100,25 @@ afterAll(async () => {
 });
 
 describe("event type defaults", () => {
-  it("seeds the 2025 running order: the same 12 colleges in each of the four themes", async () => {
+  it("seeds the 2026 programme: Semi Classical, Teacher's Dance, Folk, Retro Metro in schedule order", async () => {
     const seed = JSON.parse(await fs.readFile(path.join(root, "server/seed.json"), "utf8"));
     expect(seed.eventTypes.map((type) => type.id)).toEqual(seedTypeIds);
-    expect(seed.eventTypes.slice(2)).toEqual([
-      { id: "teachers-dance", label: "TEACHER'S DANCE", order: 3, enabled: true, stub: false, pack: { theme: "teachers" } },
-      { id: "retro-metro-dance", label: "RETRO METRO", order: 4, enabled: true, stub: false, pack: { theme: "retrometro" } },
-    ]);
-    const colleges = [
-      "BGS NPS (H)", "BGS GINS", "BGS IPS", "BGS B SCHOOL/BGS PUC", "BGS NPS/BGS HIGH (B)", "BGS IRS",
-      "BGS GIMS/ BGS AHS", "BGS IAS", "SJBIT", "BGS PS", "SJB CON", "SJB SAP/BGS ADA/ SJB B.ED",
-    ];
-    expect(seed.entries).toHaveLength(48);
-    for (const typeId of seedTypeIds) {
-      const themed = seed.entries.filter((entry) => entry.eventTypeId === typeId);
-      expect(themed.map((entry) => entry.college)).toEqual(colleges);
-    }
+    const order = Object.fromEntries(seed.eventTypes.map((type) => [type.id, type.order]));
+    expect(order).toEqual({ "classical-dance": 1, "teachers-dance": 2, "folk-dance": 3, "retro-metro-dance": 4 });
+    expect(seed.eventTypes.find((type) => type.id === "retro-metro-dance"))
+      .toEqual({ id: "retro-metro-dance", label: "RETRO V/S METRO", order: 4, enabled: true, stub: false, pack: { theme: "retrometro" } });
+    // From "teams scoreboard.pdf": Day I 27.11.2026 and Day II 28.11.2026.
+    const counts = {};
+    for (const entry of seed.entries) counts[entry.eventTypeId] = (counts[entry.eventTypeId] || 0) + 1;
+    expect(counts).toEqual({ "classical-dance": 14, "teachers-dance": 13, "folk-dance": 14, "retro-metro-dance": 14 });
+    expect(seed.entries).toHaveLength(55);
+    const runOf = (typeId) => seed.entries.filter((entry) => entry.eventTypeId === typeId).map((entry) => entry.college);
+    expect(runOf("classical-dance").slice(0, 3)).toEqual(["BGS NPS (H)", "BGS IPS", "BGS NPS (B)"]);
+    expect(runOf("teachers-dance").at(-1)).toBe("SJBIT");
+    expect(runOf("folk-dance")[0]).toBe("SJB CON");
+    expect(runOf("retro-metro-dance").at(-1)).toBe("BGS B SCHOOL");
+    // The schedule runs Semi Classical first, then Teacher's Dance, Folk and Retro Metro.
+    expect([...new Set(seed.entries.map((entry) => entry.eventTypeId))]).toEqual(["classical-dance", "teachers-dance", "folk-dance", "retro-metro-dance"]);
     expect(seed.entries.map((entry) => entry.id)).toEqual(seed.entries.map((_, index) => `e${index + 1}`));
     expect(seed.entries.map((entry) => entry.order)).toEqual(seed.entries.map((_, index) => index + 1));
   });

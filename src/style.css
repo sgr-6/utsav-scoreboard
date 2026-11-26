@@ -949,10 +949,11 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .phase-reveal .nameplate-compact { flex-shrink: 0; gap: calc(8px * var(--stage-scale)); }
 .phase-reveal .nameplate-compact .np-event-label {
   font-family: var(--pk-font-title); font-weight: 400;
-  font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); letter-spacing: 0.08em;
+  font-size: calc(50px * var(--stage-scale) * var(--reveal-name-fit, 1)); letter-spacing: 0.08em;
 }
-.phase-reveal .nameplate-compact .np-event-icon { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
-.phase-reveal .nameplate-compact .np-team { font-size: calc(56px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
+/* The event and team names, a little smaller (owner, 26 Nov 2026), so Swamiji leads. */
+.phase-reveal .nameplate-compact .np-event-icon { font-size: calc(50px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
+.phase-reveal .nameplate-compact .np-team { font-size: calc(50px * var(--stage-scale) * var(--reveal-name-fit, 1)); }
 /* Backdrop pieces that sit where the judges' scores are (backdrops.js "bd-judge-side") step
    out while the score is up, so nothing crosses the cards. */
 .bd-judge-side { transition: opacity .5s ease; }
@@ -984,7 +985,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .sr-cards { justify-self: start; display: flex; flex-direction: column; gap: calc(18px * var(--stage-scale)); justify-content: center; }
 /* The fest title block from the standby screen, smaller, along the bottom of the score screen. */
 .reveal-brand {
-  position: absolute; left: calc(160px * var(--stage-scale)); right: calc(160px * var(--stage-scale)); bottom: calc(92px * var(--stage-scale));
+  position: absolute; left: calc(160px * var(--stage-scale)); right: calc(160px * var(--stage-scale)); bottom: calc(104px * var(--stage-scale));
   display: flex; justify-content: center; pointer-events: none;
 }
 .reveal-brand .stage-brand { gap: calc(4px * var(--stage-scale) * var(--bl-gap, 1)); }
@@ -1010,7 +1011,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .sr-judge-num { font-size: 1.15em; line-height: 1; }
 /* The same for numbers in the title lines ("2026"), only in Bevan: other fonts' figures already
    match. Measured in Bevan: capitals 78, figures 67 units high, so 1.164 brings them level. */
-.stage-root[data-typography="bevan"] .stage-brand .cap-num { font-size: 1.164em; line-height: 0; }
+.stage-root[data-typography="bevan"] :is(.stage-brand, .cinema-header, .reveal-fest-caption) .cap-num { font-size: 1.164em; line-height: 0; }
 .sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
@@ -1554,8 +1555,10 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
   font-size: calc(112px * var(--stage-scale)); line-height: 1.04; padding-bottom: calc(4px * var(--stage-scale));
 }
 .stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-full {
-  font-size: calc(104px * var(--stage-scale)); line-height: 1.06;
+  font-size: calc(86px * var(--stage-scale)); line-height: 1.06;
 }
+/* A one-line title must stay on one line ("RETRO V/S METRO"): it is sized to fit the width. */
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-full .cinema-title-word { white-space: nowrap; }
 /* A one-line title (RETRO METRO) sits lower, centred in the space above the college plate. */
 .stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title:has(.cinema-title-full) { top: 60%; }
 .stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-entry {
@@ -1587,10 +1590,15 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
   gap: calc(16px * var(--stage-scale)) calc(36px * var(--stage-scale)); width: 100%;
 }
 .stage-root[data-aspect="square"][data-typography] .reveal-guru-column { grid-area: guru; justify-self: center; }
-.stage-root[data-aspect="square"][data-typography] .sr-total { grid-area: badge; justify-self: center; width: calc(380px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-total { grid-area: badge; justify-self: center; width: calc(370px * var(--stage-scale)); }
+/* The total keeps the wide design's proportion to its badge (128 on 540; 88 on the 540 image
+   badge), so it stays inside the inner circle of the smaller square badge. */
+.stage-root[data-aspect="square"][data-typography] .sr-total-value { font-size: calc(370px * 128 / 540 * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-total--image .sr-total-value { font-size: calc(370px * 88 / 540 * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .sr-cards { grid-area: cards; justify-self: center; gap: calc(12px * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .reveal-guru-column { gap: calc(8px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography] .reveal-guru { width: calc(280px * var(--stage-scale)); }
+/* Swamiji, prominent (owner, 26 Nov 2026: "make swamiji prominent increase size"). */
+.stage-root[data-aspect="square"][data-typography] .reveal-guru { width: calc(310px * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .reveal-fest-caption { font-size: calc(28px * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .sr-card-face {
   min-width: calc(380px * var(--stage-scale)); gap: calc(20px * var(--stage-scale));
@@ -1598,7 +1606,7 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
 }
 .stage-root[data-aspect="square"][data-typography] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .sr-value { font-size: calc(58px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography] .reveal-brand { left: 8%; right: 8%; bottom: 9.6%; }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand { left: 8%; right: 8%; bottom: 11.2%; }
 .stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand { gap: calc(2px * var(--stage-scale) * var(--bl-gap, 1)); }
 .stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand-primary { font-size: calc(19px * var(--stage-scale) * var(--bl-size, 1)); }
 .stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand-fest { font-size: calc(48px * var(--stage-scale) * var(--bl-size, 1)); line-height: 1; }
@@ -1611,3 +1619,60 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
   top: calc(100% - 114px * var(--stage-scale)); max-width: 84%;
   animation: countdownEntryAppear 0.6s var(--pk-easing) both;
 }
+
+/* =====================================================================================
+   Score screen layout "guru-top" (revealLayout.js; Control -> Show settings): Swamiji at the
+   top, then the team, then the total score on the left and the judges on the right. The
+   .reveal-stage wrapper steps aside (display: contents) so its three parts join one grid with
+   the team plate. "classic" is the original layout and keeps the rules above.
+   ===================================================================================== */
+.stage-root[data-reveal-layout="guru-top"] .stage-scene > .phase-reveal {
+  display: grid; align-content: center; justify-content: stretch; justify-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "guru guru" "name name" "badge cards";
+  padding: calc(90px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(250px * var(--stage-scale));
+  row-gap: calc(8px * var(--stage-scale)); column-gap: calc(56px * var(--stage-scale));
+}
+.stage-root[data-reveal-layout="guru-top"] .reveal-stage { display: contents; }
+.stage-root[data-reveal-layout="guru-top"] .phase-reveal > .nameplate { grid-area: name; }
+.stage-root[data-reveal-layout="guru-top"] .reveal-guru-column { grid-area: guru; justify-self: center; gap: calc(6px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .reveal-guru { width: calc(228px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .reveal-fest-caption { font-size: calc(26px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total { grid-area: badge; justify-self: end; width: calc(270px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(270px * 128 / 540 * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(270px * 88 / 540 * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-cards { gap: calc(10px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-card-face { padding: calc(6px * var(--stage-scale)) calc(28px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-value { font-size: calc(58px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-cards { grid-area: cards; justify-self: start; align-self: center; }
+/* The warm light sits behind the score row, not the middle of the screen. */
+.stage-root[data-reveal-layout="guru-top"] .reveal-aura {
+  background: radial-gradient(60% 34% at 50% 70%, rgba(255, 205, 110, 0.16) 0%, rgba(255, 176, 66, 0.06) 50%, transparent 76%);
+}
+
+/* The same layout on a square screen (1350 base). */
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .stage-scene > .phase-reveal {
+  padding: 10.4% 7% 20%; row-gap: calc(12px * var(--stage-scale)); column-gap: calc(40px * var(--stage-scale));
+}
+/* Swamiji is the main component here (owner, 26 Nov 2026: "he shld be prominent"). */
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .reveal-guru { width: calc(350px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total { width: calc(320px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(320px * 128 / 540 * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(320px * 88 / 540 * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .reveal-fest-caption { font-size: calc(28px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-cards { gap: calc(12px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-card-face { padding: calc(8px * var(--stage-scale)) calc(24px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-value { font-size: calc(58px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
+
+/* Intro brand line with the BGS & SJB emblem above the institution name (revealLayout.js,
+   Control -> Show settings). The block keeps its bottom edge and grows upward. */
+.stage-root[data-brand-logo="above"] .cinematic-intro .cinema-brand { flex-direction: column; gap: calc(10px * var(--stage-scale)); }
+.stage-root[data-brand-logo="above"] .cinematic-intro .cinema-brand-logo { width: calc(110px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-brand-logo="above"] .cinematic-intro .cinema-brand { gap: calc(8px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-brand-logo="above"] .cinematic-intro .cinema-brand-logo { width: calc(84px * var(--stage-scale)); }
+/* Square, logo above: the brand block lifts clear of the bottom ornament. (The college plate
+   follows the title by itself: fitCinemaTitle in stage.js.) */
+.stage-root[data-aspect="square"][data-typography][data-brand-logo="above"] .cinematic-intro .cinema-brand { bottom: 10.4%; }
+.stage-root[data-aspect="square"][data-typography][data-brand-logo="above"] .cinematic-intro .cinema-brand-logo { width: calc(70px * var(--stage-scale)); }

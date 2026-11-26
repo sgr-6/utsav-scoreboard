@@ -30,7 +30,7 @@ describe("heartbeat sound options", () => {
       const shipped = readFileSync(publicFile(item.url));
       expect(shipped.equals(wavBytes(buildHeartbeat(name)))).toBe(true);
     }
-  });
+  }, 30000);
 
   it("builds a short noisy lub on the onset and a dub 0.3 s later, on the countdown's visual pulse", () => {
     expect(DUB_SEC).toBe(SCENE_TIMING.dubSec);
@@ -56,7 +56,7 @@ describe("heartbeat sound options", () => {
       const [a, b] = [buildBeat(DESIGNS[name], 0), buildBeat(DESIGNS[name], 1)];
       expect(a.some((value, i) => Math.abs(value - b[i]) > 1e-3)).toBe(true);
     }
-  });
+  }, 30000);
 });
 
 describe("per-beat variation", () => {

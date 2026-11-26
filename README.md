@@ -77,6 +77,12 @@ The stage detects its screen shape. Anything narrower than 3:2 (1:1, 5:4, 4:3) g
 
 Measured on a 540 × 540 stage for every theme and phase: nothing overlaps and every block sits between the top (~10 %) and bottom (~90 %) ornaments.
 
+### Score screen layout, intro logo and Retro v/s Metro
+
+- **Score screen layout** (Control → Show settings): *Swamiji left · score in the middle* (the original, default) or *Swamiji at the top · score on the left*: Swamiji centred at the top, then the team, then the total score on the left and the judges on the right, with the title block along the bottom. It switches the stage at once, even while a score is showing, and is laid out for both square and 16:9 screens.
+- **Intro: BGS & SJB logo** (Control → Show settings): the emblem *beside* the "BGS Group of Institutions" line (default) or *above* it.
+- **Retro v/s Metro:** the theme is now called RETRO V/S METRO everywhere (stage title, score badge, team plate, Control). A saved show that still has the old "RETRO METRO" name is upgraded when the server starts; a name you set yourself in Theme display names is kept.
+
 ### Stage font, score screen and replaying a scored team
 
 - **Stage font (Control → Show settings):** every theme uses Bevan, the Teacher's Dance lettering, on its standby title, intro title, score screen and countdown numbers. Each theme has its own menu to switch back to its previous lettering (Cinzel and the Great Vibes script on Folk and Semi Classical, Audiowide on Retro Metro). The change shows on the stage at once. Bevan is drawn in its real upright weight everywhere (no faked bold or italic). The older single "Stage typography" setting is kept in saved shows but no longer used.

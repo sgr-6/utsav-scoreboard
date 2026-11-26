@@ -210,7 +210,7 @@ describe("rehearsal backend", () => {
       await flush();
       expect(view.config.metroGlitter).toBe(style);
     }
-    await expect(backend.updateConfig({ metroGlitter: "sparkles" })).rejects.toThrow(/Retro Metro glitter must be/);
+    await expect(backend.updateConfig({ metroGlitter: "sparkles" })).rejects.toThrow("Retro v/s Metro glitter must be");
     await flush();
     expect(view.config.metroGlitter).toBe("both");
   });

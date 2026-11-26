@@ -59,3 +59,14 @@ describe("title lines (group, fest, occasion)", () => {
   });
   });
 });
+
+describe("numbers at cap height", async () => {
+  const { capNumbers, escapeHtml } = await import("../src/util/html.js");
+  it("wraps every run of digits and leaves escaped characters whole", () => {
+    expect(capNumbers(escapeHtml("18th Founder's Day & BGS UTSAV 2026"))).toBe(
+      '<span class="cap-num">18</span>th Founder&#39;s Day &amp; BGS UTSAV <span class="cap-num">2026</span>',
+    );
+    expect(capNumbers("BGS UTSAV")).toBe("BGS UTSAV");
+    expect(capNumbers(undefined)).toBe("");
+  });
+});

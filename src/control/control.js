@@ -18,6 +18,7 @@ import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
+import { REVEAL_LAYOUTS, normalizeRevealLayout, BRAND_LOGO_POSITIONS, normalizeBrandLogoPosition } from "../show/revealLayout.js";
 import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed, HEARTBEAT_SOUNDS, normalizeHeartbeatSound } from "../show/audioConfig.js";
 import { playHeartbeatPreview } from "../stage/countdownScene.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
@@ -858,6 +859,10 @@ export function createControl({ root, backend, onRequireReload }) {
       if (caption && document.activeElement !== caption) caption.checked = showRevealFestCaption(view.config);
       paintStageFontFields();
       paintBrandLineFields();
+      const revealLayout = form.querySelector('[name="revealLayout"]');
+      if (revealLayout && document.activeElement !== revealLayout) revealLayout.value = normalizeRevealLayout(view.config.revealLayout);
+      const brandLogo = form.querySelector('[name="brandLogoPosition"]');
+      if (brandLogo && document.activeElement !== brandLogo) brandLogo.value = normalizeBrandLogoPosition(view.config.brandLogoPosition);
       const metroGlitter = form.querySelector('[name="metroGlitter"]');
       if (metroGlitter && document.activeElement !== metroGlitter) metroGlitter.value = normalizeMetroGlitter(view.config.metroGlitter);
       paintThemeNameFields();
@@ -902,8 +907,18 @@ export function createControl({ root, backend, onRequireReload }) {
         <input type="checkbox" name="revealFestCaption"${showRevealFestCaption(c) ? " checked" : ""} />
         Show "${escapeHtml(c.festName || "BGS UTSAV 2026")}" under Swamiji on the score screen
       </label>
-      <label>Retro Metro glitter
-        <select name="metroGlitter" title="Background glitter on the RETRO METRO stage. Changes the stage at once.">
+      <label class="span-2">Score screen layout
+        <select name="revealLayout" title="How the score screen is arranged. Changes the stage at once, even while a score is showing.">
+          ${REVEAL_LAYOUTS.map((layout) => `<option value="${layout.id}"${normalizeRevealLayout(c.revealLayout) === layout.id ? " selected" : ""}>${escapeHtml(layout.label)}</option>`).join("")}
+        </select>
+      </label>
+      <label class="span-2">Intro: BGS &amp; SJB logo
+        <select name="brandLogoPosition" title="Where the BGS &amp; SJB emblem sits on the team intro's bottom line. Changes the stage at once.">
+          ${BRAND_LOGO_POSITIONS.map((option) => `<option value="${option.id}"${normalizeBrandLogoPosition(c.brandLogoPosition) === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
+        </select>
+      </label>
+      <label>Retro v/s Metro glitter
+        <select name="metroGlitter" title="Background glitter on the RETRO V/S METRO stage. Changes the stage at once.">
           ${METRO_GLITTER_OPTIONS.map((option) => `<option value="${option.id}"${normalizeMetroGlitter(c.metroGlitter) === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
         </select>
       </label>
@@ -935,11 +950,31 @@ export function createControl({ root, backend, onRequireReload }) {
       }
     });
 
+    form.querySelector('[name="revealLayout"]').addEventListener("change", async (event) => {
+      try {
+        await backend.updateConfig({ revealLayout: event.target.value });
+        const chosen = REVEAL_LAYOUTS.find((layout) => layout.id === event.target.value);
+        notify(`Score screen: ${chosen ? chosen.label : event.target.value}.`, "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+
+    form.querySelector('[name="brandLogoPosition"]').addEventListener("change", async (event) => {
+      try {
+        await backend.updateConfig({ brandLogoPosition: event.target.value });
+        const chosen = BRAND_LOGO_POSITIONS.find((option) => option.id === event.target.value);
+        notify(`Intro: ${chosen ? chosen.label.toLowerCase() : event.target.value}.`, "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+
     // The glitter style is a look, not a show setting: it switches the stage at once.
     form.querySelector('[name="metroGlitter"]')?.addEventListener("change", async (event) => {
       try {
         await backend.updateConfig({ metroGlitter: event.target.value });
-        notify("Retro Metro glitter updated.", "ok");
+        notify("Retro v/s Metro glitter updated.", "ok");
       } catch (err) {
         notify(err.message);
       }
