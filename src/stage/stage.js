@@ -32,6 +32,7 @@ import { music } from "../fx/music.js";
 import { RisingLights } from "../fx/risingLights.js";
 import { normalizeMetroGlitter } from "../theme/metroGlitter.js";
 import { escapeHtml } from "../util/html.js";
+import { isSquareScreen, SQUARE_BASE } from "./stageAspect.js";
 
 /* The reveal hit may fire exactly once per published reveal; these guards survive a
    stage reload so reconnects, REVEAL_NOW, or re-renders never replay the bang. */
@@ -190,8 +191,15 @@ export function createStage({ root, backend, fx, sound }) {
   /* ------------------------------------------------------- projector fit */
 
   function applyScale() {
-    // 1920x1080 design base; scales typography and safe margins to any 16:9 output.
-    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    // Wide screens (16:9 and the like): the 1920x1080 design base. Square-ish screens (1:1, 5:4,
+    // 4:3; owner, 26 Nov 2026: "the stage setup is for 1:1 ratio") get their own stacked layouts
+    // (data-aspect="square" in style.css) on a 1350x1350 base, instead of the wide design shrunk
+    // into a band with empty space above and below.
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const square = isSquareScreen(w, h);
+    const scale = square ? Math.min(w, h) / SQUARE_BASE : Math.min(w / 1920, h / 1080);
+    layers.dataset.aspect = square ? "square" : "wide";
     layers.style.setProperty("--stage-scale", scale.toFixed(4));
   }
 
@@ -1042,9 +1050,14 @@ export function createStage({ root, backend, fx, sound }) {
     // Reserve the badge's 540px height and 80px bottom safe area.
     const available = 300 * Number(layers.style.getPropertyValue("--stage-scale"));
     if (available <= 0) return;
+    // A square screen also keeps the event line ("SEMI CLASSICAL DANCE") between the frame's top
+    // corner flourishes, which sit closer in than on a wide screen.
+    const maxWidth = layers.dataset.aspect === "square" ? layers.clientWidth * 0.64 : Infinity;
+    const eventLine = plate.querySelector(".np-event");
+    const widthOf = () => (eventLine ? eventLine.scrollWidth : 0);
     let fit = 1;
-    for (let i = 0; i < 4 && plate.offsetHeight > available; i++) {
-      fit *= available / plate.offsetHeight * 0.97;
+    for (let i = 0; i < 4 && (plate.offsetHeight > available || widthOf() > maxWidth); i++) {
+      fit *= Math.min(available / plate.offsetHeight, maxWidth / (widthOf() || 1)) * 0.97;
       plate.style.setProperty("--reveal-name-fit", fit.toFixed(3));
     }
   }

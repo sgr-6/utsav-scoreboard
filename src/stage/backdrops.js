@@ -279,9 +279,13 @@ export function backdropSvg(kind) {
   return "";
 }
 
-/** The single approved transparent floral-gold frame, unchanged in every theme. */
+/** The single approved transparent floral-gold frame, unchanged in every theme. The image is
+    16:9; square screens (stageAspect.js) show the same artwork re-joined instead of stretched:
+    its left and right halves at full height, plus a centre strip for the top and bottom centre
+    ornaments. The rails are straight, so the joins do not show and nothing is distorted. */
 export function borderSvg() {
-  return `<img class="stage-frame-art" src="/assets/bgs/stage/golden-floral-frame.png" alt="" aria-hidden="true" draggable="false" />`;
+  return `<img class="stage-frame-art" src="/assets/bgs/stage/golden-floral-frame.png" alt="" aria-hidden="true" draggable="false" />` +
+    `<div class="stage-frame-art stage-frame-square" aria-hidden="true"><span class="sf-left"></span><span class="sf-right"></span><span class="sf-centre"></span></div>`;
 }
 
 export function stageBorder() {

@@ -17,6 +17,7 @@ import { sound } from "../fx/audio.js";
 import { createProfileHeartbeatChain, standardBeatBuffer, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
 import { compactBeatBuffer } from "../fx/speakerProfile.js";
 import { heartbeatSoundFor, heartbeatBeatVariation } from "../show/audioConfig.js";
+import { isSquareScreen } from "./stageAspect.js";
 
 /** Backdrop kind of an event-type pack -> scene design. */
 export const SCENE_THEME_BY_KIND = { marigold: "folk", temple: "classical", classical: "classical", chalkboard: "teachers", metro: "retrometro" };
@@ -764,7 +765,9 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       canvas.width = w;
       canvas.height = h;
     }
-    const s = Math.min(w / 1920, h / 1080);
+    // Square screens: the ornament fills ~65 % of the square, clear of the team rail, instead of the wide design's
+    // height-limited size, which left it small with empty bands (see stageAspect.js).
+    const s = isSquareScreen(w, h) ? Math.min(w, h) / 1540 : Math.min(w / 1920, h / 1080);
     const size = Math.round(1000 * s);
     if (!ornament || ornamentSize !== size) {
       ornament = design.ornament(size, palette);

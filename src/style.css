@@ -1499,3 +1499,115 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
 @media (prefers-reduced-motion: reduce) {
   body[data-route="/control"] *, body[data-route="/judge"] * { animation: none !important; transition: none !important; }
 }
+
+/* =====================================================================================
+   Square stage (1:1, 5:4, 4:3): owner, 26 Nov 2026, "the stage setup is for 1:1 ratio please
+   gracefully set up everything for that ratio ... rectify if any overlapping or empty blank
+   space is seen". stage.js sets data-aspect="square" and a 1350 x 1350 design base
+   (stageAspect.js), so --stage-scale is the square's side / 1350. Each scene is stacked top to
+   bottom instead of side by side, kept inside the frame's ornaments (top and bottom centre
+   pieces reach ~8 % in), with nothing overlapping. Wide screens are unchanged.
+   [data-typography] is always set; it lifts these rules over the Bevan/theme font rules.
+   ===================================================================================== */
+
+/* Frame: the 16:9 artwork re-joined, never stretched (backdrops.js borderSvg). */
+.stage-frame-square { display: none; }
+.stage-root[data-aspect="square"][data-typography] .stage-frame-art:not(.stage-frame-square) { display: none; }
+.stage-root[data-aspect="square"][data-typography] .stage-frame-square { display: block; }
+.stage-frame-square > span {
+  position: absolute; top: 0; bottom: 0;
+  background-image: url("/assets/bgs/stage/golden-floral-frame.png");
+  background-repeat: no-repeat; background-size: auto 100%;
+}
+/* Left and right thirds: corners, sides and rail; the middle third: the top and bottom centre
+   ornaments with their rail. No overlap, so the rail never draws twice. */
+.stage-frame-square .sf-left { left: 0; width: 33%; background-position: left top; }
+.stage-frame-square .sf-right { left: 67%; right: 0; background-position: right top; }
+.stage-frame-square .sf-centre { left: 33%; width: 34%; background-position: center top; }
+
+/* Standby: Jai Sri Gurudev under the top ornament, then Swamiji and the title block centred
+   in the space that is left. */
+.stage-root[data-aspect="square"][data-typography] .standby-jai { top: 10.5%; font-size: calc(38px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .stage-scene > .phase-standby {
+  padding: 17% 8% 11%; gap: calc(44px * var(--stage-scale)); justify-content: center;
+}
+.stage-root[data-aspect="square"][data-typography] .standby-guru { width: calc(470px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .phase-standby .stage-brand-fest { font-size: calc(100px * var(--stage-scale) * var(--bl-size, 1)); }
+
+/* Intro: header, the dancers, the title, the college plate and the brand line, top to bottom. */
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition {
+  width: calc(1350px * var(--stage-scale)); height: calc(1350px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-header {
+  top: 10.4%; left: 19%; width: 62%; font-size: calc(32px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition :is(.cinema-cast, .cinema-performers:not(.cinema-cast .cinema-performers)) {
+  top: 15%; left: 19%; width: 62%;
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title,
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-long {
+  top: 56.5%; left: 8%; width: 84%;
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-category { font-size: calc(98px * var(--stage-scale)); line-height: 1.02; }
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-long .cinema-title-category { font-size: calc(66px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-dance {
+  font-size: calc(112px * var(--stage-scale)); line-height: 1.04; padding-bottom: calc(4px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title-full {
+  font-size: calc(104px * var(--stage-scale)); line-height: 1.06;
+}
+/* A one-line title (RETRO METRO) sits lower, centred in the space above the college plate. */
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-title:has(.cinema-title-full) { top: 60%; }
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-composition .cinema-entry {
+  top: 74%; left: 17%; width: 66%; height: calc(92px * var(--stage-scale)); padding: calc(6px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-team { font-size: calc(50px * var(--stage-scale) * var(--cinema-entry-fit, 1)); }
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-brand {
+  bottom: 9.6%; left: 10%; width: 80%; font-size: calc(28px * var(--stage-scale)); gap: calc(16px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinematic-intro .cinema-brand-logo { width: calc(70px * var(--stage-scale)); }
+/* The mandala sits behind the title (it sat beside the dancers on a wide screen). */
+.stage-root[data-aspect="square"][data-typography] .cinema-orbit,
+.stage-root[data-aspect="square"][data-phase="INTRO"]:has(.cinematic-intro) .cinema-orbit {
+  top: 66%; left: 50%; width: calc(640px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .cinema-aura {
+  background: radial-gradient(ellipse at 50% 36%, var(--pk-glow), transparent 46%), radial-gradient(ellipse at 50% 68%, var(--pk-glow), transparent 40%);
+}
+.stage-root[data-aspect="square"][data-typography] .cinema-floor { left: 12%; right: 12%; bottom: 40%; height: 10%; }
+
+/* Score screen: the team at the top, the score badge alone in the middle, Swamiji and the
+   judges side by side under it, the title block at the bottom. */
+.stage-root[data-aspect="square"][data-typography] .stage-scene > .phase-reveal {
+  padding: 10.6% 7% 20%; gap: calc(12px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .reveal-stage {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "badge badge" "guru cards";
+  gap: calc(16px * var(--stage-scale)) calc(36px * var(--stage-scale)); width: 100%;
+}
+.stage-root[data-aspect="square"][data-typography] .reveal-guru-column { grid-area: guru; justify-self: center; }
+.stage-root[data-aspect="square"][data-typography] .sr-total { grid-area: badge; justify-self: center; width: calc(380px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-cards { grid-area: cards; justify-self: center; gap: calc(12px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-guru-column { gap: calc(8px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-guru { width: calc(280px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-fest-caption { font-size: calc(28px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-card-face {
+  min-width: calc(380px * var(--stage-scale)); gap: calc(20px * var(--stage-scale));
+  padding: calc(8px * var(--stage-scale)) calc(24px * var(--stage-scale));
+}
+.stage-root[data-aspect="square"][data-typography] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-value { font-size: calc(58px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand { left: 8%; right: 8%; bottom: 9.6%; }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand { gap: calc(2px * var(--stage-scale) * var(--bl-gap, 1)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand-primary { font-size: calc(19px * var(--stage-scale) * var(--bl-size, 1)); }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand-fest { font-size: calc(48px * var(--stage-scale) * var(--bl-size, 1)); line-height: 1; }
+.stage-root[data-aspect="square"][data-typography] .reveal-brand .stage-brand-occasion { font-size: calc(24px * var(--stage-scale) * var(--bl-size, 1)); }
+
+/* Countdown: there is no room beside the ring on a square screen (a wide screen moves the team
+   rail to its right), so the rail fades in and stays centred under the ring, which
+   countdownScene.js sizes to keep clear of it. */
+.stage-root[data-aspect="square"][data-typography] .countdown-entry {
+  top: calc(100% - 114px * var(--stage-scale)); max-width: 84%;
+  animation: countdownEntryAppear 0.6s var(--pk-easing) both;
+}

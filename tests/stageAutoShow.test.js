@@ -486,7 +486,15 @@ describe("stage-only Auto Show", () => {
     window.innerWidth = width; window.innerHeight = height;
     setup(); await flush(); emit(view(PHASE.INTRO));
     expect(layers.style.getPropertyValue("--stage-scale")).toBe(scale);
+    expect(layers.dataset.aspect).toBe("wide");
     expect(scene.innerHTML).toContain('class="cinema-team"');
+  });
+
+  it.each([[1080, 1080, "0.8000"], [1024, 1024, "0.7585"], [1440, 1080, "0.8000"]])("uses the square layouts and their 1350 base at %sx%s", async (width, height, scale) => {
+    window.innerWidth = width; window.innerHeight = height;
+    setup(); await flush(); emit(view(PHASE.INTRO));
+    expect(layers.dataset.aspect).toBe("square");
+    expect(layers.style.getPropertyValue("--stage-scale")).toBe(scale);
   });
 
   it("ignores retired countdown-film preview cues", async () => {

@@ -66,6 +66,17 @@ The server advertises the laptop's own hotspot first, then its Wi‑Fi address (
 
 The countdown crossfades straight in over the intro, with no black or white screen in between (`src/stage/introCrossfade.js`; it replaced the 24 Nov dip to black). The countdown is drawn on its own opaque layer above the intro, so fading that layer in is a true crossfade, and the intro is only replaced underneath once the countdown fully covers it. In an Auto Show the stage knows when the intro ends, so it all happens before the switch and the server clock is untouched: the countdown is prepared invisibly 1.6 s before (a calm first number), fades in over the intro for 1.0 s (ease-in-out) while the intro music fades out, and is fully visible exactly when it starts, so the first number and its heartbeat are on time. A pause fades a half-shown countdown back off the intro, and the crossfade is planned again on resume. A manual Next gives no warning, so the countdown fades in over the intro in 0.6 s right after the press, still on the server clock. If the stage page was slowed down and the planned fade had not started by the switch, it gets the same 0.6 s crossfade over the intro.
 
+### Square (1:1) stage screens
+
+The stage detects its screen shape. Anything narrower than 3:2 (1:1, 5:4, 4:3) gets its own square layouts on a 1350 × 1350 design base (`src/stage/stageAspect.js`, `data-aspect="square"` in `src/style.css`); 16:9 and 16:10 keep the original design unchanged. On a square screen:
+- **Frame:** the 16:9 floral frame is never stretched. Its left and right thirds and a centre strip (the top and bottom centre ornaments) are joined along the straight rails, so the corners keep their true shape.
+- **Standby:** Jai Sri Gurudev under the top ornament, then a larger Swamiji portrait and the title block, centred.
+- **Intro:** stacked top to bottom: the header between the top corners, the dancers, the theme title, the college plate and the brand line, all inside the frame's ornaments.
+- **Countdown:** the ring is sized to the square and the team name stays centred below it (a wide screen moves it beside the ring, where a square has no room).
+- **Score screen:** the team at the top (a long theme name shrinks to fit between the top corners), the score badge in the middle, Swamiji and the judges side by side under it, the title block at the bottom.
+
+Measured on a 540 × 540 stage for every theme and phase: nothing overlaps and every block sits between the top (~10 %) and bottom (~90 %) ornaments.
+
 ### Stage font, score screen and replaying a scored team
 
 - **Stage font (Control → Show settings):** every theme uses Bevan, the Teacher's Dance lettering, on its standby title, intro title, score screen and countdown numbers. Each theme has its own menu to switch back to its previous lettering (Cinzel and the Great Vibes script on Folk and Semi Classical, Audiowide on Retro Metro). The change shows on the stage at once. Bevan is drawn in its real upright weight everywhere (no faked bold or italic). The older single "Stage typography" setting is kept in saved shows but no longer used.
