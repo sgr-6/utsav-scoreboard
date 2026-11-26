@@ -18,7 +18,7 @@ import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
-import { REVEAL_LAYOUTS, normalizeRevealLayout, BRAND_LOGO_POSITIONS, normalizeBrandLogoPosition } from "../show/revealLayout.js";
+import { REVEAL_LAYOUTS, normalizeRevealLayout, BRAND_LOGO_POSITIONS, normalizeBrandLogoPosition, COUNTDOWN_STYLES, normalizeCountdownStyle } from "../show/revealLayout.js";
 import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed, HEARTBEAT_SOUNDS, normalizeHeartbeatSound } from "../show/audioConfig.js";
 import { playHeartbeatPreview } from "../stage/countdownScene.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
@@ -861,6 +861,8 @@ export function createControl({ root, backend, onRequireReload }) {
       paintBrandLineFields();
       const revealLayout = form.querySelector('[name="revealLayout"]');
       if (revealLayout && document.activeElement !== revealLayout) revealLayout.value = normalizeRevealLayout(view.config.revealLayout);
+      const countdownStyle = form.querySelector('[name="countdownStyle"]');
+      if (countdownStyle && document.activeElement !== countdownStyle) countdownStyle.value = normalizeCountdownStyle(view.config.countdownStyle);
       const brandLogo = form.querySelector('[name="brandLogoPosition"]');
       if (brandLogo && document.activeElement !== brandLogo) brandLogo.value = normalizeBrandLogoPosition(view.config.brandLogoPosition);
       const metroGlitter = form.querySelector('[name="metroGlitter"]');
@@ -912,6 +914,11 @@ export function createControl({ root, backend, onRequireReload }) {
           ${REVEAL_LAYOUTS.map((layout) => `<option value="${layout.id}"${normalizeRevealLayout(c.revealLayout) === layout.id ? " selected" : ""}>${escapeHtml(layout.label)}</option>`).join("")}
         </select>
       </label>
+      <label class="span-2">Countdown
+        <select name="countdownStyle" title="The countdown's beating heart in the theme's colour or in red, or the previous rings. Changes the stage at once, even mid-countdown.">
+          ${COUNTDOWN_STYLES.map((option) => `<option value="${option.id}"${normalizeCountdownStyle(c.countdownStyle) === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
+        </select>
+      </label>
       <label class="span-2">Intro: BGS &amp; SJB logo
         <select name="brandLogoPosition" title="Where the BGS &amp; SJB emblem sits on the team intro's bottom line. Changes the stage at once.">
           ${BRAND_LOGO_POSITIONS.map((option) => `<option value="${option.id}"${normalizeBrandLogoPosition(c.brandLogoPosition) === option.id ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
@@ -955,6 +962,16 @@ export function createControl({ root, backend, onRequireReload }) {
         await backend.updateConfig({ revealLayout: event.target.value });
         const chosen = REVEAL_LAYOUTS.find((layout) => layout.id === event.target.value);
         notify(`Score screen: ${chosen ? chosen.label : event.target.value}.`, "ok");
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+
+    form.querySelector('[name="countdownStyle"]').addEventListener("change", async (event) => {
+      try {
+        await backend.updateConfig({ countdownStyle: event.target.value });
+        const chosen = COUNTDOWN_STYLES.find((option) => option.id === event.target.value);
+        notify(`Countdown: ${chosen ? chosen.label : event.target.value}.`, "ok");
       } catch (err) {
         notify(err.message);
       }
@@ -1371,7 +1388,7 @@ export function createControl({ root, backend, onRequireReload }) {
 
     root.querySelector(".now-card").innerHTML = entry
       ? `
-        <div class="now-event">${escapeHtml(type ? `${type.icon || ""} ${eventTypeDisplayName(manifest, view.config, type)}` : entry.eventTypeId)}</div>
+        <div class="now-event">${escapeHtml(type ? [type.icon, eventTypeDisplayName(manifest, view.config, type)].filter(Boolean).join(" ") : entry.eventTypeId)}</div>
         <div class="now-team">${escapeHtml(entry.college || "(no college)")}</div>
         <div class="now-slots">${
           summary

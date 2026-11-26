@@ -206,21 +206,23 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   filter: blur(calc(10px * var(--stage-scale)));
   animation: guruGlow calc(7s / var(--bd-speed)) ease-in-out infinite;
 }
+/* Swamiji in a still gold ring (owner, 26 Nov 2026: "remove the revolving border on swamiji
+   everywhere but keep that static small gold border"). medallion-ring.png is a gold ring (67-75 %
+   of its radius) inside a purple patterned band; a mask keeps only the gold ring, nothing turns,
+   and portrait + ring are scaled by 4/3 so the gold ring's outer edge meets the old medallion's
+   edge: Swamiji is larger in the same space and nothing around him moves. */
 .guru-portrait {
   position: absolute; left: 50%; top: 50%; z-index: 1;
-  width: 66%; height: 66%; border-radius: 50%; object-fit: cover;
+  width: 88%; height: 88%; border-radius: 50%; object-fit: cover;
   transform: translate(-50%, -50%);
 }
 .guru-medallion {
-  position: absolute; inset: 0; z-index: 2; display: block;
-  width: 100%; height: 100%;
+  position: absolute; left: -16.667%; top: -16.667%; z-index: 2; display: block;
+  width: 133.333%; height: 133.333%;
   user-select: none; -webkit-user-drag: none;
-  transform-origin: 50% 50%;
-  backface-visibility: hidden;
-  animation: guruRevolve 60s linear infinite;
-  will-change: transform;
+  -webkit-mask-image: radial-gradient(circle closest-side, transparent 65.5%, #000 66.3%, #000 74.6%, transparent 75.3%);
+  mask-image: radial-gradient(circle closest-side, transparent 65.5%, #000 66.3%, #000 74.6%, transparent 75.3%);
 }
-@keyframes guruRevolve { from { transform: translateZ(0) rotate(0deg); } to { transform: translateZ(0) rotate(360deg); } }
 @keyframes guruGlow { 0%, 100% { opacity: 0.55; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
 
 .stage-scene > .phase-standby {
@@ -252,7 +254,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   text-shadow: 0 0 calc(34px * var(--stage-scale)) var(--pk-glow);
 }
 .np-team {
-  margin: 0; max-width: 100%; overflow-wrap: anywhere; font-family: var(--pk-font-sub); font-weight: 900;
+  margin: 0; max-width: 100%; overflow-wrap: anywhere; font-family: var(--pk-font-sub); font-weight: 400;
   font-size: calc(116px * var(--stage-scale)); line-height: 1.05; color: var(--pk-ink);
   text-shadow: 0 calc(6px * var(--stage-scale)) calc(48px * var(--stage-scale)) rgba(0, 0, 0, 0.7);
   animation: teamRise 0.8s var(--pk-easing) both;
@@ -907,7 +909,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .countdown-wrap { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
 .countdown-video { width: 100%; height: 100%; object-fit: contain; transform: scale(0.92); }
 .countdown-digit {
-  font-family: var(--font-digital); font-weight: 900; font-size: calc(320px * var(--stage-scale));
+  font-family: var(--font-digital); font-weight: 400; font-size: calc(320px * var(--stage-scale));
   color: var(--pk-ink); text-shadow: 0 0 calc(80px * var(--stage-scale)) var(--pk-glow);
 }
 .countdown-digit.fallback-hidden { display: none; }
@@ -1012,7 +1014,9 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 /* The same for numbers in the title lines ("2026"), only in Bevan: other fonts' figures already
    match. Measured in Bevan: capitals 78, figures 67 units high, so 1.164 brings them level. */
 .stage-root[data-typography="bevan"] :is(.stage-brand, .cinema-header, .reveal-fest-caption) .cap-num { font-size: 1.164em; line-height: 0; }
-.sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
+/* Judge scores in bold Bevan, with a little air between the digits (owner, 26 Nov 2026: "scores
+   revert to previous bold but give spacing tiny btwn digits"). */
+.sr-value { font-family: var(--font-digital); font-weight: 800; letter-spacing: 0.04em; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
 .sr-total {
@@ -1054,7 +1058,8 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .score-badge-rim, .score-badge-ring { animation: none; }
 }
-.sr-total--image .sr-total-value { top: 50%; font-size: calc(88px * var(--stage-scale)); color: #3a1008; }
+/* Teacher's Dance total, larger (owner, 26 Nov 2026); still inside the badge's white window. */
+.sr-total--image .sr-total-value { top: 50%; font-size: calc(100px * var(--stage-scale)); color: #3a1008; }
 /* Full-size judge score shown over the badge before it flies into its card. */
 .sr-big {
   position: absolute; inset: 0; z-index: 4;
@@ -1075,7 +1080,7 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
   transition: opacity 0.18s ease;
 }
 .sr-big-value {
-  font-family: var(--font-digital); font-weight: 900; font-size: calc(148px * var(--stage-scale));
+  font-family: var(--font-digital); font-weight: 900; letter-spacing: 0.04em; font-size: calc(148px * var(--stage-scale));
   line-height: 1; color: var(--pk-ink);
   text-shadow: 0 calc(8px * var(--stage-scale)) calc(54px * var(--stage-scale)) rgba(0, 0, 0, 0.7);
   transform-origin: center center; will-change: transform;
@@ -1594,7 +1599,9 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
 /* The total keeps the wide design's proportion to its badge (128 on 540; 88 on the 540 image
    badge), so it stays inside the inner circle of the smaller square badge. */
 .stage-root[data-aspect="square"][data-typography] .sr-total-value { font-size: calc(370px * 128 / 540 * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography] .sr-total--image .sr-total-value { font-size: calc(370px * 88 / 540 * var(--stage-scale)); }
+/* Teacher's Dance badge a little larger than the others (its score window is small). */
+.stage-root[data-aspect="square"][data-typography] .sr-total.sr-total--image { width: calc(390px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography] .sr-total--image .sr-total-value { font-size: calc(390px * 100 / 540 * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .sr-cards { grid-area: cards; justify-self: center; gap: calc(12px * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography] .reveal-guru-column { gap: calc(8px * var(--stage-scale)); }
 /* Swamiji, prominent (owner, 26 Nov 2026: "make swamiji prominent increase size"). */
@@ -1627,10 +1634,14 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
    the team plate. "classic" is the original layout and keeps the rules above.
    ===================================================================================== */
 .stage-root[data-reveal-layout="guru-top"] .stage-scene > .phase-reveal {
-  display: grid; align-content: center; justify-content: stretch; justify-items: center;
+  /* Stacked from the top (owner, 26 Nov 2026: "theres gap at top ... shift everything just a bit
+     upward but dont touch the swamiji to border"): Swamiji starts just under the frame's top
+     centre ornament, which reaches 7.8 % down. */
+  /* The badge sits left of the centre line and the judge cards right of it. */
+  display: grid; align-content: start; justify-content: stretch; justify-items: center;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas: "guru guru" "name name" "badge cards";
-  padding: calc(90px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(250px * var(--stage-scale));
+  padding: calc(98px * var(--stage-scale)) calc(160px * var(--stage-scale)) calc(250px * var(--stage-scale));
   row-gap: calc(8px * var(--stage-scale)); column-gap: calc(56px * var(--stage-scale));
 }
 .stage-root[data-reveal-layout="guru-top"] .reveal-stage { display: contents; }
@@ -1638,13 +1649,14 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
 .stage-root[data-reveal-layout="guru-top"] .reveal-guru-column { grid-area: guru; justify-self: center; gap: calc(6px * var(--stage-scale)); }
 .stage-root[data-reveal-layout="guru-top"] .reveal-guru { width: calc(228px * var(--stage-scale)); }
 .stage-root[data-reveal-layout="guru-top"] .reveal-fest-caption { font-size: calc(26px * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-total { grid-area: badge; justify-self: end; width: calc(270px * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(270px * 128 / 540 * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(270px * 88 / 540 * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total { grid-area: badge; justify-self: end; width: calc(290px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(290px * 128 / 540 * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total.sr-total--image { width: calc(305px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(305px * 100 / 540 * var(--stage-scale)); }
 .stage-root[data-reveal-layout="guru-top"] .sr-cards { gap: calc(10px * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-card-face { padding: calc(6px * var(--stage-scale)) calc(28px * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-value { font-size: calc(58px * var(--stage-scale)); }
-.stage-root[data-reveal-layout="guru-top"] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-card-face { min-width: calc(500px * var(--stage-scale)); padding: calc(6px * var(--stage-scale)) calc(30px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-value { font-size: calc(62px * var(--stage-scale)); }
+.stage-root[data-reveal-layout="guru-top"] .sr-judge { font-size: calc(41px * var(--stage-scale)); }
 .stage-root[data-reveal-layout="guru-top"] .sr-cards { grid-area: cards; justify-self: start; align-self: center; }
 /* The warm light sits behind the score row, not the middle of the screen. */
 .stage-root[data-reveal-layout="guru-top"] .reveal-aura {
@@ -1653,18 +1665,24 @@ body[data-route="/control"] *, body[data-route="/judge"] * { animation-duration:
 
 /* The same layout on a square screen (1350 base). */
 .stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .stage-scene > .phase-reveal {
-  padding: 10.4% 7% 20%; row-gap: calc(12px * var(--stage-scale)); column-gap: calc(40px * var(--stage-scale));
+  /* In design pixels, not %: padding % follows the width, which pushed everything down on screens
+     a little wider than square (e.g. 1.41:1). These follow the stage scale (the height there). */
+  padding: calc(124px * var(--stage-scale)) calc(150px * var(--stage-scale)) calc(270px * var(--stage-scale));
+  row-gap: calc(8px * var(--stage-scale)); column-gap: calc(72px * var(--stage-scale));
 }
 /* Swamiji is the main component here (owner, 26 Nov 2026: "he shld be prominent"). */
 .stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .reveal-guru { width: calc(350px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total { width: calc(320px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(320px * 128 / 540 * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(320px * 88 / 540 * var(--stage-scale)); }
+/* The total badge as large as the row allows: down to just above the bottom title block. */
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total { width: calc(372px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total-value { font-size: calc(372px * 128 / 540 * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total.sr-total--image { width: calc(385px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-total--image .sr-total-value { font-size: calc(385px * 100 / 540 * var(--stage-scale)); }
 .stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .reveal-fest-caption { font-size: calc(28px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-cards { gap: calc(12px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-card-face { padding: calc(8px * var(--stage-scale)) calc(24px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-value { font-size: calc(58px * var(--stage-scale)); }
-.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-judge { font-size: calc(38px * var(--stage-scale)); }
+/* Judge cards as large as the score row allows (owner, 26 Nov 2026), matching the badge's height. */
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-cards { gap: calc(14px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-card-face { min-width: calc(470px * var(--stage-scale)); gap: calc(28px * var(--stage-scale)); padding: calc(10px * var(--stage-scale)) calc(30px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-value { font-size: calc(72px * var(--stage-scale)); }
+.stage-root[data-aspect="square"][data-typography][data-reveal-layout="guru-top"] .sr-judge { font-size: calc(46px * var(--stage-scale)); }
 
 /* Intro brand line with the BGS & SJB emblem above the institution name (revealLayout.js,
    Control -> Show settings). The block keeps its bottom edge and grows upward. */

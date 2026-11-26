@@ -315,7 +315,7 @@ export function createStage({ root, backend, fx, sound }) {
 
   /* The countdown on its own opaque layer above the intro, transparent until it fades in. */
   function prepareCountdown(current, startOptions) {
-    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
+    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont(), countdownStyle: () => view?.config?.countdownStyle });
     player.fadeTo?.(0);
     current.preroll = player;
     current.ready = Promise.resolve()
@@ -410,7 +410,7 @@ export function createStage({ root, backend, fx, sound }) {
       if (isPaused()) prepared.setPaused(true);
       return;
     }
-    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont() });
+    const player = createCountdownScene(filmLayer, { pack: packForActive(), loadHeartbeat: loadCueHeartbeat, font: activeStageFont(), countdownStyle: () => view?.config?.countdownStyle });
     film = player;
     const fallBack = () => {
       if (film !== player || view.showState.phase !== PHASE.SCORE_COUNTDOWN) return;
@@ -467,7 +467,7 @@ export function createStage({ root, backend, fx, sound }) {
       <div class="nameplate ${compact ? "nameplate-compact" : ""}">
         ${glints(NAME_GLINTS)}
         <div class="np-event">
-          ${showIcon ? `<span class="np-event-icon" aria-hidden="true">${escapeHtml(eventType ? eventType.icon || "" : "")}</span>` : ""}
+          ${showIcon && eventType && eventType.icon ? `<span class="np-event-icon" aria-hidden="true">${escapeHtml(eventType.icon)}</span>` : ""}
           <span class="np-event-label">${escapeHtml(typeLabel(eventType))}</span>
         </div>
         ${entry.college ? `<h2 class="np-team">${escapeHtml(entry.college)}</h2>` : ""}

@@ -63,3 +63,27 @@ describe("drawn countdown timing", () => {
     expect(css).toMatch(/\.stage-countdown-canvas \{[^}]*width: 100%/);
   });
 });
+
+describe("heart countdown", async () => {
+  const { heartBeatAt, HEART, SCENE_TIMING } = await import("../src/stage/countdownScene.js");
+  const { COUNTDOWN_STYLES, normalizeCountdownStyle } = await import("../src/show/revealLayout.js");
+
+  it("squeezes on the lub and less on the dub, then rests, like the reference heart", () => {
+    expect(heartBeatAt(-0.1)).toBe(0);
+    expect(heartBeatAt(0)).toBe(0);
+    expect(heartBeatAt(HEART.attackSec)).toBeCloseTo(1, 5);                       // the lub
+    const dubPeak = heartBeatAt(SCENE_TIMING.dubSec + HEART.attackSec);
+    expect(dubPeak).toBeGreaterThan(0.6);
+    expect(dubPeak).toBeLessThan(0.75);                                             // the smaller dub
+    expect(heartBeatAt(0.9)).toBeLessThan(0.05);                                    // at rest before the next beat
+    expect(HEART.contract).toBeGreaterThan(0.05);
+    expect(HEART.contract).toBeLessThan(0.12);                                      // ~10 % like the reference
+  });
+
+  it("offers the heart in the theme colour (default), in red, or the previous rings", () => {
+    expect(COUNTDOWN_STYLES.map((option) => option.id)).toEqual(["heart-theme", "heart-red", "rings"]);
+    expect(normalizeCountdownStyle("heart-red")).toBe("heart-red");
+    expect(normalizeCountdownStyle("hearts")).toBe("heart-theme");
+    expect(normalizeCountdownStyle(undefined)).toBe("heart-theme");
+  });
+});

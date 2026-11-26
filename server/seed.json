@@ -27,6 +27,7 @@
     "applauseSpeed": 1,
     "revealLayout": "classic",
     "brandLogoPosition": "beside",
+    "countdownStyle": "heart-theme",
     "themeNames": {},
     "musicLibrary": {
       "themes": {}
@@ -54,7 +55,6 @@
     {
       "id": "classical-dance",
       "label": "SEMI CLASSICAL DANCE",
-      "icon": "🦚",
       "order": 1,
       "enabled": true,
       "stub": false,

@@ -18,6 +18,7 @@ import { createProfileHeartbeatChain, standardBeatBuffer, FILM_AUDIO, HEARTBEAT 
 import { compactBeatBuffer } from "../fx/speakerProfile.js";
 import { heartbeatSoundFor, heartbeatBeatVariation } from "../show/audioConfig.js";
 import { isSquareScreen } from "./stageAspect.js";
+import { normalizeCountdownStyle } from "../show/revealLayout.js";
 
 /** Backdrop kind of an event-type pack -> scene design. */
 export const SCENE_THEME_BY_KIND = { marigold: "folk", temple: "classical", classical: "classical", chalkboard: "teachers", metro: "retrometro" };
@@ -193,6 +194,46 @@ function rgba(hex, alpha) {
   const h = String(hex || "#ffffff").replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6), 16) || 0;
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/* ------------------------------------------------------------------ heart countdown */
+
+/* Heart countdown (owner, 26 Nov 2026, with a reference video: "instead of a circular borders
+   rotating place a heart outline which beats accordingly to timing and the outline lines go away
+   as circular lines move ... the colour of outline shld match the theme ... option ... red").
+   Measured on the reference: the heart contracts ~10 % twice per beat, ~0.33 s apart (lub, dub),
+   then rests. Here it squeezes on the countdown's own lub and dub (the heartbeat sound), and each
+   beat sends a heart-shaped echo outward that fades, as the circular ripples did. */
+export const HEART = {
+  scale: 21,            // design units per heart unit (the curve spans 32 x 29 units); wide screens
+  squareScale: 24,      // square screens have room above and below for a larger heart
+  contract: 0.09,       // squeeze on the lub (the dub squeezes 70 % of that)
+  attackSec: 0.07,      // squeeze time
+  release: 9,           // relax rate (1/s)
+  // Echoes travel outward off the screen (owner, 26 Nov 2026: "the lines shld go outward of
+  // screen"): accelerating, they reach 6.5x the heart's size, past every edge, as they fade.
+  echoLifeSec: 2.2,
+  echoGrow: 5.5,
+  echoEase: 1.4,
+  red: { color: "#ff3b4a", glow: "#ff1030" },
+};
+
+/* The classic heart curve, y pointing down, lobes at y ~ -12 and the tip at y = 17. */
+const HEART_POINTS = Array.from({ length: 181 }, (_, i) => {
+  const t = (i / 180) * TAU;
+  return [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))];
+});
+
+function heartPath(g, k) {
+  g.beginPath();
+  HEART_POINTS.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+  g.closePath();
+}
+
+/** The heart's squeeze, 0..1: quick on the lub, a smaller one on the dub, relaxing in between. */
+export function heartBeatAt(sinceBeat) {
+  const squeeze = (dt) => (dt < 0 ? 0 : dt < HEART.attackSec ? dt / HEART.attackSec : Math.exp(-(dt - HEART.attackSec) * HEART.release));
+  return Math.max(squeeze(sinceBeat), 0.7 * squeeze(sinceBeat - SCENE_TIMING.dubSec));
 }
 
 function offscreen(size) {
@@ -592,7 +633,7 @@ const DESIGNS = {
 
 /* font: "bevan" draws every theme's numbers in the Teacher's Dance lettering (stageFonts.js);
    "theme" keeps each design's own face. */
-export function createCountdownScene(container, { pack = null, loadHeartbeat = () => Promise.resolve(null), font = "theme" } = {}) {
+export function createCountdownScene(container, { pack = null, loadHeartbeat = () => Promise.resolve(null), font = "theme", countdownStyle = () => undefined } = {}) {
   const themeName = sceneThemeFor(pack);
   const design = DESIGNS[themeName];
   const digitFamily = font === "bevan" && design.font !== "Bevan" ? '"Bevan", Georgia, serif' : null;
@@ -808,6 +849,74 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     }
   }
 
+  function heartColors(style) {
+    if (style === "heart-red") return HEART.red;
+    const ring = design.ring(palette);
+    return { color: ring.color, glow: ring.glow || ring.color };
+  }
+
+  /* The heart: echoes travelling outward (like the old ripples), then the beating outline with
+     a faint wireframe inside it, after the reference's glowing mesh heart. */
+  function drawHeart(g, w, h, s, state, waiting, style) {
+    const { color, glow } = heartColors(style);
+    const k = (isSquareScreen(w, h) ? HEART.squareScale : HEART.scale) * s;
+    const cx = w / 2;
+    const cy = h / 2 - 22 * s;   // the number (at h/2 + 10s) sits in the heart's body
+    g.save();
+    g.lineJoin = "round";
+    if (!waiting) {
+      const life = HEART.echoLifeSec;
+      for (let b = Math.max(0, Math.floor(state.t - life)); b <= state.beat; b++) {
+        for (const [lag, strength] of [[0, 1], [SCENE_TIMING.dubSec, 0.55]]) {
+          const age = state.t - b - lag;
+          if (age < 0 || age > life) continue;
+          const q = age / life;
+          const grow = 1 + HEART.echoGrow * q ** HEART.echoEase;
+          const alpha = (1 - q) ** 1.2 * strength * 0.85;
+          g.save();
+          g.translate(cx, cy);
+          g.scale(grow, grow);
+          if (!reduced) { g.shadowColor = rgba(glow, alpha); g.shadowBlur = 16 * s; }
+          g.strokeStyle = rgba(color, alpha);
+          g.lineWidth = Math.max(1.5, 5 * s) / grow;   // the same width on screen at any size
+          heartPath(g, k);
+          g.stroke();
+          g.restore();
+        }
+      }
+    }
+    const beat = waiting || reduced ? 0 : heartBeatAt(state.sinceBeat);
+    const size = 1 - HEART.contract * beat;
+    g.translate(cx, cy);
+    g.scale(size, size);
+    // Soft body and a faint wireframe, clipped to the heart.
+    heartPath(g, k);
+    g.fillStyle = rgba(glow, 0.1 + 0.08 * beat);
+    g.fill();
+    g.save();
+    heartPath(g, k);
+    g.clip();
+    const step = 15 * s;
+    g.lineWidth = Math.max(1, 1.2 * s);
+    g.strokeStyle = rgba(color, 0.14 + 0.08 * beat);
+    for (let x = -16 * k; x <= 16 * k; x += step) { g.beginPath(); g.moveTo(x, -13 * k); g.lineTo(x, 18 * k); g.stroke(); }
+    g.strokeStyle = rgba(color, 0.07 + 0.05 * beat);
+    for (let y = -13 * k; y <= 18 * k; y += step) { g.beginPath(); g.moveTo(-17 * k, y); g.lineTo(17 * k, y); g.stroke(); }
+    g.restore();
+    // The glowing outline, with a hot core that brightens on each squeeze.
+    if (!reduced) { g.shadowColor = rgba(glow, 1); g.shadowBlur = (30 + 34 * beat) * s; }
+    g.strokeStyle = rgba(color, 0.97);
+    g.lineWidth = 9 * s;
+    heartPath(g, k);
+    g.stroke();
+    g.shadowBlur = 0;
+    g.strokeStyle = rgba("#ffffff", 0.3 + 0.35 * beat);
+    g.lineWidth = 2 * s;
+    heartPath(g, k);
+    g.stroke();
+    g.restore();
+  }
+
   function drawSparks(g, w, h, s, time, pulse) {
     const reach = Math.hypot(w, h) / 2;
     for (const p of sparks) {
@@ -857,27 +966,32 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     g.fillStyle = glow;
     g.fillRect(0, 0, w, h);
 
-    // Ornament: drawn once, only rotated and gently swelled on each beat.
-    g.save();
-    g.translate(w / 2, h / 2);
-    const swell = 1 + 0.025 * pulse;
-    g.scale(swell, swell);
-    g.rotate(time * design.spin[0]);
-    g.drawImage(ornament, -ornamentSize / 2, -ornamentSize / 2);
-    g.restore();
+    const style = normalizeCountdownStyle(countdownStyle());
+    if (style === "rings") {
+      // Ornament: drawn once, only rotated and gently swelled on each beat.
+      g.save();
+      g.translate(w / 2, h / 2);
+      const swell = 1 + 0.025 * pulse;
+      g.scale(swell, swell);
+      g.rotate(time * design.spin[0]);
+      g.drawImage(ornament, -ornamentSize / 2, -ornamentSize / 2);
+      g.restore();
 
-    if (!waiting) drawRipples(g, w, h, s, state);
+      if (!waiting) drawRipples(g, w, h, s, state);
 
-    // The sweep around the number fills once per second, so it closes on every beat.
-    g.save();
-    g.translate(w / 2, h / 2);
-    g.strokeStyle = rgba(design.ring(palette).color, 0.9);
-    g.lineCap = "round";
-    g.lineWidth = 8 * s;
-    g.beginPath();
-    g.arc(0, 0, 222 * s, -Math.PI / 2, -Math.PI / 2 + TAU * state.sinceBeat);
-    g.stroke();
-    g.restore();
+      // The sweep around the number fills once per second, so it closes on every beat.
+      g.save();
+      g.translate(w / 2, h / 2);
+      g.strokeStyle = rgba(design.ring(palette).color, 0.9);
+      g.lineCap = "round";
+      g.lineWidth = 8 * s;
+      g.beginPath();
+      g.arc(0, 0, 222 * s, -Math.PI / 2, -Math.PI / 2 + TAU * state.sinceBeat);
+      g.stroke();
+      g.restore();
+    } else {
+      drawHeart(g, w, h, s, state, waiting, style);
+    }
 
     // The number, with a thump on the lub.
     g.save();

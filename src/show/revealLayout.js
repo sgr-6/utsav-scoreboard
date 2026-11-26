@@ -34,3 +34,20 @@ export function isBrandLogoPosition(value) {
 export function normalizeBrandLogoPosition(value) {
   return isBrandLogoPosition(value) ? value : DEFAULT_BRAND_LOGO_POSITION;
 }
+
+/* Countdown look (owner, 26 Nov 2026): a beating heart outline in the theme's colour (default),
+   the same heart in red, or the previous rotating rings. Read live by the countdown scene. */
+export const COUNTDOWN_STYLES = [
+  { id: "heart-theme", label: "Heart · theme colour" },
+  { id: "heart-red", label: "Heart · red" },
+  { id: "rings", label: "Rings (previous look)" },
+];
+export const DEFAULT_COUNTDOWN_STYLE = "heart-theme";
+
+export function isCountdownStyle(value) {
+  return COUNTDOWN_STYLES.some((option) => option.id === value);
+}
+
+export function normalizeCountdownStyle(value) {
+  return isCountdownStyle(value) ? value : DEFAULT_COUNTDOWN_STYLE;
+}

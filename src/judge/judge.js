@@ -97,7 +97,7 @@ export function createJudge({ root, backend }) {
 
     root.querySelector(".scorer-now").innerHTML = entry
       ? `
-        <div class="now-event">${escapeHtml(type ? `${type.icon || ""} ${eventTypeDisplayName(manifest, view.config, type)}` : "")}</div>
+        <div class="now-event">${escapeHtml(type ? [type.icon, eventTypeDisplayName(manifest, view.config, type)].filter(Boolean).join(" ") : "")}</div>
         <div class="now-team">${escapeHtml(entry.college || "")}</div>
         ${
           view.summary && view.summary.total !== null

@@ -11,7 +11,7 @@ import { resolve, PHASE, ACTION, isScoreEntryOpen, normalizeSequenceSeconds, SEQ
 import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
-import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS } from "../show/revealLayout.js";
+import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS, isCountdownStyle, normalizeCountdownStyle, COUNTDOWN_STYLES } from "../show/revealLayout.js";
 import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
@@ -26,7 +26,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound", "revealLayout", "brandLogoPosition",
+  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound", "revealLayout", "brandLogoPosition", "countdownStyle",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -42,6 +42,7 @@ function seedState() {
     revealFestCaption: fresh.config.revealFestCaption !== false,
     revealLayout: normalizeRevealLayout(fresh.config.revealLayout),
     brandLogoPosition: normalizeBrandLogoPosition(fresh.config.brandLogoPosition),
+    countdownStyle: normalizeCountdownStyle(fresh.config.countdownStyle),
     brandLines: normalizeBrandLines(fresh.config.brandLines),
     heartbeatFocus: Boolean(fresh.config.heartbeatFocus),
     speakerProfile: normalizeSpeakerProfileId(fresh.config.speakerProfile),
@@ -366,6 +367,9 @@ export function createMemoryAdapter() {
         if (!fonts || typeof fonts !== "object" || Array.isArray(fonts) || Object.values(fonts).some((font) => !isStageFont(font))) {
           return fail('Stage font must be "bevan" or "theme" for each theme.');
         }
+      }
+      if (Object.hasOwn(patch || {}, "countdownStyle") && !isCountdownStyle(patch.countdownStyle)) {
+        return fail(`Countdown look must be ${COUNTDOWN_STYLES.map((option) => `"${option.id}"`).join(", ")}.`);
       }
       if (Object.hasOwn(patch || {}, "brandLogoPosition") && !isBrandLogoPosition(patch.brandLogoPosition)) {
         return fail(`Logo position must be ${BRAND_LOGO_POSITIONS.map((option) => `"${option.id}"`).join(" or ")}.`);

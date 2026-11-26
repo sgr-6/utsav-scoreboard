@@ -77,6 +77,10 @@ The stage detects its screen shape. Anything narrower than 3:2 (1:1, 5:4, 4:3) g
 
 Measured on a 540 × 540 stage for every theme and phase: nothing overlaps and every block sits between the top (~10 %) and bottom (~90 %) ornaments.
 
+### Heart countdown
+
+The countdown shows a glowing heart outline instead of the rotating circular rings (after the owner's reference video). It squeezes about 9 % on each lub and a little less on each dub, in time with the heartbeat sound, then rests; each beat (lub and dub) sends a heart-shaped outline outward, accelerating until it runs off every edge of the screen as it fades, as the circular ripples did. Inside is a faint wireframe, like the reference's mesh heart. **Control → Show settings → Countdown** picks *Heart · theme colour* (default: gold on Folk and Semi Classical, chalk on Teacher's Dance, neon lime on Retro v/s Metro), *Heart · red*, or *Rings (previous look)*. It switches at once, even mid-countdown. Square screens get a larger heart.
+
 ### Score screen layout, intro logo and Retro v/s Metro
 
 - **Score screen layout** (Control → Show settings): *Swamiji left · score in the middle* (the original, default) or *Swamiji at the top · score on the left*: Swamiji centred at the top, then the team, then the total score on the left and the judges on the right, with the title block along the bottom. It switches the stage at once, even while a score is showing, and is laid out for both square and 16:9 screens.

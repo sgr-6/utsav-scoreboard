@@ -23,7 +23,7 @@ import { updateShowClock, showAdvanceDelay, recoverShowClock } from "../src/show
 import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore } from "../src/show/scoring.js";
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { phoneAddresses } from "../src/show/network.js";
-import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS } from "../src/show/revealLayout.js";
+import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS, isCountdownStyle, normalizeCountdownStyle, COUNTDOWN_STYLES } from "../src/show/revealLayout.js";
 import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
@@ -131,6 +131,7 @@ function normalizeConfig(base, current) {
   config.revealFestCaption = current?.revealFestCaption !== false;
   config.revealLayout = normalizeRevealLayout(current?.revealLayout);
   config.brandLogoPosition = normalizeBrandLogoPosition(current?.brandLogoPosition);
+  config.countdownStyle = normalizeCountdownStyle(current?.countdownStyle);
   config.brandLines = normalizeBrandLines(current?.brandLines);
   config.heartbeatFocus = Boolean(current?.heartbeatFocus);
   config.speakerProfile = normalizeSpeakerProfileId(config.speakerProfile);
@@ -213,6 +214,15 @@ function newestReadableSnapshot() {
    show still holding the old name gets the new one; any other name the operator set is kept. */
 export const RETRO_OLD_NAME = "RETRO METRO";
 export const RETRO_NEW_NAME = "RETRO V/S METRO";
+/* No peacock on Semi Classical (owner, 26 Nov 2026: "remove the peacock logo on semiclassical
+   everywhere"): a saved show still holding it loses it on load. */
+const SEMI_CLASSICAL_OLD_ICON = "🦚";
+function removeSemiClassicalPeacock(state) {
+  for (const type of state.eventTypes || []) {
+    if (type.id === "classical-dance" && type.icon === SEMI_CLASSICAL_OLD_ICON) delete type.icon;
+  }
+}
+
 function upgradeRetroName(state) {
   const names = state.config && state.config.themeNames;
   if (names && String(names.retrometro || "").trim().toUpperCase() === RETRO_OLD_NAME) names.retrometro = RETRO_NEW_NAME;
@@ -239,6 +249,7 @@ function hydrateState(saved) {
     eventTypes: reconcileEventTypes(saved.eventTypes || [], seed.eventTypes, saved.entries || []),
   };
   upgradeRetroName(state);
+  removeSemiClassicalPeacock(state);
   const known = new Set(state.eventTypes.map((type) => type.id));
   const orphaned = (state.entries || []).filter((entry) => !known.has(entry.eventTypeId));
   if (orphaned.length) {
@@ -824,6 +835,9 @@ function handleConfig(body, actor) {
       return { error: 'Stage font must be "bevan" or "theme" for each theme.', status: 400 };
     }
   }
+  if (Object.hasOwn(patch, "countdownStyle") && !isCountdownStyle(patch.countdownStyle)) {
+    return { error: `Countdown look must be ${COUNTDOWN_STYLES.map((option) => `"${option.id}"`).join(", ")}.`, status: 400 };
+  }
   if (Object.hasOwn(patch, "brandLogoPosition") && !isBrandLogoPosition(patch.brandLogoPosition)) {
     return { error: `Logo position must be ${BRAND_LOGO_POSITIONS.map((option) => `"${option.id}"`).join(" or ")}.`, status: 400 };
   }
@@ -850,7 +864,7 @@ function handleConfig(body, actor) {
     "scoreScale", "revealMode", "autoAdvance", "musicVolume", "musicMuted",
     "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
     "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-    "revealFestCaption", "revealLayout", "brandLogoPosition",
+    "revealFestCaption", "revealLayout", "brandLogoPosition", "countdownStyle",
   ];
   for (const key of allowed) {
     if (patch[key] !== undefined) state.config[key] = patch[key];
