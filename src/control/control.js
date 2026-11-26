@@ -18,7 +18,8 @@ import { buildStandingsHtml } from "../show/export.js";
 import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
-import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed } from "../show/audioConfig.js";
+import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed, HEARTBEAT_SOUNDS, normalizeHeartbeatSound } from "../show/audioConfig.js";
+import { playHeartbeatPreview } from "../stage/countdownScene.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
 import { qrSvg } from "../util/qrcode.js";
@@ -170,6 +171,20 @@ export function createControl({ root, backend, onRequireReload }) {
                 <span class="audio-name">Heartbeat</span>
                 <input class="audio-range heartbeat-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Heartbeat volume" />
                 <span class="audio-mute audio-mute-spacer" aria-hidden="true"><input type="checkbox" tabindex="-1" disabled /> Mute</span>
+              </div>
+              <div class="heartbeat-sounds">
+                <span class="audio-name" id="heartbeat-sound-label">Heartbeat sound</span>
+                <div class="heartbeat-sound-options" role="group" aria-labelledby="heartbeat-sound-label">
+                  ${HEARTBEAT_SOUNDS.map((item) => `
+                    <div class="heartbeat-sound" data-heartbeat-card="${item.id}">
+                      <button type="button" class="heartbeat-sound-pick" data-heartbeat-sound="${item.id}" aria-pressed="false">
+                        <span class="heartbeat-sound-name">${escapeHtml(item.label)}</span>
+                        <span class="heartbeat-sound-hint">${escapeHtml(item.hint)}</span>
+                      </button>
+                      <button type="button" class="heartbeat-sound-listen" data-heartbeat-listen="${item.id}" aria-label="Listen to ${escapeHtml(item.label)} on this device" title="Listen here (this device, 4 beats)">▶</button>
+                    </div>`).join("")}
+                </div>
+                <p class="sound-check-hint">▶ plays 4 beats on this device; choosing one sets the stage's countdown from the next countdown. Use Test heartbeat to hear it on the stage. The Laptop &amp; phone speaker setup rebuilds any heartbeat for small speakers.</p>
               </div>
               <div class="audio-row">
                 <span class="audio-name">Music</span>
@@ -1127,6 +1142,50 @@ export function createControl({ root, backend, onRequireReload }) {
     paintAudio();
   });
 
+  // Heartbeat sound: pick one for the stage, or ▶ to hear it here first.
+  let listenStop = null;
+  let listenRun = 0;
+  root.querySelector(".heartbeat-sound-options").addEventListener("click", async (event) => {
+    const pick = event.target.closest("[data-heartbeat-sound]");
+    if (pick) {
+      if (pick.getAttribute("aria-pressed") !== "true") {
+        pushAudioConfig({ heartbeatSound: pick.dataset.heartbeatSound });
+        paintAudio();
+        const chosen = HEARTBEAT_SOUNDS.find((item) => item.id === pick.dataset.heartbeatSound);
+        notify(`Heartbeat sound: ${chosen ? chosen.label : pick.dataset.heartbeatSound}. Use Test heartbeat to hear it on the stage.`, "ok");
+      }
+      return;
+    }
+    const listen = event.target.closest("[data-heartbeat-listen]");
+    if (!listen) return;
+    const run = ++listenRun;
+    listenStop?.();
+    listenStop = null;
+    for (const button of root.querySelectorAll("[data-heartbeat-listen]")) button.classList.toggle("is-playing", button === listen);
+    try {
+      const stop = await playHeartbeatPreview({ beats: 4, soundId: listen.dataset.heartbeatListen });
+      if (run !== listenRun) { stop?.(); return; }
+      if (!stop) {
+        listen.classList.remove("is-playing");
+        notify("This device could not play the heartbeat. Check its sound, then try again.");
+        return;
+      }
+      listenStop = stop;
+      setTimeout(() => { if (run === listenRun) listen.classList.remove("is-playing"); }, 4100);
+    } catch {
+      listen.classList.remove("is-playing");
+    }
+  });
+
+  function paintHeartbeatSound(config) {
+    const chosen = normalizeHeartbeatSound(config.heartbeatSound);
+    for (const button of root.querySelectorAll("[data-heartbeat-sound]")) {
+      const on = button.dataset.heartbeatSound === chosen;
+      button.setAttribute("aria-pressed", String(on));
+      button.closest(".heartbeat-sound").classList.toggle("is-active", on);
+    }
+  }
+
   function paintApplauseChoices(config) {
     const track = normalizeApplauseTrack(config.applauseTrack);
     const speed = normalizeApplauseSpeed(config.applauseSpeed);
@@ -1173,6 +1232,7 @@ export function createControl({ root, backend, onRequireReload }) {
     const config = (view && view.config) || {};
     paintSpeakerSetup(pendingSpeakerProfile || config.speakerProfile || "standard");
     paintApplauseChoices({ ...config, ...pendingAudioPatch });
+    paintHeartbeatSound({ ...config, ...pendingAudioPatch });
     for (const [key, input] of Object.entries(audioInputs)) {
       if (!input) continue;
       if (input.type === "checkbox") {

@@ -18,6 +18,7 @@
     "musicMuted": false,
     "countdownVideoVolume": 1,
     "heartbeatVolume": 1,
+    "heartbeatSound": "film",
     "bangVolume": 1,
     "bangMuted": false,
     "applauseVolume": 1,

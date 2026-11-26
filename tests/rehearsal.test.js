@@ -399,6 +399,15 @@ describe("rehearsal backend", () => {
     await flush();
     expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
 
+    // Heartbeat sound: only the offered sounds are stored.
+    expect(view.config.heartbeatSound).toBe("film");
+    await backend.updateConfig({ heartbeatSound: "chest" });
+    await flush();
+    expect(view.config.heartbeatSound).toBe("chest");
+    await backend.updateConfig({ heartbeatSound: "robot" });
+    await flush();
+    expect(view.config.heartbeatSound).toBe("film");
+
     // Per-category countdown films are retired: the old setting is ignored, not stored.
     await backend.updateConfig({ countdownVideos: { "folk-dance": { video: "countdown", volume: 0.6 } } });
     await flush();

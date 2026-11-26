@@ -580,6 +580,15 @@ describe("show server totals", () => {
     view = await request("/api/bootstrap");
     expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
 
+    // Heartbeat sound: only the offered sounds are stored.
+    expect(view.config.heartbeatSound).toBe("film");
+    await request("/api/config", { config: { heartbeatSound: "deep" } });
+    view = await request("/api/bootstrap");
+    expect(view.config.heartbeatSound).toBe("deep");
+    await request("/api/config", { config: { heartbeatSound: "robot" } });
+    view = await request("/api/bootstrap");
+    expect(view.config.heartbeatSound).toBe("film");
+
     // Per-category countdown films are retired: the old setting is dropped, never stored.
     await request("/api/config", {
       config: { countdownVideos: { "folk-dance": { video: "countdown", startOffset: 3, revealCue: 10, volume: 0.7 } } },

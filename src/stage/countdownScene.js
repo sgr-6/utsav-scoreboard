@@ -16,6 +16,7 @@
 import { sound } from "../fx/audio.js";
 import { createProfileHeartbeatChain, standardBeatBuffer, FILM_AUDIO, HEARTBEAT } from "./heartbeatChain.js";
 import { compactBeatBuffer } from "../fx/speakerProfile.js";
+import { heartbeatSoundFor, heartbeatBeatVariation } from "../show/audioConfig.js";
 
 /** Backdrop kind of an event-type pack -> scene design. */
 export const SCENE_THEME_BY_KIND = { marigold: "folk", temple: "classical", classical: "classical", chalkboard: "teachers", metro: "retrometro" };
@@ -65,45 +66,89 @@ export function beatPlan(elapsedSec, totalSec, onsetSec, catchUpSec = HEARTBEAT.
   return plan;
 }
 
-/** Fallback heartbeat: the supplied heartbeat cue's first lub-dub (lub at 0.04 s). */
-/** The countdown's single lub-dub: the supplied films' own first heartbeat (film 0.28-1.22 s,
-    5 ms fade in, 60 ms fade out), saved once as a small WAV so the films are not needed.
+/** The countdown's lub-dub. "film" is the supplied films' own first heartbeat (film 0.28-1.22 s,
+    5 ms fade in, 60 ms fade out), saved once as a small WAV so the films are not needed; the
+    natural sounds hold several different beats in 1 s slots (HEARTBEAT_SOUNDS in audioConfig.js,
+    built by scripts/build-heartbeats.mjs). The operator picks one in Control -> Audio.
     An offline decoder works before the stage's audio is unlocked. */
 export const HEARTBEAT_URL = "/assets/audio/heartbeat_beat.wav";
-let heartbeatLoad = null;
-export function loadCueHeartbeat() {
+const heartbeatLoads = new Map();
+export function loadCueHeartbeat(soundId = sound.heartbeatSound) {
   if (typeof OfflineAudioContext !== "function" || typeof fetch !== "function") return Promise.resolve(null);
-  if (!heartbeatLoad) {
-    heartbeatLoad = (async () => {
-      const response = await fetch(HEARTBEAT_URL, { cache: "force-cache" });
+  const item = heartbeatSoundFor(soundId);
+  if (!heartbeatLoads.has(item.id)) {
+    const load = (async () => {
+      const response = await fetch(item.url, { cache: "force-cache" });
       if (!response.ok) return null;
       const decoder = new OfflineAudioContext(1, 1, 44100);
-      const buffer = await decoder.decodeAudioData(await response.arrayBuffer());
-      return { buffer, onsetSec: HEARTBEAT.onsetSec };
+      const whole = await decoder.decodeAudioData(await response.arrayBuffer());
+      const buffers = [];
+      const variants = Math.max(1, item.variants || 1);
+      if (variants === 1 || !(item.slotSec > 0)) buffers.push(whole);
+      else {
+        const slot = Math.round(item.slotSec * whole.sampleRate);
+        for (let v = 0; v < variants && (v + 1) * slot <= whole.length; v++) {
+          const part = decoder.createBuffer(whole.numberOfChannels, slot, whole.sampleRate);
+          for (let c = 0; c < whole.numberOfChannels; c++) part.getChannelData(c).set(whole.getChannelData(c).subarray(v * slot, (v + 1) * slot));
+          buffers.push(part);
+        }
+      }
+      if (!buffers.length) return null;
+      return { id: item.id, buffer: buffers[0], buffers, onsetSec: item.onsetSec ?? HEARTBEAT.onsetSec };
     })().catch(() => null);
+    heartbeatLoads.set(item.id, load);
     // A failed load may be retried at the next countdown.
-    heartbeatLoad.then((result) => { if (!result) heartbeatLoad = null; });
+    load.then((result) => { if (!result && heartbeatLoads.get(item.id) === load) heartbeatLoads.delete(item.id); });
   }
-  return heartbeatLoad;
+  return heartbeatLoads.get(item.id);
 }
 
-/** Build the selected profile's beat before a countdown needs it (tens of ms of work). */
-export function prepareHeartbeat(profile = "standard") {
+/** Beat number `index` of a countdown: the buffer to play, its playback rate and level. */
+export function beatFor(beat, index, seed, prepare = (buffer) => buffer) {
+  const buffers = beat.buffers || [beat.buffer];
+  const { variant, rate, gain } = heartbeatBeatVariation(beat.id, index, seed);
+  return { buffer: prepare(buffers[variant % buffers.length]), rate, gain };
+}
+
+/** Build the selected sound's beats for the selected profile before a countdown needs them
+    (tens of ms of work per beat). */
+export function prepareHeartbeat(profile = "standard", soundId = sound.heartbeatSound) {
   if (typeof AudioBuffer !== "function") return Promise.resolve(false);
-  return loadCueHeartbeat().then((beat) => {
+  return loadCueHeartbeat(soundId).then((beat) => {
     if (!beat) return false;
-    if (profile === "compact") compactBeatBuffer(null, beat.buffer);
-    else standardBeatBuffer(null, beat.buffer);
+    for (const buffer of beat.buffers || [beat.buffer]) {
+      if (profile === "compact") compactBeatBuffer(null, buffer);
+      else standardBeatBuffer(null, buffer);
+    }
     return true;
   }).catch(() => false);
+}
+
+/* One source per beat: its own rate, and its own gain when the level is varied. */
+function playBeat(ctx, chain, { buffer, rate, gain }, when, offset = 0) {
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  if (source.playbackRate && rate !== 1) source.playbackRate.value = rate;
+  if (gain !== 1 && typeof ctx.createGain === "function") {
+    const level = ctx.createGain();
+    level.gain.value = gain;
+    source.connect(level);
+    level.connect(chain.input);
+    source.addEventListener?.("ended", () => { try { level.disconnect(); } catch { /* gone */ } });
+  } else {
+    source.connect(chain.input);
+  }
+  source.start(when, offset);
+  return source;
 }
 
 /**
  * Sound check: the countdown's own heartbeat, through the same path and speaker profile as
  * a real countdown, one lub-dub per second. Resolves to a stop function, or null when the
- * stage cannot play it (audio locked or the beat failed to load).
+ * stage cannot play it (audio locked or the beat failed to load). `soundId` plays another
+ * heartbeat sound than the selected one (the operator panel's "listen" buttons).
  */
-export async function playHeartbeatPreview({ beats = 3 } = {}) {
+export async function playHeartbeatPreview({ beats = 3, soundId = sound.heartbeatSound } = {}) {
   if (!sound.ctx) sound.init?.();
   const ctx = sound.ctx;
   if (!ctx) return null;
@@ -111,22 +156,17 @@ export async function playHeartbeatPreview({ beats = 3 } = {}) {
     try { await ctx.resume?.(); } catch { return null; }
     if (ctx.state !== "running") return null;
   }
-  const beat = await loadCueHeartbeat();
+  const beat = await loadCueHeartbeat(soundId);
   if (!beat) return null;
   const target = typeof sound.heartbeatOutput === "function" ? sound.heartbeatOutput() : ctx.destination;
   const chain = createProfileHeartbeatChain(ctx, sound.speakerProfile, target);
   const level = sound.muted ? 0 : Math.min(1, Math.max(0, Number(sound.heartbeatVolume) || 0));
   chain.level.gain.value = level * 10 ** (chain.driveDb / 20);
-  const playable = chain.bufferFor ? chain.bufferFor(beat.buffer) : beat.buffer;
+  const prepare = (buffer) => (chain.bufferFor ? chain.bufferFor(buffer) : buffer);
+  const seed = Math.floor(Math.random() * 1000);
   const now = ctx.currentTime + 0.05;
   const sources = [];
-  for (let i = 0; i < beats; i++) {
-    const source = ctx.createBufferSource();
-    source.buffer = playable;
-    source.connect(chain.input);
-    source.start(now + i);
-    sources.push(source);
-  }
+  for (let i = 0; i < beats; i++) sources.push(playBeat(ctx, chain, beatFor(beat, i, seed, prepare), now + i));
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -582,6 +622,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
   let sparks = [];
   let chain = null;
   let beat = null;
+  const beatSeed = Math.floor(Math.random() * 1000); // a different run of beats each countdown
   let beatSources = [];
   let plannedFrom = null;
   let watchedCtx = null;
@@ -674,12 +715,11 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     stopBeats();
     plannedFrom = key;
     const now = chain.ctx.currentTime;
-    for (const { delay, offset } of beatPlan(elapsed, totalSec, beat.onsetSec)) {
-      const source = chain.ctx.createBufferSource();
-      source.buffer = chain.bufferFor ? chain.bufferFor(beat.buffer) : beat.buffer;
-      source.connect(chain.input);
-      source.start(now + delay, offset);
-      beatSources.push(source);
+    const prepare = (buffer) => (chain.bufferFor ? chain.bufferFor(buffer) : buffer);
+    for (const { at, delay, offset } of beatPlan(elapsed, totalSec, beat.onsetSec)) {
+      // Each digit's beat: its own variant, pitch and level (fixed per digit, so a re-plan
+      // never changes a beat already heard).
+      beatSources.push(playBeat(chain.ctx, chain, beatFor(beat, Math.round(at), beatSeed, prepare), now + delay, offset));
     }
   }
 

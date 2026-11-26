@@ -1265,6 +1265,22 @@ button.network-link { background: transparent; font: inherit; font-size: 12px; c
 .audio-range { flex: 1; min-width: 60px; accent-color: var(--gold); }
 .audio-mute { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .audio-mute input { accent-color: var(--gold); }
+/* Heartbeat sound: a card per sound (pick it, or ▶ to hear it on this device). */
+.heartbeat-sounds { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
+.heartbeat-sounds .audio-name { flex: none; }
+.heartbeat-sound-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.heartbeat-sound { display: flex; align-items: stretch; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 10px; overflow: hidden; }
+.heartbeat-sound:hover { border-color: #2f4566; }
+.heartbeat-sound.is-active { border-color: var(--gold); background: rgba(255, 215, 0, 0.1); }
+.heartbeat-sound-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 11px; text-align: left; background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; }
+.heartbeat-sound-pick:focus-visible, .heartbeat-sound-listen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+.heartbeat-sound-name { font-size: 13px; font-weight: 700; color: var(--text); }
+.heartbeat-sound.is-active .heartbeat-sound-name { color: var(--gold); }
+.heartbeat-sound-hint { font-size: 11px; line-height: 1.35; color: var(--text-muted); }
+.heartbeat-sound-listen { flex: none; width: 44px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.03); border: 0; border-left: 1px solid #1b2942; color: var(--text-muted); cursor: pointer; font-size: 14px; }
+.heartbeat-sound-listen:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+.heartbeat-sound-listen.is-playing { color: var(--gold); background: rgba(255, 215, 0, 0.12); }
+@media (max-width: 520px) { .heartbeat-sound-options { grid-template-columns: 1fr; } }
 /* Applause recording and speed: small segmented choices under the applause slider. */
 .audio-choices { flex: 1; display: flex; gap: 6px; flex-wrap: wrap; }
 .audio-choice { flex: 1 1 0; min-width: 52px; min-height: 32px; padding: 5px 10px; background: rgba(10, 18, 32, 0.7); border: 1px solid #1b2942; border-radius: 8px; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }

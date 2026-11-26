@@ -98,6 +98,13 @@ The last stage before the speakers is a look-ahead safety limiter (`src/fx/stage
 
 **Heartbeat focus** (Control → Audio): for big halls on a full sound system. Music, bangs, score sounds and applause play at 50 % (half the signal, −6 dB) while the countdown heartbeat stays at full volume, so the heartbeat stands out without turning the whole system down. It applies at once with a 0.3 s ramp and works with either speaker setup.
 
+**Heartbeat sound** (Control → Audio, under the Heartbeat slider): pick the countdown's heartbeat; **▶** on each option plays 4 beats on the device you are on, so you can compare before choosing, and **Test heartbeat** plays the chosen one on the stage. It applies from the next countdown.
+- **Film (current)** (default): the countdown films' beat used since 24 Nov. It is a long, steady 50–70 Hz tone (about 150 ms near full level per "lub"), the same every second, which is what makes it sound a little synthetic.
+- **Film, varied**: the same beat, each one up to 2.5 % higher or lower and up to 1.5 dB quieter, like a real pulse.
+- **Natural · chest / deep / clear**: modelled on real heart sounds (`scripts/build-heartbeats.mjs`, `npm run audio:heartbeats`): a short, noisy, split "lub" (two valves ~25 ms apart, 40–60 Hz, ~100 ms) and a higher, tighter "dub" 0.3 s later, on the countdown's visual pulse. Each file holds four different beats, played in turn with a slight pitch and level change, so no two beats in a row are the same. A gentle tape-style saturation keeps them within 0–3 dB of the film beat's loudness. *Chest* is the most like a real heartbeat; *deep* is fuller with a little body resonance (best with a subwoofer); *clear* has more knock and stays defined on smaller speakers.
+
+The **Laptop & phone speakers** setup still rebuilds whichever heartbeat is chosen into its padded-drum thump for small speakers, so the choice matters most on **Hall PA / subwoofer**.
+
 **Applause recording and speed** (Control → Audio, under the Applause slider): **New · applause new.mpeg** is the supplied `applause new.mpeg` (`applause.mp3`, 10.0 s, the default) and **Old · applause.mpeg** the supplied `applause.mpeg` it replaced (`applause_old.mp3`, 9.6 s, byte-identical to that file). **Speed** plays it at 0.8×, 0.9× or 1× (default); slower is longer (12.5 s / 11.1 s for the new one) and slightly deeper in pitch. Both apply from the next applause, including **Test applause**.
 
 The switch applies on the stage immediately, even mid-countdown. **Test heartbeat** plays the countdown's own beat through the selected profile, so it is exactly what the audience hears. The **Heartbeat** slider sets its level. Tuning values and measurements are in `src/fx/speakerProfile.js`.

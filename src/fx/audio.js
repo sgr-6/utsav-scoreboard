@@ -7,7 +7,7 @@
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
 import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
 import { CEILING } from "./stageLimiter.js";
-import { HEARTBEAT_FOCUS_LEVEL, APPLAUSE_TRACKS, applauseCueName, normalizeApplauseTrack, normalizeApplauseSpeed } from "../show/audioConfig.js";
+import { HEARTBEAT_FOCUS_LEVEL, APPLAUSE_TRACKS, applauseCueName, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, DEFAULT_HEARTBEAT_SOUND } from "../show/audioConfig.js";
 import limiterUrl from "./stageLimiter.js?url";
 
 /* Cue envelopes: a click-free start, and a smooth end for a cue that is cut short. */
@@ -67,6 +67,7 @@ class SoundEffects {
     this.applauseTrack = "new";
     this.applauseSpeed = 1;
     this.heartbeatVolume = 1;
+    this.heartbeatSound = DEFAULT_HEARTBEAT_SOUND; // which countdown heartbeat (Control -> Audio)
     this.countdownVideoVolume = 1;
     this.cueBuffers = new Map();
     this.cueLoading = new Map();
@@ -238,6 +239,7 @@ class SoundEffects {
     if (config.applauseTrack !== undefined) this.applauseTrack = normalizeApplauseTrack(config.applauseTrack);
     if (config.applauseSpeed !== undefined) this.applauseSpeed = normalizeApplauseSpeed(config.applauseSpeed);
     if (config.heartbeatVolume !== undefined) this.heartbeatVolume = clamp(config.heartbeatVolume, this.heartbeatVolume);
+    if (config.heartbeatSound !== undefined) this.heartbeatSound = normalizeHeartbeatSound(config.heartbeatSound);
     if (config.countdownVideoVolume !== undefined) this.countdownVideoVolume = clamp(config.countdownVideoVolume, this.countdownVideoVolume);
     if (config.speakerProfile !== undefined) this.setSpeakerProfile(config.speakerProfile);
     if (config.heartbeatFocus !== undefined) this.setHeartbeatFocus(config.heartbeatFocus);
