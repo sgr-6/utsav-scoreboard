@@ -467,13 +467,20 @@ export function createStage({ root, backend, fx, sound }) {
     return stageFontFor(view ? view.config : null, entry ? entry.eventTypeId : null);
   }
 
+  /* "BGS UTSAV 2026": Bevan's figures stand shorter than its capitals, so each run of digits
+     gets a span the CSS sizes up to cap height in Bevan (owner, 26 Nov 2026). Takes escaped HTML. */
+  function capNumbers(html) {
+    // Entities from escaping (&#39; for an apostrophe) are left whole.
+    return html.replace(/&#?\w+;|\d+/g, (match) => (match.startsWith("&") ? match : `<span class="cap-num">${match}</span>`));
+  }
+
   function brandHeader() {
     const config = view ? view.config : {};
     const settings = normalizeBrandLines(config.brandLines);
     const fields = Object.fromEntries(BRAND_LINES.map((line) => [line.id, line.field]));
     const lines = settings.lines
       .filter((line) => line.visible && String(config[fields[line.id]] || "").trim())
-      .map((line) => `<div class="stage-brand-${line.id}" style="--bl-size:${line.size / 100}">${escapeHtml(config[fields[line.id]])}</div>`)
+      .map((line) => `<div class="stage-brand-${line.id}" style="--bl-size:${line.size / 100}">${capNumbers(escapeHtml(config[fields[line.id]]))}</div>`)
       .join("");
     return `
       <div class="stage-brand" style="--bl-gap:${settings.gap / 100}">${lines}</div>`;

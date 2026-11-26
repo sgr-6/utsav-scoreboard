@@ -978,6 +978,9 @@ describe("score screen title block, caption and stage font", () => {
     expect(scene.innerHTML).toContain('<div class="reveal-fest-caption">BGS UTSAV 2026</div>');
     expect(scene.innerHTML).toMatch(/class="reveal-brand">\s*<div class="stage-brand"[^>]*>/);
     expect(scene.innerHTML).toContain('<div class="stage-brand-primary" style="--bl-size:1">BGS &amp; SJB Group of Institutions</div>');
+    // Numbers in the title lines are raised to Bevan's cap height; escaped characters stay whole.
+    expect(scene.innerHTML).toContain('<div class="stage-brand-fest" style="--bl-size:1">BGS UTSAV <span class="cap-num">2026</span></div>');
+    expect(scene.innerHTML).toContain('<span class="cap-num">18</span>th Founder&#39;s Day</div>');
     expect(layers.classes.has("hide-fest-caption")).toBe(false);
     emit({ ...next, config: { ...next.config, revealFestCaption: false } });
     expect(layers.classes.has("hide-fest-caption")).toBe(true);

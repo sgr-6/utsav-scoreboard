@@ -1008,6 +1008,9 @@ body[data-route="/stage"] .stage-root { overflow: hidden; }
 .sr-judge { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: calc(48px * var(--stage-scale)); color: var(--pk-ink); white-space: nowrap; }
 /* Bevan's figures stand about 87 % of its capitals; this brings the judge number up to cap height. */
 .sr-judge-num { font-size: 1.15em; line-height: 1; }
+/* The same for numbers in the title lines ("2026"), only in Bevan: other fonts' figures already
+   match. Measured in Bevan: capitals 78, figures 67 units high, so 1.164 brings them level. */
+.stage-root[data-typography="bevan"] .stage-brand .cap-num { font-size: 1.164em; line-height: 0; }
 .sr-value { font-family: var(--font-digital); font-weight: 800; font-size: calc(80px * var(--stage-scale)); color: var(--pk-ink); line-height: 1.05; }
 .sr-empty { font-size: calc(30px * var(--stage-scale)); color: var(--pk-ink); }
 
