@@ -24,7 +24,7 @@ import { parseScore, computeTotal, summarizeEntry, buildLeaderboard, formatScore
 import { resolvePackRefs, mergeEventTypeDefaults } from "../src/theme/eventTypeRegistry.js";
 import { phoneAddresses } from "../src/show/network.js";
 import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS, isCountdownStyle, normalizeCountdownStyle, COUNTDOWN_STYLES } from "../src/show/revealLayout.js";
-import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
+import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, normalizeAudioDelay, SPEAKER_PROFILE_IDS } from "../src/show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../src/show/countdownConfig.js";
 import { normalizeThemeNames, normalizeMusicLibrary, mergeThemeNames, mergeMusicLibrary } from "../src/show/musicLibrary.js";
 
@@ -138,6 +138,7 @@ function normalizeConfig(base, current) {
   config.applauseTrack = normalizeApplauseTrack(config.applauseTrack);
   config.applauseSpeed = normalizeApplauseSpeed(config.applauseSpeed);
   config.heartbeatSound = normalizeHeartbeatSound(config.heartbeatSound);
+  config.audioDelayMs = normalizeAudioDelay(config.audioDelayMs);
   config.countdownVideo = normalizeCountdownVideo(current?.countdownVideo);
   // Per-category countdown films are retired (24 Nov 2026): every countdown is drawn live.
   delete config.countdownVideos;

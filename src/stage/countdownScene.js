@@ -205,8 +205,9 @@ function rgba(hex, alpha) {
    then rests. Here it squeezes on the countdown's own lub and dub (the heartbeat sound), and each
    beat sends a heart-shaped echo outward that fades, as the circular ripples did. */
 export const HEART = {
-  scale: 21,            // design units per heart unit (the curve spans 32 x 29 units); wide screens
-  squareScale: 24,      // square screens have room above and below for a larger heart
+  halfWidth: 336,       // design units; the heart is 2 half-widths wide and 1.77 tall (wide screens)
+  squareHalfWidth: 384, // square screens have room above and below for a larger heart
+  digitAt: 0.8,         // the number sits this far (in half-widths) below the top of the lobes
   contract: 0.09,       // squeeze on the lub (the dub squeezes 70 % of that)
   attackSec: 0.07,      // squeeze time
   release: 9,           // relax rate (1/s)
@@ -218,16 +219,111 @@ export const HEART = {
   red: { color: "#ff3b4a", glow: "#ff1030" },
 };
 
-/* The classic heart curve, y pointing down, lobes at y ~ -12 and the tip at y = 17. */
-const HEART_POINTS = Array.from({ length: 181 }, (_, i) => {
-  const t = (i / 180) * TAU;
-  return [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))];
-});
+/* The heart outline the owner chose (26 Nov 2026, a reference image: "use this type of shape"),
+   measured from it in half-widths, y down from the top of the lobes: each lobe is a circle of
+   radius 0.52 centred 0.48 from the middle at y 0.52, so the notch is a shallow sharp V at y 0.32;
+   from each circle a gently bulging side runs down to a softly rounded tip at y 1.77. */
+export const HEART_SHAPE = { lobeX: 0.48, lobeY: 0.52, lobeR: 0.52, tipY: 1.77 };
 
-function heartPath(g, k) {
+function buildHeartPoints({ lobeX, lobeY, lobeR, tipY }, steps = 90) {
+  // The notch, where the right circle crosses the middle (~201 degrees).
+  const notch = Math.PI + Math.atan2(Math.sqrt(lobeR ** 2 - lobeX ** 2), lobeX);
+  const right = [];
+  // The round lobe, over the top to its widest point (x = 1, heading straight down).
+  for (let i = 0; i <= steps; i++) {
+    const a = notch + (TAU - notch) * (i / steps);
+    right.push([lobeX + lobeR * Math.cos(a), lobeY + lobeR * Math.sin(a)]);
+  }
+  // The side: a cubic from the widest point that bulges out like the reference (0.75 wide at
+  // y 1.14, 0.38 at y 1.5) and meets the tip at about 30 degrees, a softly blunt point.
+  const [tx, ty] = right[right.length - 1];
+  const c1 = [tx, ty + 0.48];
+  const c2 = [0.45, tipY - 0.27];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps, u = 1 - t;
+    right.push([
+      u ** 3 * tx + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0],
+      u ** 3 * ty + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * tipY,
+    ]);
+  }
+  // The left half mirrors the right, traced from the tip back up to the notch.
+  const left = right.slice(0, -1).reverse().map(([x, y]) => [-x, y]);
+  return [...right, ...left];
+}
+export const HEART_POINTS = buildHeartPoints(HEART_SHAPE);
+const HEART_LENGTH = HEART_POINTS.reduce(
+  (sum, [x, y], i) => (i ? sum + Math.hypot(x - HEART_POINTS[i - 1][0], y - HEART_POINTS[i - 1][1]) : 0), 0);
+
+/* The outline at half-width hw, with the number's spot (HEART.digitAt) at the origin. */
+function heartPath(g, hw) {
+  const dy = HEART.digitAt;
   g.beginPath();
-  HEART_POINTS.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+  HEART_POINTS.forEach(([x, y], i) => (i ? g.lineTo(x * hw, (y - dy) * hw) : g.moveTo(x * hw, (y - dy) * hw)));
   g.closePath();
+}
+
+/* Suspense (owner, 26 Nov 2026: "can u make more interesting and suspense type"). The beat stays
+   one per second (the owner wanted a steady heartbeat), so the tension builds in intensity:
+   - a heart-monitor trace runs in from both screen edges and each spike reaches the heart exactly
+     as it beats;
+   - a spotlight closes in, the heart grows a little and beats harder, the echoes brighten;
+   - each new number punches in while the old one bursts outward and fades;
+   - in the last three seconds every beat gives a small shake and a theme-coloured edge glow. */
+export const SUSPENSE = {
+  ecgTravelSec: 0.65,   // a spike takes this long from the screen edge to the heart
+  ecgAmp: 90,           // design units, at the start (grows with the build-up)
+  growFrom: 0.94,       // heart size at 7 ...
+  growTo: 1.04,         // ... and at 1
+  squeezeBoost: 0.6,    // the squeeze is this much harder by the end
+  spotlight: 0.62,      // edge darkness at the end
+  finalSec: 3,          // the last seconds: shake and edge glow
+  shake: 7,             // design units, on the lub
+  punchSec: 0.24,       // the new number punches in over this time
+  burstSec: 0.2,        // the old number bursts outward, faint, and is gone in this time
+  burstAlpha: 0.45,     // its opacity as it starts (the new number always reads first)
+};
+
+/* Countdown -> score screen with a heart look (owner, 26 Nov 2026: "keep an good transition from
+   countdown to score ... it looks bland"): a heart-shaped window opens from the centre of the heart,
+   slowly at first, then rushing out past every edge, with a glowing rim in the heart's colour; the
+   score screen (already in place underneath) shows through it. No black or white frame. */
+export const REVEAL_WIPE = {
+  durationMs: 1000,
+  maxScale: 7.5,        // the window ends this many times the heart's size: past every corner
+  ease: 2.4,            // scale grows as t^ease: a slow opening, then a rush
+  rim: 16,              // design units, the rim's width on screen
+};
+
+/** The window's size (in heart sizes) at a point 0..1 through the reveal. */
+export function revealWipeScale(q) {
+  return REVEAL_WIPE.maxScale * clamp01(q) ** REVEAL_WIPE.ease;
+}
+
+/** 0 at the start of the countdown, 1 at its end, eased so most of the build-up comes late. */
+export function suspenseAt(elapsedSec, totalSec) {
+  const x = clamp01(totalSec > 0 ? elapsedSec / totalSec : 0);
+  return x * x * (3 - 2 * x) * 0.6 + x ** 3 * 0.4;
+}
+
+/** The monitor trace (0 = flat line) at a time relative to the last beat, in seconds: a small P
+    wave, the sharp QRS spike on the lub, a T wave, and a smaller spike on the dub. */
+export function ecgAt(sinceBeat) {
+  let q = ((sinceBeat % 1) + 1) % 1;
+  if (q > 0.5) q -= 1;
+  const bump = (centre, width, height) => height * Math.exp(-(((q - centre) / width) ** 2));
+  return bump(-0.16, 0.035, 0.12) + bump(-0.028, 0.008, -0.16) + bump(0, 0.012, 1)
+    + bump(0.03, 0.01, -0.3) + bump(0.2, 0.05, 0.2) + bump(SCENE_TIMING.dubSec, 0.013, 0.48) + bump(SCENE_TIMING.dubSec + 0.03, 0.01, -0.14);
+}
+
+/* Two hex colours mixed: t = 0 gives a, 1 gives b. */
+function mixHex(a, b, t) {
+  const parse = (hex) => {
+    const h = String(hex || "#ffffff").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6), 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const [x, y] = [parse(a), parse(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
 }
 
 /** The heart's squeeze, 0..1: quick on the lub, a smaller one on the dub, relaxing in between. */
@@ -675,6 +771,7 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
   // Signed: negative while the scene is prepared ahead of its start (the stage's crossfade
   // from the intro), so the first beat is scheduled for the real start, not now.
   let holdFinal = false;    // revealing: keep drawing the countdown's last frame
+  let wiping = false;       // the heart-window reveal is drawing its own frames
   const rawElapsedSec = () => {
     if (holdFinal) return totalSec;
     const at = paused && pausedAt ? pausedAt : Date.now();
@@ -857,11 +954,106 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
 
   /* The heart: echoes travelling outward (like the old ripples), then the beating outline with
      a faint wireframe inside it, after the reference's glowing mesh heart. */
-  function drawHeart(g, w, h, s, state, waiting, style) {
+  function heartHalfWidth(w, h, s) {
+    return (isSquareScreen(w, h) ? HEART.squareHalfWidth : HEART.halfWidth) * s;
+  }
+
+  /* The edges darken and close in as the count drops; in the last seconds each beat warms them
+     with the heart's own colour (never a black or white flash). */
+  function drawSpotlight(g, w, h, s, build, finalBeat, style) {
+    if (build <= 0 && finalBeat <= 0) return;
+    const { glow } = heartColors(style);
+    const cx = w / 2, cy = h / 2 + 10 * s;
+    const far = Math.hypot(w, h) / 2;
+    const inner = far * (0.78 - 0.36 * build);
+    const shade = g.createRadialGradient(cx, cy, inner, cx, cy, far);
+    shade.addColorStop(0, "rgba(0, 0, 0, 0)");
+    shade.addColorStop(1, `rgba(0, 0, 0, ${(SUSPENSE.spotlight * build).toFixed(3)})`);
+    g.fillStyle = shade;
+    g.fillRect(0, 0, w, h);
+    if (finalBeat > 0) {
+      const warm = g.createRadialGradient(cx, cy, far * 0.45, cx, cy, far);
+      warm.addColorStop(0, rgba(glow, 0));
+      warm.addColorStop(1, rgba(glow, 0.22 * finalBeat));
+      g.fillStyle = warm;
+      g.fillRect(0, 0, w, h);
+    }
+  }
+
+  /* The heart monitor: a trace on each side, running in from the screen edge to the heart. A
+     point d from the heart shows the signal d / speed seconds ahead, so each spike appears at the
+     screen edge, travels inward and reaches the heart's side exactly on the beat. On a wide
+     screen the team name sits at the right edge, so the right trace stops short of it. */
+  function drawEcg(g, w, h, s, state, build, style) {
     const { color, glow } = heartColors(style);
-    const k = (isSquareScreen(w, h) ? HEART.squareScale : HEART.scale) * s;
+    const hw = heartHalfWidth(w, h, s);
+    const cx = w / 2, cy = h / 2 + 10 * s;
+    const edge = hw * (SUSPENSE.growFrom + (SUSPENSE.growTo - SUSPENSE.growFrom) * build) * 0.98;
+    const reach = w / 2 - edge;
+    if (reach <= 4 * s) return;
+    const speed = reach / SUSPENSE.ecgTravelSec;
+    const rightReach = isSquareScreen(w, h) ? reach : Math.max(0, Math.min(reach, w / 2 - 410 * s - edge));
+    const amp = SUSPENSE.ecgAmp * s * (1 + 0.7 * build);
+    const step = Math.max(1.5, 2.5 * s);
+    g.save();
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    for (const side of [-1, 1]) {
+      const fade = g.createLinearGradient(cx + side * edge, 0, cx + side * (edge + (side > 0 ? rightReach : reach)), 0);
+      fade.addColorStop(0, rgba(color, 0.95));
+      fade.addColorStop(0.75, rgba(color, 0.55));
+      fade.addColorStop(1, rgba(color, 0));
+      const length = side > 0 ? rightReach : reach;
+      if (length <= 4 * s) continue;
+      g.beginPath();
+      for (let d = 0; d <= length; d += step) {
+        const y = cy - amp * ecgAt(state.sinceBeat + d / speed);
+        const x = cx + side * (edge + d);
+        if (d === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      if (!reduced) { g.shadowColor = rgba(glow, 0.9); g.shadowBlur = 14 * s; }
+      g.strokeStyle = fade;
+      g.lineWidth = Math.max(1.5, 3.2 * s);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  /* The number: each new one punches in (from 1.35x to its size) while the one before bursts
+     outward and fades; both keep the thump on the lub. */
+  function drawPunchedDigit(g, w, h, s, state, waiting, pulse) {
+    // Still (no punch, no burst) before the start, with reduced motion, and on the held last
+    // frame that dissolves into the score screen: that frame shows only the final "1" (the owner's
+    // recording showed the old "2" returning there, mid-burst, as the score screen came in).
+    const still = waiting || reduced || holdFinal || state.remaining <= 0;
+    const k = still ? 1 : state.sinceBeat;
+    g.save();
+    g.translate(w / 2, h / 2 + 10 * s);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    // The old number: faint, behind, growing quickly away, gone in a fifth of a second.
+    if (!still && k < SUSPENSE.burstSec && state.beat > 0 && state.digit + 1 <= Math.ceil(totalSec)) {
+      const q = k / SUSPENSE.burstSec;
+      g.save();
+      g.globalAlpha = SUSPENSE.burstAlpha * (1 - q) ** 2;
+      const grow = 1.15 + 0.75 * easeOut(q);
+      g.scale(grow, grow);
+      design.digit(g, String(state.digit + 1), 300 * s, palette, 0, digitFamily);
+      g.restore();
+    }
+    // The new number: solid at once, punching in from 1.3x to its size.
+    const punch = still ? 0 : Math.max(0, 1 - k / SUSPENSE.punchSec) ** 2;
+    g.scale((1 + 0.085 * pulse) * (1 + 0.3 * punch), (1 + 0.085 * pulse) * (1 + 0.3 * punch));
+    design.digit(g, String(state.digit), 300 * s, palette, pulse, digitFamily);
+    g.restore();
+  }
+
+  function drawHeart(g, w, h, s, state, waiting, style, build = 0) {
+    const { color, glow } = heartColors(style);
+    const hw = heartHalfWidth(w, h, s) * (SUSPENSE.growFrom + (SUSPENSE.growTo - SUSPENSE.growFrom) * build);
     const cx = w / 2;
-    const cy = h / 2 - 22 * s;   // the number (at h/2 + 10s) sits in the heart's body
+    const cy = h / 2 + 10 * s;   // the number's centre: the heart is drawn around it
+    const { lobeY, tipY } = HEART_SHAPE;
     g.save();
     g.lineJoin = "round";
     if (!waiting) {
@@ -872,48 +1064,81 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
           if (age < 0 || age > life) continue;
           const q = age / life;
           const grow = 1 + HEART.echoGrow * q ** HEART.echoEase;
-          const alpha = (1 - q) ** 1.2 * strength * 0.85;
+          const alpha = Math.min(1, (1 - q) ** 1.2 * strength * (0.7 + 0.5 * build));
           g.save();
           g.translate(cx, cy);
           g.scale(grow, grow);
           if (!reduced) { g.shadowColor = rgba(glow, alpha); g.shadowBlur = 16 * s; }
           g.strokeStyle = rgba(color, alpha);
-          g.lineWidth = Math.max(1.5, 5 * s) / grow;   // the same width on screen at any size
-          heartPath(g, k);
+          g.lineWidth = Math.max(1.5, 6 * s) / grow;   // the same width on screen at any size
+          heartPath(g, hw);
           g.stroke();
           g.restore();
         }
       }
     }
     const beat = waiting || reduced ? 0 : heartBeatAt(state.sinceBeat);
-    const size = 1 - HEART.contract * beat;
+    const size = 1 - HEART.contract * (1 + SUSPENSE.squeezeBoost * build) * beat;
     g.translate(cx, cy);
     g.scale(size, size);
-    // Soft body and a faint wireframe, clipped to the heart.
-    heartPath(g, k);
-    g.fillStyle = rgba(glow, 0.1 + 0.08 * beat);
+    g.lineCap = "round";
+    const top = -HEART.digitAt * hw;
+    const bottom = (tipY - HEART.digitAt) * hw;
+    // Body: a soft glow inside the heart, brightest behind the number, warming on each squeeze.
+    const body = g.createRadialGradient(0, 0, 0, 0, (lobeY - HEART.digitAt) * hw, 1.25 * hw);
+    body.addColorStop(0, rgba(glow, 0.26 + 0.16 * beat));
+    body.addColorStop(0.6, rgba(glow, 0.1 + 0.06 * beat));
+    body.addColorStop(1, rgba(glow, 0.03));
+    heartPath(g, hw);
+    g.fillStyle = body;
     g.fill();
+    // Depth: a faint inner outline, like the inner edge of a thick neon tube.
     g.save();
-    heartPath(g, k);
-    g.clip();
-    const step = 15 * s;
-    g.lineWidth = Math.max(1, 1.2 * s);
-    g.strokeStyle = rgba(color, 0.14 + 0.08 * beat);
-    for (let x = -16 * k; x <= 16 * k; x += step) { g.beginPath(); g.moveTo(x, -13 * k); g.lineTo(x, 18 * k); g.stroke(); }
-    g.strokeStyle = rgba(color, 0.07 + 0.05 * beat);
-    for (let y = -13 * k; y <= 18 * k; y += step) { g.beginPath(); g.moveTo(-17 * k, y); g.lineTo(17 * k, y); g.stroke(); }
+    g.scale(0.9, 0.9);
+    g.strokeStyle = rgba(color, 0.22 + 0.12 * beat);
+    g.lineWidth = Math.max(1, 2.2 * s);
+    heartPath(g, hw);
+    g.stroke();
     g.restore();
-    // The glowing outline, with a hot core that brightens on each squeeze.
-    if (!reduced) { g.shadowColor = rgba(glow, 1); g.shadowBlur = (30 + 34 * beat) * s; }
-    g.strokeStyle = rgba(color, 0.97);
-    g.lineWidth = 9 * s;
-    heartPath(g, k);
+    // The tube: a wide soft halo, then the bold outline in the theme colour (lighter at the top,
+    // deeper towards the tip), then a hot core that brightens on each squeeze.
+    const tube = g.createLinearGradient(0, top, 0, bottom);
+    tube.addColorStop(0, rgba(mixHex(color, "#ffffff", 0.35), 1));
+    tube.addColorStop(0.55, rgba(color, 1));
+    tube.addColorStop(1, rgba(mixHex(color, glow, 0.6), 1));
+    if (!reduced) {
+      g.shadowColor = rgba(glow, 0.95);
+      g.shadowBlur = (46 + 40 * beat) * s;
+      g.strokeStyle = rgba(glow, 0.45);
+      g.lineWidth = 30 * s;
+      heartPath(g, hw);
+      g.stroke();
+      g.shadowBlur = (16 + 18 * beat) * s;
+    }
+    g.strokeStyle = tube;
+    g.lineWidth = 17 * s;
+    heartPath(g, hw);
     g.stroke();
     g.shadowBlur = 0;
-    g.strokeStyle = rgba("#ffffff", 0.3 + 0.35 * beat);
-    g.lineWidth = 2 * s;
-    heartPath(g, k);
+    g.strokeStyle = rgba("#ffffff", 0.45 + 0.4 * beat);
+    g.lineWidth = 4 * s;
+    heartPath(g, hw);
     g.stroke();
+    // A bright glint runs once round the outline every second, from the notch, with the beat.
+    if (!waiting && !reduced) {
+      const len = HEART_LENGTH * hw;
+      const travel = state.sinceBeat % 1;
+      g.save();
+      g.setLineDash([len * 0.07, len]);
+      g.lineDashOffset = -len * travel;
+      g.shadowColor = "#ffffff";
+      g.shadowBlur = 18 * s;
+      g.strokeStyle = rgba("#ffffff", 0.85 * (1 - travel * 0.5));
+      g.lineWidth = 7 * s;
+      heartPath(g, hw);
+      g.stroke();
+      g.restore();
+    }
     g.restore();
   }
 
@@ -990,24 +1215,36 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       g.stroke();
       g.restore();
     } else {
-      drawHeart(g, w, h, s, state, waiting, style);
+      const build = waiting || reduced ? 0 : suspenseAt(state.t, totalSec);
+      const finalBeat = !waiting && !reduced && state.remaining <= SUSPENSE.finalSec ? heartBeatAt(state.sinceBeat) : 0;
+      drawSpotlight(g, w, h, s, build, finalBeat, style);
+      if (!waiting && !reduced) drawEcg(g, w, h, s, state, build, style);
+      // The last seconds: a small shake on the lub, for the heart and the number together.
+      const shake = finalBeat * SUSPENSE.shake * s;
+      g.save();
+      g.translate(Math.sin(state.t * 97) * shake, Math.cos(state.t * 71) * shake * 0.6);
+      drawHeart(g, w, h, s, state, waiting, style, build);
+      drawPunchedDigit(g, w, h, s, state, waiting, pulse);
+      g.restore();
     }
 
-    // The number, with a thump on the lub.
-    g.save();
-    g.translate(w / 2, h / 2 + 10 * s);
-    const thump = 1 + 0.085 * pulse;
-    g.scale(thump, thump);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    design.digit(g, String(state.digit), 300 * s, palette, pulse, digitFamily);
-    g.restore();
+    if (style === "rings") {
+      // The number, with a thump on the lub.
+      g.save();
+      g.translate(w / 2, h / 2 + 10 * s);
+      const thump = 1 + 0.085 * pulse;
+      g.scale(thump, thump);
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      design.digit(g, String(state.digit), 300 * s, palette, pulse, digitFamily);
+      g.restore();
+    }
 
     // No flash at the end (owner, 25 Nov 2026: no black or white screens): the last frame
     // dissolves straight into the score screen.
 
     applyLevel();
-    if (!paused && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(draw);
+    if (!paused && !wiping && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(draw);
   }
 
   function startLoop() {
@@ -1028,6 +1265,64 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
     watchedCtx = null;
     layer.hidden = true;
     layer.remove();
+  }
+
+  /* The heart-window reveal: each frame redraws the held last frame, cuts a heart-shaped window
+     out of it (the score screen shows through) and draws a glowing rim on the window's edge. */
+  function revealThroughHeart(style) {
+    stopLoop();
+    wiping = true;
+    // The layer's own black backing (.stage-film) would show through the window as a black
+    // screen; the canvas paints the whole picture itself, so the layer becomes see-through.
+    layer.style.background = "transparent";
+    const startedWipe = Date.now();
+    // The carried team rail fades as the window opens.
+    for (const child of Array.from(layer.children || [])) {
+      if (child === canvas || !child.style) continue;
+      child.style.transition = "opacity 0.35s ease";
+      child.style.opacity = "0";
+    }
+    const { color, glow } = heartColors(style);
+    const step = () => {
+      if (finished) return;
+      const q = clamp01((Date.now() - startedWipe) / REVEAL_WIPE.durationMs);
+      draw();
+      const g = canvas.getContext("2d");
+      if (g) {
+        const { w, h, s } = fit();
+        const hw = heartHalfWidth(w, h, s) * SUSPENSE.growTo;
+        const scale = revealWipeScale(q);
+        if (scale > 0.002) {
+          g.save();
+          g.translate(w / 2, h / 2 + 10 * s);
+          g.scale(scale, scale);
+          // An opaque fill cuts the window cleanly (a see-through fill would leave a ghost frame).
+          g.globalCompositeOperation = "destination-out";
+          g.globalAlpha = 1;
+          g.fillStyle = "#000";
+          heartPath(g, hw);
+          g.fill();
+          g.globalCompositeOperation = "source-over";
+          g.lineJoin = "round";
+          const fadeRim = 1 - clamp01((q - 0.75) / 0.25);
+          g.shadowColor = rgba(glow, fadeRim);
+          g.shadowBlur = 40 * s;
+          g.strokeStyle = rgba(color, 0.95 * fadeRim);
+          g.lineWidth = (REVEAL_WIPE.rim * s) / scale;
+          heartPath(g, hw);
+          g.stroke();
+          g.shadowBlur = 0;
+          g.strokeStyle = rgba("#ffffff", 0.6 * fadeRim);
+          g.lineWidth = (4 * s) / scale;
+          heartPath(g, hw);
+          g.stroke();
+          g.restore();
+        }
+      }
+      if (q < 1) frame = requestAnimationFrame(step);
+      else teardown();
+    };
+    step();
   }
 
   async function fontsReady() {
@@ -1083,6 +1378,11 @@ export function createCountdownScene(container, { pack = null, loadHeartbeat = (
       }
       holdFinal = true;
       frame = null;
+      const style = normalizeCountdownStyle(countdownStyle());
+      if (style !== "rings" && !reduced && typeof requestAnimationFrame === "function") {
+        revealThroughHeart(style);
+        return;
+      }
       draw();
       stopLoop();
       layer.style.transition = `opacity ${SCENE_TIMING.revealDissolveMs}ms cubic-bezier(0.4, 0, 0.2, 1)`;

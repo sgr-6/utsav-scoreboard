@@ -593,8 +593,8 @@ describe("persistent intro stickers", () => {
       nodes.forEach((node, index) => expect(stickers.querySelectorAll(".intro-sticker")[index]).toBe(node));
       images.forEach((image, index) => expect(stickers.querySelectorAll("img")[index]).toBe(image));
     }
-    expect(sound.playThemeTransition).toHaveBeenCalledOnce();
-    expect(particles.setPalette).toHaveBeenCalledOnce();
+    expect(particles.setPalette).toHaveBeenCalledOnce();           // the intro started once
+    expect(sound.playThemeTransition).not.toHaveBeenCalled();      // and with no "tick"
     expect(loadStickerManifest).toHaveBeenCalledTimes(2);
   });
 
@@ -614,7 +614,8 @@ describe("persistent intro stickers", () => {
     const replayHost = stickers.children[0];
     emit({ ...replay, serverTime: now() + 200 });
     expect(stickers.children[0]).toBe(replayHost);
-    expect(sound.playThemeTransition).toHaveBeenCalledTimes(2);
+    expect(particles.setPalette).toHaveBeenCalledTimes(2);         // the intro started twice
+    expect(sound.playThemeTransition).not.toHaveBeenCalled();
   });
 
   it.each(stickerTypes)("retains $theme nodes for the fade-out and restarts on returning to INTRO", async (type) => {
@@ -689,7 +690,8 @@ describe("persistent intro stickers", () => {
     expect(stickers.querySelectorAll("img")).toHaveLength(4);
     expect(stickers.classList.contains("is-active")).toBe(true);
     expect(scene.innerHTML).toBe(html);
-    expect(sound.playThemeTransition).toHaveBeenCalledOnce();
+    expect(particles.setPalette).toHaveBeenCalledOnce();
+    expect(sound.playThemeTransition).not.toHaveBeenCalled();
   });
 
   it("keeps a manifest that arrives off-phase inactive until the next intro", async () => {

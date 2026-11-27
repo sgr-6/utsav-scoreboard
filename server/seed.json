@@ -19,6 +19,7 @@
     "countdownVideoVolume": 1,
     "heartbeatVolume": 1,
     "heartbeatSound": "film",
+    "audioDelayMs": 0,
     "bangVolume": 1,
     "bangMuted": false,
     "applauseVolume": 1,

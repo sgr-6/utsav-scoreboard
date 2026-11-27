@@ -87,3 +87,56 @@ describe("heart countdown", async () => {
     expect(normalizeCountdownStyle(undefined)).toBe("heart-theme");
   });
 });
+
+describe("heart shape (owner's reference: round lobes, shallow V notch, rounded tip)", async () => {
+  const { HEART_POINTS, HEART_SHAPE } = await import("../src/stage/countdownScene.js");
+  const widthAt = (y0) => Math.max(...HEART_POINTS.filter(([, y]) => Math.abs(y - y0) < 0.03).map(([x]) => Math.abs(x)));
+
+  it("matches the reference outline's proportions", () => {
+    const xs = HEART_POINTS.map(([x]) => x);
+    const ys = HEART_POINTS.map(([, y]) => y);
+    expect(Math.max(...xs)).toBeCloseTo(1, 2);                     // two half-widths wide
+    expect(Math.min(...xs)).toBeCloseTo(-1, 2);
+    expect(Math.min(...ys)).toBeCloseTo(0, 2);                     // lobes at the top
+    expect(Math.max(...ys)).toBeCloseTo(HEART_SHAPE.tipY, 2);      // tip 1.77 below
+    const [nx, ny] = HEART_POINTS[0];
+    expect(nx).toBeCloseTo(0, 3);                                  // the notch, in the middle...
+    expect(ny).toBeGreaterThan(0.3);                               // ...a shallow V, a third of a half-width deep
+    expect(ny).toBeLessThan(0.36);
+    // Widest across the lobes, narrowing smoothly to the tip, as in the reference image.
+    expect(widthAt(0.62)).toBeGreaterThan(0.98);
+    expect(widthAt(1.14)).toBeGreaterThan(0.68);
+    expect(widthAt(1.14)).toBeLessThan(0.82);
+    expect(widthAt(1.5)).toBeGreaterThan(0.3);
+    expect(widthAt(1.5)).toBeLessThan(0.45);
+  });
+
+  it("is one closed, mirror-symmetric outline", () => {
+    const n = HEART_POINTS.length;
+    for (let i = 0; i < n; i += 7) {
+      const [x, y] = HEART_POINTS[i];
+      const mirrored = HEART_POINTS.some(([mx, my]) => Math.abs(mx + x) < 1e-6 && Math.abs(my - y) < 1e-6);
+      expect(mirrored).toBe(true);
+    }
+  });
+});
+
+describe("countdown suspense", async () => {
+  const { suspenseAt, ecgAt, SUSPENSE } = await import("../src/stage/countdownScene.js");
+
+  it("builds from nothing at 7 to full at the end, mostly late", () => {
+    expect(suspenseAt(0, 7)).toBe(0);
+    expect(suspenseAt(7, 7)).toBeCloseTo(1, 5);
+    expect(suspenseAt(3.5, 7)).toBeLessThan(0.5);
+    for (let t = 0.5; t <= 7; t += 0.5) expect(suspenseAt(t, 7)).toBeGreaterThanOrEqual(suspenseAt(t - 0.5, 7));
+  });
+
+  it("puts the monitor's tallest spike on the lub and a smaller one on the dub", () => {
+    expect(ecgAt(0)).toBeCloseTo(1, 1);
+    expect(ecgAt(0.3)).toBeGreaterThan(0.35);
+    expect(ecgAt(0.3)).toBeLessThan(0.6);
+    expect(Math.abs(ecgAt(0.6))).toBeLessThan(0.05);        // flat between beats
+    expect(ecgAt(1)).toBeCloseTo(ecgAt(0), 6);                // the same every second
+    expect(SUSPENSE.finalSec).toBe(3);
+  });
+});

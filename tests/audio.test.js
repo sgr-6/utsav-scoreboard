@@ -60,6 +60,11 @@ class FakeSource extends FakeNode {
   stop(...args) { this.stopped = args; if (this.onended) this.onended(); }
 }
 
+class FakeDelay extends FakeNode {
+  constructor(max) { super(); this.max = max; this.delayTime = new FakeParam(0); this.links = []; }
+  connect(node) { this.links.push(node); return node; }
+}
+
 class FakeAudioContext {
   constructor() {
     this.state = "running";
@@ -69,6 +74,7 @@ class FakeAudioContext {
     this.sources = [];
   }
   createGain() { return new FakeGain(); }
+  createDelay(max) { this.delay = new FakeDelay(max); return this.delay; }
   createDynamicsCompressor() { return new FakeCompressor(); }
   createBufferSource() {
     const source = new FakeSource();
@@ -944,5 +950,38 @@ describe("selected countdown fallback audio", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(sound.startSynthCountdownBgm).toHaveBeenCalledOnce();
+  });
+});
+
+describe("audio delay (sound held back to meet a late picture)", async () => {
+  const { normalizeAudioDelay, AUDIO_DELAY_MAX_MS } = await import("../src/show/audioConfig.js");
+
+  it("accepts 0-500 ms in 10 ms steps", () => {
+    expect(normalizeAudioDelay(0)).toBe(0);
+    expect(normalizeAudioDelay(123)).toBe(120);
+    expect(normalizeAudioDelay(126)).toBe(130);
+    expect(normalizeAudioDelay(9999)).toBe(AUDIO_DELAY_MAX_MS);
+    expect(normalizeAudioDelay(-40)).toBe(0);
+    expect(normalizeAudioDelay("late")).toBe(0);
+  });
+
+  it("puts one delay before the speakers and glides it to a new setting", () => {
+    const saved = { ctx: sound.ctx, output: sound.output, outputCtx: sound.outputCtx, post: sound.post, delayNode: sound.delayNode, delay: sound.audioDelayMs };
+    try {
+      sound.ctx = new FakeAudioContext();
+      sound.output = null;
+      sound.audioDelayMs = 0;
+      sound.setAudioConfig({ audioDelayMs: 200 });
+      expect(sound.audioDelayMs).toBe(200);
+      sound.outputNode();
+      const delay = sound.ctx.delay;
+      expect(delay.max).toBeGreaterThanOrEqual(AUDIO_DELAY_MAX_MS / 1000);
+      expect(delay.delayTime.value).toBe(0.2);
+      expect(delay.links).toEqual([sound.ctx.destination]);     // delay -> speakers
+      sound.setAudioConfig({ audioDelayMs: 80 });
+      expect(delay.delayTime.events.at(-1)).toEqual(["ramp", 0.08, 0.15]);
+    } finally {
+      Object.assign(sound, { ctx: saved.ctx, output: saved.output, outputCtx: saved.outputCtx, post: saved.post, delayNode: saved.delayNode, audioDelayMs: saved.delay });
+    }
   });
 });

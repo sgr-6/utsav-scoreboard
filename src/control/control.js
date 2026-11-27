@@ -19,7 +19,7 @@ import { createScoreEntry } from "./scoreEntry.js";
 import { createMusicLibraryPanel, libraryMarkup } from "./musicLibraryPanel.js";
 import { BACKEND_MODES, isLanAccess, setBackendMode } from "../backend/client.js";
 import { REVEAL_LAYOUTS, normalizeRevealLayout, BRAND_LOGO_POSITIONS, normalizeBrandLogoPosition, COUNTDOWN_STYLES, normalizeCountdownStyle } from "../show/revealLayout.js";
-import { AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed, HEARTBEAT_SOUNDS, normalizeHeartbeatSound } from "../show/audioConfig.js";
+import { AUDIO_DELAY_MAX_MS, AUDIO_DELAY_STEP_MS, normalizeAudioDelay, AUDIO_VOLUME_DEFAULTS, APPLAUSE_TRACKS, APPLAUSE_SPEEDS, normalizeApplauseTrack, normalizeApplauseSpeed, HEARTBEAT_SOUNDS, normalizeHeartbeatSound } from "../show/audioConfig.js";
 import { playHeartbeatPreview } from "../stage/countdownScene.js";
 import { loadManifest, displayThemeName, eventTypeDisplayName } from "../show/musicLibrary.js";
 import { escapeHtml } from "../util/html.js";
@@ -164,6 +164,12 @@ export function createControl({ root, backend, onRequireReload }) {
                     </button>`).join("")}
                 </div>
               </div>
+              <div class="audio-row audio-delay-row">
+                <span class="audio-name" id="audio-delay-label">Audio delay</span>
+                <input class="audio-range audio-delay" type="range" min="0" max="${AUDIO_DELAY_MAX_MS}" step="${AUDIO_DELAY_STEP_MS}" value="0" aria-labelledby="audio-delay-label" />
+                <output class="audio-delay-value" for="audio-delay">0 ms</output>
+              </div>
+              <p class="sound-check-hint">If the projector or screen shows the picture late, hold the sound back by the same amount: replay a countdown and move this until the heartbeat thump lands with the heart's squeeze. Changes the stage at once; 0 ms is no delay.</p>
               <label class="audio-focus" title="For big halls: the countdown heartbeat stands out. Changes the stage at once.">
                 <input class="heartbeat-focus" type="checkbox" />
                 <span class="audio-focus-text"><strong>Heartbeat focus</strong> Music, bangs, score sounds and applause at 50 %; the countdown heartbeat stays at full volume.</span>
@@ -1194,6 +1200,15 @@ export function createControl({ root, backend, onRequireReload }) {
     paintAudio();
   });
 
+  // Audio delay: the readout follows the slider at once; the stage gets it with the other audio settings.
+  const delayInput = root.querySelector(".audio-delay");
+  const delayValue = root.querySelector(".audio-delay-value");
+  const paintDelay = (ms) => { delayValue.textContent = `${normalizeAudioDelay(ms)} ms`; };
+  delayInput.addEventListener("input", () => {
+    paintDelay(delayInput.value);
+    pushAudioConfig({ audioDelayMs: normalizeAudioDelay(delayInput.value) });
+  });
+
   // Heartbeat sound: pick one for the stage, or ▶ to hear it here first.
   let listenStop = null;
   let listenRun = 0;
@@ -1285,6 +1300,11 @@ export function createControl({ root, backend, onRequireReload }) {
     paintSpeakerSetup(pendingSpeakerProfile || config.speakerProfile || "standard");
     paintApplauseChoices({ ...config, ...pendingAudioPatch });
     paintHeartbeatSound({ ...config, ...pendingAudioPatch });
+    if (document.activeElement !== delayInput) {
+      const ms = normalizeAudioDelay(pendingAudioPatch.audioDelayMs ?? config.audioDelayMs);
+      delayInput.value = String(ms);
+      paintDelay(ms);
+    }
     for (const [key, input] of Object.entries(audioInputs)) {
       if (!input) continue;
       if (input.type === "checkbox") {

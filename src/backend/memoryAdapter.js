@@ -12,7 +12,7 @@ import { updateShowClock, showAdvanceDelay } from "../show/autoShow.js";
 import { parseScore, formatScore, summarizeEntry, buildLeaderboard } from "../show/scoring.js";
 import { resolvePackRefs } from "../theme/eventTypeRegistry.js";
 import { isRevealLayout, normalizeRevealLayout, REVEAL_LAYOUTS, isBrandLogoPosition, normalizeBrandLogoPosition, BRAND_LOGO_POSITIONS, isCountdownStyle, normalizeCountdownStyle, COUNTDOWN_STYLES } from "../show/revealLayout.js";
-import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
+import { normalizeAudioConfigPatch, normalizeSpeakerProfileId, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, normalizeAudioDelay, SPEAKER_PROFILE_IDS } from "../show/audioConfig.js";
 import { COUNTDOWN_VIDEOS, normalizeCountdownVideo } from "../show/countdownConfig.js";
 import { isMetroGlitter, normalizeMetroGlitter, METRO_GLITTER_OPTIONS } from "../theme/metroGlitter.js";
 import { isStageFont, normalizeStageFonts } from "../show/stageFonts.js";
@@ -26,7 +26,7 @@ const CONFIG_KEYS = new Set([
   "scoreScale", "revealMode", "autoAdvance", "footer", "musicVolume", "musicMuted",
   "countdownVideo", "countdownVideoVolume", "heartbeatVolume", "stageTypography",
   "bangVolume", "bangMuted", "applauseVolume", "applauseMuted", "sequenceSeconds", "metroGlitter",
-  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound", "revealLayout", "brandLogoPosition", "countdownStyle",
+  "speakerProfile", "revealFestCaption", "heartbeatFocus", "applauseTrack", "applauseSpeed", "heartbeatSound", "revealLayout", "brandLogoPosition", "countdownStyle", "audioDelayMs",
 ]);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -49,6 +49,7 @@ function seedState() {
     applauseTrack: normalizeApplauseTrack(fresh.config.applauseTrack),
     applauseSpeed: normalizeApplauseSpeed(fresh.config.applauseSpeed),
     heartbeatSound: normalizeHeartbeatSound(fresh.config.heartbeatSound),
+    audioDelayMs: normalizeAudioDelay(fresh.config.audioDelayMs),
     countdownVideo: normalizeCountdownVideo(fresh.config.countdownVideo),
     themeNames: normalizeThemeNames(fresh.config.themeNames),
     musicLibrary: normalizeMusicLibrary(fresh.config.musicLibrary),

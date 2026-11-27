@@ -7,7 +7,7 @@
 import { COUNTDOWN_VIDEOS } from "../show/countdownConfig.js";
 import { createCompactMaster, normalizeSpeakerProfile, DEFAULT_SPEAKER_PROFILE } from "./speakerProfile.js";
 import { CEILING } from "./stageLimiter.js";
-import { HEARTBEAT_FOCUS_LEVEL, APPLAUSE_TRACKS, applauseCueName, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, DEFAULT_HEARTBEAT_SOUND } from "../show/audioConfig.js";
+import { HEARTBEAT_FOCUS_LEVEL, APPLAUSE_TRACKS, applauseCueName, normalizeApplauseTrack, normalizeApplauseSpeed, normalizeHeartbeatSound, DEFAULT_HEARTBEAT_SOUND, normalizeAudioDelay, AUDIO_DELAY_MAX_MS } from "../show/audioConfig.js";
 import limiterUrl from "./stageLimiter.js?url";
 
 /* Cue envelopes: a click-free start, and a smooth end for a cue that is cut short. */
@@ -37,6 +37,10 @@ class SoundEffects {
     // Heartbeat focus: everything on `output` (music, bangs, score sounds, applause) at half
     // level. The countdown heartbeat joins after it (heartbeatOutput -> post), so it stays full.
     this.heartbeatFocus = false;
+    // Audio delay (Control -> Audio): the last step before the speakers, so music, cues and the
+    // countdown heartbeat all move together to meet a picture that arrives late.
+    this.audioDelayMs = 0;
+    this.delayNode = null;
 
     // Dedicated Countdown BGM
     this.countdownAudio = null;
@@ -91,7 +95,13 @@ class SoundEffects {
       this.output = this.ctx.createGain();
       this.output.gain.value = this.mixLevel();
       this.post = this.ctx.createGain();
-      this.post.connect(this.ctx.destination);
+      this.delayNode = null;
+      if (typeof this.ctx.createDelay === "function") {
+        this.delayNode = this.ctx.createDelay(AUDIO_DELAY_MAX_MS / 1000 + 0.1);
+        this.delayNode.delayTime.value = this.audioDelayMs / 1000;
+        this.delayNode.connect(this.ctx.destination);
+      }
+      this.post.connect(this.delayNode || this.ctx.destination);
       this.outputCtx = this.ctx;
       this.master = null;
       this.limiterNode = null;
@@ -119,6 +129,17 @@ class SoundEffects {
     param.linearRampToValueAtTime(this.mixLevel(), now + 0.3);
   }
 
+  /** Hold every stage sound back by ms (0-500), with a short glide so it never clicks. */
+  setAudioDelay(ms) {
+    this.audioDelayMs = normalizeAudioDelay(ms);
+    if (!this.ctx || !this.delayNode || this.outputCtx !== this.ctx) return;
+    const param = this.delayNode.delayTime;
+    const now = this.ctx.currentTime;
+    param.cancelScheduledValues?.(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(this.audioDelayMs / 1000, now + 0.15);
+  }
+
   /** The heartbeat is already finished for its profile: it skips the compact tone chain. */
   heartbeatOutput() {
     this.outputNode();
@@ -142,7 +163,7 @@ class SoundEffects {
       });
       this.post.disconnect();
       this.post.connect(node);
-      node.connect(ctx.destination);
+      node.connect(this.delayNode || ctx.destination);
       this.limiterNode = node;
     }).catch((err) => console.warn("[stage audio] Safety limiter unavailable:", err));
   }
@@ -243,6 +264,7 @@ class SoundEffects {
     if (config.countdownVideoVolume !== undefined) this.countdownVideoVolume = clamp(config.countdownVideoVolume, this.countdownVideoVolume);
     if (config.speakerProfile !== undefined) this.setSpeakerProfile(config.speakerProfile);
     if (config.heartbeatFocus !== undefined) this.setHeartbeatFocus(config.heartbeatFocus);
+    if (config.audioDelayMs !== undefined && normalizeAudioDelay(config.audioDelayMs) !== this.audioDelayMs) this.setAudioDelay(config.audioDelayMs);
     this.applyBusLevels();
     this.applyVideoVolume();
   }

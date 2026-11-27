@@ -399,6 +399,14 @@ describe("rehearsal backend", () => {
     await flush();
     expect(view.config).toMatchObject({ applauseTrack: "new", applauseSpeed: 1 });
 
+    // Audio delay: stored in 10 ms steps, 0-500.
+    expect(view.config.audioDelayMs).toBe(0);
+    await backend.updateConfig({ audioDelayMs: 147 });
+    await flush();
+    expect(view.config.audioDelayMs).toBe(150);
+    await backend.updateConfig({ audioDelayMs: 0 });
+    await flush();
+
     // Heartbeat sound: only the offered sounds are stored.
     expect(view.config.heartbeatSound).toBe("film");
     await backend.updateConfig({ heartbeatSound: "chest" });

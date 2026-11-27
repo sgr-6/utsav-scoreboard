@@ -567,7 +567,7 @@ export function createStage({ root, backend, fx, sound }) {
             <path d="M15 9 L21 15 L15 21 L9 15 Z" fill="#ffd23f"/>
           </pattern>
           <path id="scoreTopArc" d="M 98 300 A 202 202 0 1 1 502 300"/>
-          <path id="scoreInnerArc" d="M 162 300 A 138 138 0 1 1 438 300"/>
+          <path id="scoreInnerArc" d="M 150 300 A 150 150 0 1 1 450 300"/>
           <path id="scoreBottomArc" d="M 69 300 A 231 231 0 0 0 531 300"/>
           <g id="scoreStar"><path d="M0 -15 L3.4 -4.7 L14.3 -4.7 L5.5 1.7 L8.8 12 L0 5.6 L-8.8 12 L-5.5 1.7 L-14.3 -4.7 L-3.4 -4.7 Z"/></g>
         </defs>
@@ -578,11 +578,16 @@ export function createStage({ root, backend, fx, sound }) {
         <circle cx="300" cy="300" r="268" fill="url(#scoreBadgeGold)"/>
         <circle cx="300" cy="300" r="266" fill="none" stroke="#5d0f12" stroke-width="3"/>
         <circle cx="300" cy="300" r="258" fill="none" stroke="#5d0f12" stroke-width="1.5"/>
-        <circle cx="300" cy="300" r="178" fill="#fdf0c8"/>
-        <circle cx="300" cy="300" r="178" fill="none" stroke="#5d0f12" stroke-width="4"/>
-        <circle cx="300" cy="300" r="164" fill="none" stroke="#5d0f12" stroke-width="2" stroke-dasharray="1 9" stroke-linecap="round"/>
+        <!-- 26 Nov 2026 (owner: "increase the total score as much as its possible"): the cream disc
+             is wider (r 190, was 178) so the total can be larger; the lettering band keeps 12 units
+             of clearance (top text r 202-236, bottom text r 203-231). -->
+        <circle cx="300" cy="300" r="190" fill="#fdf0c8"/>
+        <circle cx="300" cy="300" r="190" fill="none" stroke="#5d0f12" stroke-width="4"/>
+        <circle cx="300" cy="300" r="176" fill="none" stroke="#5d0f12" stroke-width="2" stroke-dasharray="1 9" stroke-linecap="round"/>
         <text class="score-badge-text" font-size="${arcSize}"><textPath href="#scoreTopArc" startOffset="50%" text-anchor="middle">${escapeHtml(text)}</textPath></text>
-        <text class="score-badge-text score-badge-text--small" font-size="21"><textPath href="#scoreInnerArc" startOffset="50%" text-anchor="middle">FINAL SCORE</textPath></text>
+        <!-- 26 Nov 2026 (owner: "final score text increase its not visible"): 21 -> 30, tighter spacing so the
+             arc stays over the top, clear of the total below and the dotted ring above. -->
+        <text class="score-badge-text score-badge-text--small" font-size="30"><textPath href="#scoreInnerArc" startOffset="50%" text-anchor="middle">FINAL SCORE</textPath></text>
         <text class="score-badge-text score-badge-text--bottom" font-size="40"><textPath href="#scoreBottomArc" startOffset="50%" text-anchor="middle">BGS UTSAV 2026</textPath></text>
         <use href="#scoreStar" transform="translate(83 300) scale(1.25)" fill="#5d0f12"/>
         <use href="#scoreStar" transform="translate(517 300) scale(1.25)" fill="#5d0f12"/>
@@ -1064,9 +1069,8 @@ export function createStage({ root, backend, fx, sound }) {
     paintParticles(pack);
     applySceneMusic(phase, pack);
 
-    if (phase === PHASE.INTRO && !isPaused()) {
-      sound.playThemeTransition();
-    }
+    // No "tick" on entering the intro (owner, 27 Nov 2026: "remove the bing sound when i press run
+    // autoshow"): the intro opens on its own music only.
 
     if (phase === PHASE.SCORE_COUNTDOWN) {
       // The server advances the show when the countdown finishes; the stage only plays it.

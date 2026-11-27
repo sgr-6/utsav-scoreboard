@@ -98,7 +98,19 @@ export function heartbeatBeatVariation(soundId, index, seed = 0) {
   return { variant, rate, gain };
 }
 
+/* Audio delay (owner, 27 Nov 2026: "theres lag in video so give an option to sync audio so that i
+   can lag audio to the video"): every stage sound is held back by this many milliseconds, to meet
+   a projector or screen that shows the picture late. 0-500 ms in 10 ms steps. */
+export const AUDIO_DELAY_MAX_MS = 500;
+export const AUDIO_DELAY_STEP_MS = 10;
+export function normalizeAudioDelay(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(AUDIO_DELAY_MAX_MS, Math.max(0, Math.round(n / AUDIO_DELAY_STEP_MS) * AUDIO_DELAY_STEP_MS));
+}
+
 export function normalizeAudioConfigPatch(config, patch = {}) {
+  if (patch.audioDelayMs !== undefined) config.audioDelayMs = normalizeAudioDelay(patch.audioDelayMs);
   if (patch.speakerProfile !== undefined) config.speakerProfile = normalizeSpeakerProfileId(patch.speakerProfile);
   if (patch.heartbeatSound !== undefined) config.heartbeatSound = normalizeHeartbeatSound(patch.heartbeatSound);
   if (patch.applauseTrack !== undefined) config.applauseTrack = normalizeApplauseTrack(patch.applauseTrack);
