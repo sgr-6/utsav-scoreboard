@@ -2,6 +2,7 @@
   "name": "utsav-scoreboard",
   "version": "2.0.0",
   "private": true,
+  "license": "MIT",
   "description": "BGS UTSAV 2026 - cultural event stage management and scoring system",
   "type": "module",
   "scripts": {
