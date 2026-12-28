@@ -244,3 +244,9 @@ docs/                    # architecture, music library how-to, user guide, futur
 ## Status
 
 The scoring, show control, themes, music library, audio engine, offline hotspot access, exports and backups are implemented and covered by the test suite. Final content, more per-event music assets and a full venue/network rehearsal are still outstanding, so treat the app as event-ready only after a rehearsal on the actual venue hardware.
+
+## License
+
+The code is released under the [MIT License](LICENSE): anyone can use it for their own college fest or event, change it and share it.
+
+The licence covers the code only. The branding assets belong to the BGS & SJB Group of Institutions and are not covered by it: the Swamiji portraits, the BGS, SJB and ISE logos and emblems (`public/assets/bgs/`, `public/assets/*-logo-clean.png`) and the event artwork. Replace them with your own before using the app for another event. The bundled fonts keep their own SIL Open Font Licence (`public/assets/fonts/`), and the theme images list their sources in their `CREDITS.md` files.
